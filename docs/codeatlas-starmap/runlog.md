@@ -161,3 +161,10 @@ Acceptance: the starmap is Night Glass (ink ground, neon-500 selection/lanes, da
 **Retained tree vs reported values.** AC-1/4/5/6 pass only on the WORKING TREE. Their payload comes from GET /api/atlas/:id/starmap (server/src/routes/atlas.ts:65), which is in T4's uncommitted code (`git show HEAD:server/src/routes/atlas.ts | grep -c starmap` → 0; server/src/lib/atlas/starmap.ts is untracked). The committed tree alone does not reproduce them.
 **Evidence gaps (unchanged).** (1) The point above: T4 is uncommitted. (2) Per-frame raw samples are not kept; only the printed summary is (ac-1-smooth-5000.spec.ts:65). (3) T12's one unexplained AC-1 failure was never reproduced. (4) AC-1 has no baseline from before the change; the plan-stage prototype is the reference.
 **Unrelated working-tree edit.** dashboard/src/components/GoalPilotPanel.tsx and its test hold uncommitted changes from another agent or the person (the inline blocked/coverage choice). They are not part of this run and were left untouched.
+
+### Dispatch 57fd5389 — nothing workable (HEAD 18c2e57)
+- PICK: T4, the first open task. It needs the AC-3 unlock, which only the person can do. T10 needs the AC-7 unlock (also the person's). T11 depends on T10 (same AtlasPanel.tsx). T13 depends on T4, T10 and T11. T14 needs the realm sheet (the person's). → every open task is WAITING ON the person.
+- `sqlite3 -readonly server/neoncore.db "SELECT status, version, amending, locked_at FROM acceptance_contracts WHERE goal_id LIKE 'fc886f2b%'"` → `locked|1||2026-11-25T11:34:47.350Z` (no amendment open).
+- `sed -n 37,38p acceptance/codeatlas-starmap/ac-3-stable-layout.test.ts` → still `write(...)` then `process.exit(0)`. `sed -n 19p …ac-7-search-cycles.spec.ts | grep -c HotelRoom.rate` → 0. `git status --short acceptance` → clean.
+- `ls designs/fantasy | grep -iE 'realm|atlas|parchment'` → nothing. Attachments: only CodeAtlas-Design-Document.docx.
+- The person already answered at Coverage pass 1 ("Unlock both for 1-line fixes"; "I'll add [the sheet], then tell you"). Not asked again. No product edit, no task commit; this record only.
