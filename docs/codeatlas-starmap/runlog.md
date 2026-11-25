@@ -78,3 +78,13 @@ Acceptance: WebGL2 renderer (instanced system rings, stars with glow, planets, s
 - Gate fix: `focusTheft.test.tsx` (a convention scan for `.focus(`) flagged `r.focus(id, zoom)` in probe.ts — a camera move, not DOM focus. Renamed the renderer method to `centreOn`; the probe keeps its contract name `focus` → focusTheft, views.registry, designGuard, App.demoMode.smoke: `Tests 52 passed (52)`.
 - `npm test -w @neoncore/dashboard` → `Tests 5 failed | 2178 passed (2183)`: pre-existing AppChrome stale bundle (1) + locked ac-8 cases for T11 (4: picker/last map, no maps, not found, Maps link); ac-8's view-registry case now passes. `tsc --noEmit -p dashboard`: no errors outside the locked ac-8 file.
 - Verdict: DONE · baseline 16.8 ms · final 16.8 ms · task target MET.
+
+### T8 — Lenses (development; start 137081c; T4 still waiting on the person)
+Acceptance: lens registry in dashboard/src/atlas/lenses (one file per lens: structure, complexity, churn, hotspots, ownership, age, coupling; palettes.ts; lens.ts helpers); `<select aria-label="Lens">`, `atlas-legend`, `atlas-ranked` (top 10, highest first); coupling arcs only under the coupling lens; colour buffer rewritten on a switch, positions untouched. Moves AC-5.
+- Red: `npx vitest run src/atlas/__tests__/lenses.test.ts` → `Failed to resolve import "../lenses"`.
+- Green: → `✓ src/atlas/__tests__/lenses.test.ts (11 tests)`.
+- Mutation: the top stop returned one stop early → `6 failed | 5 passed`; restored → 11 passed.
+- LOCKED AC-5 first run → `strict mode violation: getByLabel('Lens', { exact: true }) resolved to 2 elements` — my sidebar aside was also labelled "Lens"; relabelled it "Legend and ranking" → `npx playwright test … ac-5-lenses` → `1 passed (9.0s)`.
+- MEASURE after the panel change (sidebar narrows the canvas): `AC-1: 304 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms, redraws 228` ✓ — no regression.
+- `npm test -w @neoncore/dashboard` → `Tests 5 failed | 2189 passed (2194)`: pre-existing AppChrome stale bundle (1) + locked ac-8 cases for T11 (4). tsc: no errors outside the locked ac-8 file.
+- Verdict: DONE · AC-1 regression check 16.8 ms (target met, not a task target).

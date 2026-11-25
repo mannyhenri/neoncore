@@ -15,6 +15,8 @@ import { AtlasRenderer } from '../atlas/renderer';
 import { installProbe } from '../atlas/probe';
 import { panBy, zoomAt } from '../atlas/camera';
 import { styleForTheme } from '../atlas/style';
+import { LENSES, lensById, type Lens } from '../atlas/lenses';
+import { authorColours } from '../atlas/lenses/ownership';
 import { SectionTitle } from './SectionTitle';
 import { ErrorNote } from './qa/ui';
 
@@ -26,6 +28,9 @@ export function AtlasPanel() {
   const [payload, setPayload] = useState<StarmapPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [noWebGl, setNoWebGl] = useState(false);
+  const [lensId, setLensId] = useState('structure');
+  const lensRef = useRef(lensId);
+  lensRef.current = lensId;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -103,8 +108,24 @@ export function AtlasPanel() {
     const r = renderer.current;
     if (!r || !scene || !payload) return;
     r.setScene(scene);
-    return installProbe({ renderer: r, mapId: payload.mapId, lens: () => 'structure', lenses: () => [{ id: 'structure', label: 'Structure', kind: 'none', scale: [r.style.star] }], selected: () => r.selected });
+    return installProbe({
+      renderer: r, mapId: payload.mapId,
+      lens: () => lensRef.current,
+      lenses: () => LENSES.map((l) => ({ id: l.id, label: l.label, kind: l.kind, scale: [...l.scale] })),
+      selected: () => r.selected,
+    });
   }, [scene, payload]);
+
+  const lens: Lens = lensById(lensId);
+  // A lens recolours the stars and may draw arcs; it never moves anything.
+  useEffect(() => {
+    const r = renderer.current;
+    if (!r || !scene || !payload) return;
+    const { colours, brightness } = lens.colours(payload, r.style);
+    r.setColours(colours, brightness);
+    r.setLinks({ lanes: r.lanes, arcs: lens.arcs(payload), highlighted: r.highlighted, selected: r.selected });
+  }, [lens, scene, payload]);
+  const ranked = useMemo(() => (payload ? lens.ranked(payload) : []), [lens, payload]);
 
   return (
     <div className="space-y-3">
@@ -121,8 +142,17 @@ export function AtlasPanel() {
             <option key={m.id} value={m.id}>{m.source.kind === 'git' ? m.source.gitUrl : m.source.path}</option>
           ))}
         </select>
+        <select
+          aria-label="Lens"
+          className="glass-input rounded-[10px] bg-gl-code border border-white/[0.1] px-3 h-9 text-[13px] text-gray-100"
+          value={lensId}
+          onChange={(e) => setLensId(e.target.value)}
+        >
+          {LENSES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
       </div>
       <ErrorNote error={error} />
+      <div className="grid gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div
         ref={box}
         className="relative rounded-[18px] overflow-hidden border border-white/[0.08] bg-ink"
@@ -136,6 +166,50 @@ export function AtlasPanel() {
           </div>
         )}
       </div>
+      <aside className="space-y-3 min-w-0" aria-label="Legend and ranking">
+        <Legend lens={lens} payload={payload} />
+        {ranked.length > 0 && (
+          <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4">
+            <div className="text-[12px] uppercase tracking-wide text-gray-500 mb-2">Top {ranked.length}</div>
+            <ol data-testid="atlas-ranked" className="space-y-1">
+              {ranked.map((r) => (
+                <li key={r.id} data-id={r.id} className="flex items-baseline justify-between gap-2 text-[13px]">
+                  <span className="font-mono text-gray-200 truncate" title={r.id}>{r.id}</span>
+                  <span className="font-mono text-gray-400 shrink-0">{lens.format(r.value)}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </aside>
+      </div>
+    </div>
+  );
+}
+
+/** What the current lens's colours mean: its scale (or its authors) and one line of explanation. */
+function Legend({ lens, payload }: { lens: Lens; payload: StarmapPayload | null }) {
+  const authors = useMemo(() => (lens.kind === 'categorical' && payload ? [...authorColours(payload)] : []), [lens, payload]);
+  return (
+    <div data-testid="atlas-legend" className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 space-y-2">
+      <div className="font-display text-[15px] text-gray-100">{lens.label}</div>
+      {lens.kind === 'ordered' && (
+        <div>
+          <div className="h-2.5 rounded-full" style={{ background: `linear-gradient(to right, ${lens.scale.join(', ')})` }} />
+          <div className="flex justify-between text-[11px] text-gray-500 mt-1"><span>low</span><span>high</span></div>
+        </div>
+      )}
+      {authors.length > 0 && (
+        <ul className="space-y-1">
+          {authors.slice(0, 8).map(([author, colour]) => (
+            <li key={author} className="flex items-center gap-2 text-[12px] text-gray-300">
+              <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: colour }} />
+              <span className="font-mono truncate">{author}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[12px] text-gray-400">{lens.explain}</p>
     </div>
   );
 }
