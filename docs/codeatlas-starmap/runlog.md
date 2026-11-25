@@ -200,3 +200,8 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 - Regression (browser, working tree): AC-1 `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms, redraws 228` exit 0; AC-4, AC-5, AC-6 `1 passed` each.
 - Commit hygiene: AtlasPanel.tsx also holds T10's uncommitted hunks. The commit stages a T11-only version (HEAD + the T11 edits; no searchMap/flightTarget/cycles). Checked in a temporary worktree at HEAD with only the T11 files: `tsc --noEmit -p dashboard` exit 0; vitest ac-8, AtlasPanel.mapChoice, views.registry, MapsPanel, ac-10-maps-panel, App.demoMode.smoke → `Test Files 6 passed (6) · Tests 42 passed (42)`. Worktree removed.
 - Verdict: DONE · AC-1 16.7 ms (regression check, no task target).
+
+### The person's answer — AC-1 (HEAD 1569328)
+- Asked (AskUserQuestion) after T11: AC-1 → "Unlock AC-1 too (Recommended)". It joins the AC-3/AC-7 amendment, which the person opens with the dashboard Unlock. The route is person-only (server/src/routes/goal-pilots.ts:375), so it is not called from here.
+- When the amendment arrives: ac-1-smooth-5000.spec.ts samples the zoom inside the drive loop (after each wheel, not only at chunk ends, :55) so a zoom-in/zoom-out pair is seen; ac-3-stable-layout.test.ts:37 `write(…, () => process.exit(0))`; ac-7-search-cycles.spec.ts:19 adds 'src/hotel.ts#HotelRoom.rate'. Then commit T4 and T10 and run T13.
+- Contract right now: `locked|1|` (no amendment).
