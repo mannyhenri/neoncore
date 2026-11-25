@@ -26,6 +26,7 @@ import { api } from '../lib/api';
 import { useSocket } from '../hooks/useSocket';
 import type { Goal, Project, Task, Agent, ServerEntry } from '../types';
 import { LaunchAllRepos } from './LaunchAllRepos';
+import { MapThisRepoButton } from './MapThisRepoButton';
 import { GoalDraftPanel } from './GoalDraftPanel';
 import { GoalPilotPanel } from './GoalPilotPanel';
 import {
@@ -294,6 +295,8 @@ function RepoChips({ repos, agents }: { repos: string[]; agents: Agent[] }) {
             <span className={`w-1.5 h-1.5 rounded-full ${engines.length ? 'bg-emerald-400 shadow-[0_0_6px_#4ADE80]' : 'bg-gray-600'}`} />
             {repoName(r)}
             {engines.length > 0 && <span className="text-[11px] text-gray-500">{engines.map((e) => ENGINE_SHORT[e] ?? e).join(' · ')}</span>}
+            {/* CodeAtlas: open (or make) this repo's map. */}
+            <MapThisRepoButton repoPath={r} />
           </span>
         );
       })}

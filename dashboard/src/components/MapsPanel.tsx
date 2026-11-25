@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AtlasMap, Machine } from '@neoncore/client';
 import { api } from '../lib/api';
+import { mapIdFromHash } from '../lib/mapLink';
 import { SectionTitle, Eyebrow } from './SectionTitle';
 import { BTN_GHOST, BTN_PRIMARY, CARD, ErrorNote, INPUT } from './qa/ui';
 
@@ -68,7 +69,7 @@ function MapCard({ map, machines, focused, onRefresh, onRemove }: {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => { if (focused) ref.current?.scrollIntoView?.({ block: 'nearest' }); }, [focused]);
   return (
-    <article ref={ref} data-map-id={map.id} className={`${CARD} space-y-4 ${busy || focused ? 'panel-live' : ''}`}>
+    <article ref={ref} data-map-id={map.id} data-focused={focused ? 'true' : 'false'} className={`${CARD} space-y-4 ${busy || focused ? 'panel-live' : ''}`}>
       <header className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="font-mono text-[14px] text-gray-100 break-all">{sourceLabel(map, machines)}</div>
@@ -199,6 +200,14 @@ function AddMap({ machines, onAdded }: { machines: Machine[]; onAdded: (m: Atlas
 
 export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?: number } = {}) {
   const [maps, setMaps] = useState<AtlasMap[] | undefined>(undefined);
+  // The map a #map/<id> link names ("Map this repo"), followed while the screen is open too.
+  const [linked, setLinked] = useState(() => (typeof window !== 'undefined' ? mapIdFromHash(window.location.hash) : null));
+  useEffect(() => {
+    const onHash = () => setLinked(mapIdFromHash(window.location.hash));
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const focusId = openId ?? linked;
   const [machines, setMachines] = useState<Machine[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -260,7 +269,7 @@ export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?:
       ) : maps.length === 0 ? (
         <div className={`${CARD} text-[14px] text-gray-400`}>No maps yet. Map a folder, a machine's repo or a git URL above.</div>
       ) : (
-        maps.map((m) => <MapCard key={m.id} map={m} machines={machines} focused={m.id === openId} onRefresh={() => void refresh(m)} onRemove={() => void remove(m)} />)
+        maps.map((m) => <MapCard key={m.id} map={m} machines={machines} focused={m.id === focusId} onRefresh={() => void refresh(m)} onRemove={() => void remove(m)} />)
       )}
     </div>
   );

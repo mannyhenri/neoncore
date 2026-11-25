@@ -25,6 +25,7 @@ import { TokensPage } from './components/TokensPage';
 import { QaPage } from './components/qa/QaPage';
 import { TriagePage } from './components/triage/TriagePage';
 import { MapsPanel } from './components/MapsPanel';
+import { mapIdFromHash } from './lib/mapLink';
 import { api } from './lib/api';
 import { useNeedsYou } from './hooks/useNeedsYou';
 import type { AgentType, Activity, VirtualCartridge } from './types';
@@ -122,7 +123,9 @@ export default function App() {
      addressing the view that renders it is only half a link: `#goal/<id>` in a fresh tab
      otherwise opens Agents with the goal selected in a pane nobody is showing. */
   const [activeView, setActiveView] = useState<View>(
-    () => (typeof window !== 'undefined' && isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
+    () => (typeof window === 'undefined' ? 'agents'
+      : mapIdFromHash(window.location.hash) ? 'maps'
+      : isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
   );
 
   // The same link, followed while the app is already open, arrives as hashchange instead of
@@ -130,6 +133,8 @@ export default function App() {
   useEffect(() => {
     const onHash = () => {
       if (isProjectsHash(window.location.hash)) setActiveView('projects');
+      // "Map this repo" links to its map: #map/<id> opens the Maps screen on it.
+      if (mapIdFromHash(window.location.hash)) setActiveView('maps');
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
