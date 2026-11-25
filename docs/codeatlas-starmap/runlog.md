@@ -212,3 +212,4 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 - Same test in a temporary worktree at committed HEAD → pass 0 fail 1, `Cannot GET /api/atlas/<id>/starmap` (red without T4). Worktree removed.
 - Submitted via neoncore_submit_goal_pilot; it now waits for the person's approval. The test file is left uncommitted until the approval locks v2.
 - Dispatch #9a8685aa (HEAD 0a63547): contract `review|1|{"criterionIds":["AC-3"]}`, so the AC-3 rewrite waits for the person's approval. Open tasks: T4 (commit after v2 locks), T10 (AC-7 unlock comes after AC-3 is approved; one amendment at a time, acceptance-runner.ts:448), T13 (after T4 and T10; AC-1 unlock chosen), T14 (sheet). T11 is already DONE (4471b5a); the dispatch's open list predates it. No product edit.
+- Dispatch 2 of 5 (#eb9136ab, HEAD 8e08f7f): unchanged, `review|1|AC-3` (last updated 19:10:19Z); no sheet. Waiting on the person's AC-3 approval; no edit.
