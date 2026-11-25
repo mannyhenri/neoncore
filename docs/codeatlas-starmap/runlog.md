@@ -126,3 +126,19 @@ Acceptance: the starmap is Night Glass (ink ground, neon-500 selection/lanes, da
 ### Dispatch 12 — nothing workable (HEAD 162b77f)
 - `sed -n 19p acceptance/codeatlas-starmap/ac-7-search-cycles.spec.ts | grep -c HotelRoom.rate` → 0 (AC-7 unchanged); ac-3 lines 37–38 unchanged (`write(...)` then `process.exit(0)`); `ls designs/fantasy | grep -iE 'realm|atlas|parchment'` → nothing.
 - T4 waits on AC-3, T10 on AC-7, T11 behind T10 (same file), T13 behind T4/T10/T11, T14 on the realm sheet. No commit this dispatch except this record.
+
+## Audit — Verify Coverage and Evidence (HEAD 446b1af, working tree incl. uncommitted T4 + T10)
+**Coverage.** DONE 9/14: T1 1e22380, T2 23b7975, T3 582a1fb, T5 c4dd4d5, T6 0a21e2a, T7 137081c, T8 776fd06, T9 9043a01, T12 9e50f11 — one scoped commit each (T2 also carries the rebuilt runner bundle agent/runner/codeatlas/collector.mjs, required by the engine-source hash test; dcb9472 is a record-only commit tagged [T12], no code). BLOCKED 4: T4 (locked AC-3 defect), T10 (locked AC-7 defect), T11 (behind T10, same file), T14 (realm sheet not supplied). OUTSTANDING 1: T13 (full verification, after T4/T10/T11). Skipped 0.
+**TESTS (working tree, this audit):**
+- `npm test -w @neoncore/codeatlas` → exit 0, `Tests 121 passed (121)`.
+- `npm test -w @neoncore/server` → exit 1, tests 2015 pass 2014 fail 1: `the fleet token is a real secret, not a placeholder` (pre-existing; this Mac's ~/.neoncore/token).
+- `npm test -w @neoncore/dashboard` → exit 1, `Tests 5 failed | 2205 passed (2210)`: AppChrome stale bundle (pre-existing; server/public not rebuilt) + 4 locked ac-8 cases (T11 not built).
+- Locked: AC-1 exit 0 (`p95 frame time 16.7 ms, max 16.8 ms, redraws 228`); AC-2 exit 0 (pass 1); AC-3 exit 1 (`Unterminated string in JSON at position 8184` — test defect); AC-4 exit 0; AC-5 exit 0; AC-6 exit 0; AC-7 exit 1 (line-19 hard-coded list — test defect); AC-8 exit 1 (`4 failed | 17 passed (21)` — the 4 are T11's; ac-10 + MapsPanel all pass); AC-9 exit 1 (`fantasy: style` — T14; sci-fi half passes). → 5/9 locked pass.
+  (First pass of the six Playwright commands exited 127 — my zsh loop did not word-split `$P`; rerun spelled out, results above.)
+- Locked files: sha256 of all 14 identical to the T1 record; `git diff 1e22380 HEAD -- acceptance/codeatlas-starmap …ac-8-atlas-nav.test.tsx` empty.
+**Metrics.** Metric-bearing task: T7 (TASK_TARGET = OVERALL_TARGET). RUNLOG §T7 has MEASURE (exact command), fixed workload, environment identity (Mac Pro, AMD Radeon Pro Vega II, Chromium headless shell 131 / ANGLE Metal, Playwright 1.49.1, 1440×900), 4 run summaries, correctness gates, and "no experiments" (target met on first build). Regression measurements after T8, T9, T10, T12 and this audit: p95 16.7–16.8 ms, max 16.8 ms. Overall AC-1 p95: baseline 16.8 ms (first build; plan-stage prototype 16.7 ms) → final 16.7 ms; target ≤ 33 ms MET.
+**Evidence gaps.**
+1. The final AC-1/AC-4/AC-5/AC-6 values come from the WORKING TREE: the browser tests build their payload through GET /api/atlas/:id/starmap, which exists only in T4's uncommitted code (`git show HEAD:server/src/routes/atlas.ts | grep -c starmap` → 0; `server/src/lib/atlas/starmap.ts` not in HEAD). The committed tree alone cannot reproduce them until T4 is committed.
+2. Raw per-frame samples are not retained; RUNLOG holds the test's printed summary (frame count, p95, max, redraws) per run.
+3. T12 recorded one unexplained AC-1 failure (1 of 11 runs; failing assertion not captured; 10 consecutive passes after; passes again in this audit).
+4. AC-1 has no pre-change comparable baseline (there was no renderer before T7); the plan-stage prototype (16.7 ms, same MEASURE loop, discarded code) is the reference.
