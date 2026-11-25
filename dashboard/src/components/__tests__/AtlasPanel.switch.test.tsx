@@ -1,6 +1,7 @@
 /**
  * Moving to another map never leaves the last one behind (todos/codeatlas-starmap/p2.md): switching
- * to a map that is not ready, or to one whose starmap fails to load, clears the previous starmap —
+ * to a map that is not ready, to one that does not exist, or to one whose starmap fails to load
+ * clears the previous starmap —
  * its search results, inspector and drawing — instead of showing it under the new map's name.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -49,6 +50,13 @@ describe('switching maps', () => {
     await openA();
     act(() => { window.location.hash = '#atlas/busy'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     await waitFor(() => expect(screen.queryAllByText(/not ready \(mapping\)/i).length).toBeGreaterThan(0));
+    expect(screen.getByText(/0 matches/i)).toBeTruthy();
+  });
+
+  it('to a map that does not exist clears the last starmap', async () => {
+    await openA();
+    act(() => { window.location.hash = '#atlas/gone'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await waitFor(() => expect(screen.getByText(/map not found/i)).toBeTruthy());
     expect(screen.getByText(/0 matches/i)).toBeTruthy();
   });
 
