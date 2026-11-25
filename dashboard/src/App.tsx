@@ -338,7 +338,7 @@ export default function App() {
             <MapsPanel />
           ) : activeView === 'atlas' ? (
             /* Atlas: a map drawn as a starmap — systems, stars, planets, hyperlanes (components/AtlasPanel, docs/codeatlas-starmap). */
-            <AtlasPanel />
+            <AtlasPanel onOpenMaps={() => setActiveView('maps')} />
           ) : activeView === 'tasks' ? (
             /* The cargo bay: the quartermaster beside the same task queue. */
             <div className="bridge-split">

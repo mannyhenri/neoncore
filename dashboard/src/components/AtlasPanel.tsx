@@ -19,12 +19,17 @@ import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { authorColours } from '../atlas/lenses/ownership';
 import { SectionTitle } from './SectionTitle';
-import { ErrorNote } from './qa/ui';
+import { BTN_GHOST, ErrorNote } from './qa/ui';
 import { AtlasInspector } from './AtlasInspector';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function AtlasPanel() {
+/** The map last opened in this browser — what the Atlas opens when no #atlas/<id> asks for one. */
+const LAST_MAP_KEY = 'neoncore:atlas:lastMap';
+const readLastMap = () => { try { return localStorage.getItem(LAST_MAP_KEY); } catch { return null; } };
+const writeLastMap = (id: string) => { try { localStorage.setItem(LAST_MAP_KEY, id); } catch { /* storage blocked: nothing to remember */ } };
+
+export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const [maps, setMaps] = useState<AtlasMap[] | null>(null);
   const [mapId, setMapId] = useState<string | null>(() => (typeof window === 'undefined' ? null : atlasIdFromHash(window.location.hash)));
   const [payload, setPayload] = useState<StarmapPayload | null>(null);
@@ -56,16 +61,25 @@ export function AtlasPanel() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // No map asked for: open the first ready one.
-  useEffect(() => { if (!mapId && ready.length) setMapId(ready[0].id); }, [mapId, ready]);
+  // No map asked for: the one last opened here if it is still ready, else the first ready one.
+  useEffect(() => {
+    if (mapId || !ready.length) return;
+    const last = readLastMap();
+    setMapId(ready.some((m) => m.id === last) ? last : ready[0].id);
+  }, [mapId, ready]);
+
+  // What the chosen id is, once the list is in: ready (load it), listed but not ready, or unknown.
+  const chosen = maps && mapId ? maps.find((m) => m.id === mapId) ?? null : null;
+  const notFound = !!maps && !!mapId && !chosen;
+  const loadId = chosen?.status === 'ready' ? chosen.id : null;
 
   useEffect(() => {
-    if (!mapId) return;
+    if (!loadId) return;
     let live = true;
     setPayload(null); setError(null);
-    api.getStarmap(mapId).then((p) => { if (live) setPayload(p); }, (e) => { if (live) setError(errorText(e)); });
+    api.getStarmap(loadId).then((p) => { if (live) { setPayload(p); writeLastMap(loadId); } }, (e) => { if (live) setError(errorText(e)); });
     return () => { live = false; };
-  }, [mapId]);
+  }, [loadId]);
 
   const scene: Scene | null = useMemo(() => (payload ? buildScene(payload) : null), [payload]);
 
@@ -177,6 +191,22 @@ export function AtlasPanel() {
         </select>
       </div>
       <ErrorNote error={error} />
+      {maps && !ready.length && (
+        <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 flex flex-wrap items-center gap-3 text-[14px] text-gray-300">
+          <span>No maps yet. Map a codebase on the Maps screen, then open it here.</span>
+          <button type="button" onClick={onOpenMaps} className={BTN_GHOST}>Go to Maps</button>
+        </div>
+      )}
+      {notFound && ready.length > 0 && (
+        <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 text-[14px] text-gray-300">
+          Map not found. It may have been removed; choose another map above.
+        </div>
+      )}
+      {chosen && chosen.status !== 'ready' && (
+        <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 text-[14px] text-gray-300">
+          This map is not ready ({chosen.status}). Its starmap opens once mapping has finished.
+        </div>
+      )}
       <div className="grid gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div
         ref={box}

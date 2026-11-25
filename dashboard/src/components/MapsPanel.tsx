@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AtlasMap, Machine } from '@neoncore/client';
 import { api } from '../lib/api';
 import { useSocket } from '../hooks/useSocket';
-import { mapIdFromHash } from '../lib/mapLink';
+import { atlasHash, mapIdFromHash } from '../lib/mapLink';
 import { SectionTitle, Eyebrow } from './SectionTitle';
 import { BTN_GHOST, BTN_PRIMARY, CARD, ErrorNote, INPUT } from './qa/ui';
 
@@ -77,6 +77,7 @@ function MapCard({ map, machines, focused, removing, onRefresh, onRemove }: {
           {map.builtFrom?.commit && <div className="font-mono text-[12px] text-gray-500">built from {map.builtFrom.commit.slice(0, 10)}</div>}
         </div>
         <StatusPill status={map.status} />
+        {map.status === 'ready' && <a href={atlasHash(map.id)} className={`${BTN_GHOST} inline-flex items-center`}>Open in Atlas</a>}
         <button type="button" className={BTN_GHOST} onClick={onRefresh} disabled={busy}>Refresh</button>
         <button type="button" className="h-10 px-3.5 rounded-[10px] text-[13px] font-semibold border border-red-400/45 text-red-200 hover:bg-red-500/10 disabled:opacity-50" onClick={onRemove} disabled={removing}>{removing ? 'Removing…' : 'Remove'}</button>
       </header>
