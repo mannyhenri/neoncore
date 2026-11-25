@@ -13,7 +13,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { asyncRoute } from '../lib/async-route.js';
 import { AtlasError, checkSource, createMap, deleteMapRow, getMap, listMaps, type AtlasMap, type AtlasSource } from '../lib/atlas/store.js';
 import { jobFor, startMapJob } from '../lib/atlas/jobs.js';
-import { SOURCE_HANDLERS, type Why } from '../lib/atlas/sources.js';
+import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
 
 const router = Router();
 
@@ -27,8 +27,8 @@ export function bodyToSource(body: Record<string, unknown>): AtlasSource {
 
 const wants = (req: Request) => req.query.wait === '1' || req.query.wait === 'true';
 
-function start(map: AtlasMap, why: Why): Promise<AtlasMap> {
-  return jobFor(map.id) ?? startMapJob(map.id, () => SOURCE_HANDLERS[map.source.kind].prepare(map, why));
+function start(map: AtlasMap): Promise<AtlasMap> {
+  return jobFor(map.id) ?? startMapJob(map.id, () => SOURCE_HANDLERS[map.source.kind].prepare(map));
 }
 
 /** Answer with the finished map (wait) or the current row (202 while a job runs). */
@@ -43,7 +43,7 @@ router.get('/', (_req, res) => { res.json(listMaps()); });
 
 router.post('/', asyncRoute(async (req, res) => {
   const map = createMap(bodyToSource(req.body));
-  await answer(req, res, map.id, start(map, 'map'));
+  await answer(req, res, map.id, start(map));
 }));
 
 router.get('/:id', asyncRoute(async (req, res) => {
@@ -54,7 +54,7 @@ router.get('/:id', asyncRoute(async (req, res) => {
     // Re-map only when the repo moved on; a fingerprint that cannot be read means it may have.
     let current: string | null;
     try { current = await SOURCE_HANDLERS[map.source.kind].fingerprint(map); } catch { current = ''; }
-    if (current !== null && current !== map.fingerprint) job = start(map, 'open');
+    if (current !== null && current !== map.fingerprint) job = start(map);
   }
   await answer(req, res, map.id, job);
 }));
@@ -62,7 +62,7 @@ router.get('/:id', asyncRoute(async (req, res) => {
 router.post('/:id/refresh', asyncRoute(async (req, res) => {
   const map = getMap(String(req.params.id));
   if (!map) { res.status(404).json({ error: 'no such map' }); return; }
-  await answer(req, res, map.id, start(map, 'refresh'));
+  await answer(req, res, map.id, start(map));
 }));
 
 router.delete('/:id', asyncRoute(async (req, res) => {

@@ -14,9 +14,8 @@ import { collectFromMachine, machineFingerprint } from './machine.js';
 import { cloneDirFor } from './paths.js';
 import { updateMap, type AtlasMap, type AtlasSource } from './store.js';
 
-export type Why = 'map' | 'refresh' | 'open';
 export interface SourceHandler {
-  prepare(map: AtlasMap, why: Why): Promise<JobInput>;
+  prepare(map: AtlasMap): Promise<JobInput>;
   fingerprint(map: AtlasMap): Promise<string | null>;
   remove(map: AtlasMap): Promise<void>;
 }

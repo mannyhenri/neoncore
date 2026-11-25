@@ -13,6 +13,7 @@
  * whatever history exists — never an error.
  */
 import { gitRead, isGitRepo } from './files.ts';
+import { rankHotspots, singleAuthorFiles } from './rank.ts';
 
 export interface HistoryOptions {
   files: string[];                              // the repo's current source files
@@ -72,7 +73,7 @@ export async function mineHistory(root: string, opts: HistoryOptions): Promise<H
   const empty = (isGit: boolean, shallow = false): History => ({
     isGit, shallow, warnings, commits: [], changes: [], coupling: [], singleAuthor: [],
     files: Object.fromEntries(opts.files.map((f) => [f, blankFile()])),
-    hotspots: hotspotsOf(opts.files.map((f) => [f, 0] as const), opts.complexity),
+    hotspots: [],
   });
 
   if (!(await isGitRepo(root))) { warnings.push('not a git repository: there is no history (churn, coupling, ownership and age are empty)'); return empty(false); }
@@ -91,7 +92,10 @@ export async function mineHistory(root: string, opts: HistoryOptions): Promise<H
   const commits: CommitRecord[] = [];
   const changes: History['changes'] = [];
   const perFile = new Map<string, { commits: number; byAuthor: Map<string, number>; first: number; last: number }>();
-  const pairCount = new Map<string, number>();
+  // Pairs counted by number (file index i < j → i * n + j): no string per pair on long histories.
+  const indexOf = new Map(opts.files.map((f, i) => [f, i]));
+  const n = opts.files.length;
+  const pairCount = new Map<number, number>();
 
   for (const c of raw) {
     const touched = new Set<string>();
@@ -113,9 +117,9 @@ export async function mineHistory(root: string, opts: HistoryOptions): Promise<H
       s.byAuthor.set(c.author, (s.byAuthor.get(c.author) ?? 0) + 1);
       s.first = Math.min(s.first, c.at); s.last = Math.max(s.last, c.at);
     }
-    const list = [...touched].sort();
+    const list = [...touched].map((f) => indexOf.get(f)!).sort((x, y) => x - y);
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-      const k = `${list[i]}\0${list[j]}`;
+      const k = list[i] * n + list[j];
       pairCount.set(k, (pairCount.get(k) ?? 0) + 1);
     }
   }
@@ -130,7 +134,8 @@ export async function mineHistory(root: string, opts: HistoryOptions): Promise<H
   const coupling: CouplingRecord[] = [];
   for (const [k, together] of pairCount) {
     if (together < minShared) continue;
-    const [a, b] = k.split('\0');
+    const x = opts.files[Math.floor(k / n)]; const y = opts.files[k % n];
+    const [a, b] = x < y ? [x, y] : [y, x];
     const support = together / Math.max(files[a].commits, files[b].commits);
     if (support < minCoupling) continue;
     coupling.push({ a, b, together, support, hidden: !opts.linked(a, b) });
@@ -139,14 +144,7 @@ export async function mineHistory(root: string, opts: HistoryOptions): Promise<H
 
   return {
     isGit: true, shallow, warnings, commits, changes, files, coupling,
-    hotspots: hotspotsOf(opts.files.map((f) => [f, files[f].commits] as const), opts.complexity),
-    singleAuthor: opts.files.filter((f) => files[f].authors === 1),
+    hotspots: rankHotspots(opts.files.map((f) => ({ file: f, commits: files[f].commits, complexity: opts.complexity[f] ?? 1 }))),
+    singleAuthor: singleAuthorFiles(opts.files.map((f) => ({ file: f, authors: files[f].authors }))),
   };
-}
-
-function hotspotsOf(churn: readonly (readonly [string, number])[], complexity: Record<string, number>): { file: string; score: number }[] {
-  return churn
-    .map(([file, commits]) => ({ file, score: commits * (complexity[file] ?? 1) }))
-    .filter((h) => h.score > 0)
-    .sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
 }

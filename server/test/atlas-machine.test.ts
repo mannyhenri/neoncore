@@ -112,7 +112,7 @@ test('runner: atlas_fingerprint answers the same key a local fingerprint gives',
 test('server: a machine map is ready and equal to the local map; open asks the runner and leaves an unchanged map alone', async () => {
   const local = await startMapJob(createMap({ kind: 'path', path: repo }).id, { repoPath: repo });
   const m = createMap({ kind: 'machine', machineId: 'm1', path: repo });
-  const done = await startMapJob(m.id, () => SOURCE_HANDLERS.machine.prepare(m, 'map'));
+  const done = await startMapJob(m.id, () => SOURCE_HANDLERS.machine.prepare(m));
   assert.equal(done.status, 'ready', done.error);
   assert.deepEqual(done.summary, local.summary);
   assert.deepEqual(done.cycles, local.cycles);
@@ -122,13 +122,13 @@ test('server: a machine map is ready and equal to the local map; open asks the r
 
 test('server: offline → failed "machine offline"; outside the allowlist → the runner\'s refusal; old runner → "runner out of date"', async () => {
   const off = createMap({ kind: 'machine', machineId: 'm2', path: repo });
-  const o = await startMapJob(off.id, () => SOURCE_HANDLERS.machine.prepare(off, 'map'));
+  const o = await startMapJob(off.id, () => SOURCE_HANDLERS.machine.prepare(off));
   assert.equal(o.status, 'failed');
   assert.match(o.error ?? '', /machine offline/i);
   assert.equal(await SOURCE_HANDLERS.machine.fingerprint(getMap(off.id)!), null, 'offline: cannot tell, answer from the row');
 
   const far = createMap({ kind: 'machine', machineId: 'm1', path: outside });
-  const f = await startMapJob(far.id, () => SOURCE_HANDLERS.machine.prepare(far, 'map'));
+  const f = await startMapJob(far.id, () => SOURCE_HANDLERS.machine.prepare(far));
   assert.equal(f.status, 'failed');
   assert.match(f.error ?? '', /not one of this machine's exposed repos/);
   assert.ok(!f.summary, 'nothing was indexed');
@@ -136,7 +136,7 @@ test('server: offline → failed "machine offline"; outside the allowlist → th
   tamper = (res) => (res.schemaVersion !== undefined ? { ...res, schemaVersion: 99 } : res);
   try {
     const old = createMap({ kind: 'machine', machineId: 'm1', path: repo + '/' + '.' });
-    const r = await startMapJob(old.id, () => SOURCE_HANDLERS.machine.prepare(old, 'map'));
+    const r = await startMapJob(old.id, () => SOURCE_HANDLERS.machine.prepare(old));
     assert.equal(r.status, 'failed');
     assert.match(r.error ?? '', /runner out of date/);
   } finally { tamper = null; }

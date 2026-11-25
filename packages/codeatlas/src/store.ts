@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { computeGraph } from './graph.ts';
+import { rankHotspots, singleAuthorFiles } from './rank.ts';
 import type { EdgeRecord, SymbolFact } from './plugin.ts';
 import { SCHEMA_VERSION, type AtlasRecords, type FileRecord, type SymbolRecord } from './records.ts';
 
@@ -126,9 +127,9 @@ export function readAtlas(atlasPath: string): AtlasData {
       shallow: !!meta.shallow,
       files, symbols, edges,
       cycles: computeGraph(files.map((f) => f.path), symbols.map((s) => s.id), edges).cycles,
-      hotspots: files.map((f) => ({ file: f.path, score: f.commits * f.complexity })).filter((h) => h.score > 0).sort((a, b) => b.score - a.score || a.file.localeCompare(b.file)),
+      hotspots: rankHotspots(files.map((f) => ({ file: f.path, commits: f.commits, complexity: f.complexity }))),
       hiddenCoupling: hidden.map((h) => ({ a: h.a, b: h.b, support: h.support, together: h.together })),
-      singleAuthor: files.filter((f) => f.authors === 1).map((f) => f.path),
+      singleAuthor: singleAuthorFiles(files.map((f) => ({ file: f.path, authors: f.authors }))),
     };
   } finally {
     db.close();
