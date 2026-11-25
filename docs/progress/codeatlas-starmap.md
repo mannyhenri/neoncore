@@ -18,8 +18,8 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | T10 | Search and cycles | DONE | 8d2f538 | AC-7 green after amendment (contract v3: line 19 adds `src/hotel.ts#HotelRoom.rate`); flight.test.ts 5/5 |
 | T11 | The Atlas view wiring | DONE | 4471b5a | AC-8 PASS 5/5; last map remembered, No maps yet → Maps, Map not found, Open in Atlas; committed without T10's hunks; AC-1 16.7 ms |
 | T12 | Sci-fi style and docs | DONE | 9e50f11 | AC-9 sci-fi half passes (stops only at `fantasy: style` → T14); DESIGN.md `## The Atlas`; star drawn size capped; labels off stars; bundle 1,445.54 → 1,480.41 kB (+34.9 kB, gzip +12.0 kB) |
-| T13 | Full verification | DONE | (this commit) | 8/9 locked green on contract v4 (AC-1 6/6, p95 16.7 ms); AC-9 fantasy half → T14 |
-| T14 | Fantasy realm atlas (waits for the person's sheet) | WAITING ON person (sheet) | | AC-9 (fantasy) |
+| T13 | Full verification | DONE | 62828ba | 8/9 locked green on contract v4 (AC-1 6/6, p95 16.7 ms); AC-9 fantasy half → T14 |
+| T14 | Fantasy realm atlas (waits for the person's sheet) | DEFERRED by the person | | AC-9 fantasy half; the person will add the realm sheet later — a follow-up, not this run |
 
 ## Log
 - 2026-11-25 — Stage 3 set up. 14 tasks TODO. Baseline: 9/9 locked tests failing (before any work). Dashboard bundle before: `App-*.js` 1,454,716 bytes (server/public, last built bundle).
@@ -39,3 +39,4 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — T4 DONE. AC-3 amendment approved (contract v2, approve-anyway at the person's request); endpoint + fixed AC-3 test committed.
 - 2026-11-25 — T10 DONE. AC-7 amendment approved (contract v3); search, fly-to and cycles committed with the fixed AC-7 test.
 - 2026-11-25 — AC-1 amended (contract v4, 3adcbea). T13 DONE: 8/9 locked pass; only AC-9's fantasy half remains (T14, waits for the realm sheet). 1 remaining (T14).
+- 2026-11-25 — T14 DEFERRED by the person ("we'll add the realm fantasy map later"). Run closed: 13/13 in-scope tasks done, T14 deferred.

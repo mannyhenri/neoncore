@@ -264,3 +264,8 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 - Retained tree: every value above comes from committed code (T4 93132bb, T10 8d2f538 now in HEAD; `git status --short acceptance server dashboard/src/atlas` clean).
 - Metric: AC-1 p95 16.8 ms (T7 first build) → 16.7 ms final; max 16.8 ms. Target ≤ 33 / ≤ 100 MET.
 - Verdict: DONE · 8/9 locked green; AC-9 waits on T14 (realm sheet).
+
+## Close — the person defers T14 (HEAD 62828ba)
+- The person: "mark the feature tasks as completed … we'll add the realm fantasy map later". T14 (fantasy realm atlas, AC-9's fantasy half) is DEFERRED to a follow-up.
+- Final: DONE 13/14 (T1–T13), DEFERRED 1 (T14), blocked 0, skipped 0. Locked 8/9 green on contract v4; AC-9 red only on `fantasy: style` (T14). AC-1 p95 16.8 → 16.7 ms, max 16.8 ms; target MET. Evidence from committed code (T13).
+- Coverage hold on "Verify Coverage and Evidence" accepted as-is at the person's request.
