@@ -168,3 +168,4 @@ Acceptance: the starmap is Night Glass (ink ground, neon-500 selection/lanes, da
 - `sed -n 37,38p acceptance/codeatlas-starmap/ac-3-stable-layout.test.ts` → still `write(...)` then `process.exit(0)`. `sed -n 19p …ac-7-search-cycles.spec.ts | grep -c HotelRoom.rate` → 0. `git status --short acceptance` → clean.
 - `ls designs/fantasy | grep -iE 'realm|atlas|parchment'` → nothing. Attachments: only CodeAtlas-Design-Document.docx.
 - The person already answered at Coverage pass 1 ("Unlock both for 1-line fixes"; "I'll add [the sheet], then tell you"). Not asked again. No product edit, no task commit; this record only.
+- Dispatch 2 of 5 (HEAD 54cbc5b): same checks → contract `locked|1||2026-11-25T11:34:47.350Z`, AC-3:38 still `process.exit(0)`, AC-7:19 HotelRoom.rate count 0, `git status --short acceptance` clean, no realm sheet. Still waiting on the person; no edit.
