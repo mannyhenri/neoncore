@@ -12,6 +12,7 @@ import './helpers/isolated-db.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,4 +141,47 @@ test('server: offline → failed "machine offline"; outside the allowlist → th
     assert.equal(r.status, 'failed');
     assert.match(r.error ?? '', /runner out of date/);
   } finally { tamper = null; }
+});
+
+// ── review P1: chunks must fit through a real socket with the server's default packet limit ─────────
+test('runner: every chunk of the worst-case text fits a default socket packet (1,000,000 bytes) once escaped', () => {
+  const LIMIT = 1_000_000;
+  for (const unit of ['"', '\\', 'é', '€', '漢', 'a']) {
+    const text = unit.repeat(3_000_000);
+    const chunks: string[] = runner.atlasChunks(text);
+    assert.equal(chunks.join(''), text, `${JSON.stringify(unit)}: chunks must reassemble exactly`);
+    for (const chunk of chunks) {
+      const packet = JSON.stringify({ ok: true, jobId: crypto.randomUUID(), total: chunks.length, chunk, done: false, schemaVersion: 1 });
+      assert.ok(Buffer.byteLength(packet) < LIMIT, `${JSON.stringify(unit)}: a chunk packet is ${Buffer.byteLength(packet)} bytes`);
+    }
+  }
+});
+
+test('runner over a real socket (server defaults): a repo whose records exceed one packet maps completely', { timeout: 120_000 }, async () => {
+  const http = await import('node:http');
+  const { Server } = await import('socket.io');
+  const { createRequire } = await import('node:module');
+  const { io: connect } = createRequire(path.resolve(import.meta.dirname, '..', '..', 'agent', 'runner', 'package.json'))('socket.io-client');
+  // A plain folder big enough that its records are well over 1 MB.
+  const big = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-machine-big-')));
+  for (let i = 0; i < 1500; i++) fs.writeFileSync(path.join(big, `module_with_a_long_descriptive_name_${i}.ts`), `export function first_function_with_long_name_${i}(): number { return ${i}; }\nexport function second_function_with_long_name_${i}(): number { return first_function_with_long_name_${i}(); }\n`);
+  const srv = http.createServer();
+  const io = new Server(srv); // like ws.ts: no maxHttpBufferSize, so the 1e6-byte default applies
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const client = connect(`http://127.0.0.1:${(srv.address() as { port: number }).port}`, { transports: ['websocket'] });
+  client.on('repo_op', (payload: object, ack: (r: unknown) => void) => { runner.handleRepoOp(payload, { repos: [{ path: big, name: 'big' }] }).then(ack); });
+  const sock = await new Promise<import('socket.io').Socket>((r) => io.on('connection', r));
+  let disconnected = '';
+  sock.on('disconnect', (why) => { disconnected = why; });
+  setMachineCall((_m, request, timeoutMs) => new Promise((resolve) => {
+    sock.timeout(timeoutMs).emit('repo_op', request, (err: Error | null, res: never) => resolve(err ? { ok: false, error: err.message } : res));
+  }));
+  try {
+    const { collectFromMachine } = await import('../src/lib/atlas/machine.ts');
+    const { records } = await collectFromMachine('m-big', big) as { records: { files: unknown[] } };
+    assert.equal(records.files.length, 1500);
+    assert.equal(disconnected, '', 'the runner socket was dropped');
+  } finally {
+    client.close(); io.close(); srv.close();
+  }
 });

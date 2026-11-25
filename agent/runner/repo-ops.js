@@ -172,7 +172,11 @@ export function runRepoCommand(repoPath, command, timeoutMs = 5 * 60_000) {
 // ── CodeAtlas ─────────────────────────────────────────────────────────────────
 
 export const ATLAS_OPS = ['atlas_collect', 'atlas_chunk', 'atlas_fingerprint'];
-const DEFAULT_ATLAS_CHUNK_CHARS = 2 * 1024 * 1024;
+// A chunk travels as a socket ack, and the NeonCore server takes at most 1,000,000 bytes per packet
+// (Socket.IO's default maxHttpBufferSize). Escaped into the ack's JSON and UTF-8 encoded, a character
+// costs at most 3 bytes (a quote or backslash becomes 2, a non-ASCII character up to 3), so 256 Ki
+// characters stay under 786,432 bytes plus the small envelope.
+const DEFAULT_ATLAS_CHUNK_CHARS = 256 * 1024;
 const ATLAS_JOB_TTL_MS = 10 * 60_000;
 let atlasChunkChars = DEFAULT_ATLAS_CHUNK_CHARS;
 /** TEST ONLY — a smaller chunk size (0 restores the default). */
@@ -194,16 +198,21 @@ function sweepAtlasJobs() {
   for (const [id, job] of atlasJobs) if (now - job.at > ATLAS_JOB_TTL_MS) atlasJobs.delete(id);
 }
 
+/** The records text in pieces that each fit one socket packet (see DEFAULT_ATLAS_CHUNK_CHARS). */
+export function atlasChunks(text) {
+  const chunks = [];
+  for (let i = 0; i < text.length; i += atlasChunkChars) chunks.push(text.slice(i, i + atlasChunkChars));
+  if (!chunks.length) chunks.push('');
+  return chunks;
+}
+
 async function atlasOp(p) {
   sweepAtlasJobs();
   const m = await collector();
   if (p.op === 'atlas_fingerprint') return { ok: true, fingerprint: m.fingerprintKey(await m.fingerprint(p.repoPath)) };
   if (p.op === 'atlas_collect') {
     const { records } = await m.collect(p.repoPath);
-    const text = JSON.stringify(records);
-    const chunks = [];
-    for (let i = 0; i < text.length; i += atlasChunkChars) chunks.push(text.slice(i, i + atlasChunkChars));
-    if (!chunks.length) chunks.push('');
+    const chunks = atlasChunks(JSON.stringify(records));
     const jobId = crypto.randomUUID();
     if (chunks.length > 1) atlasJobs.set(jobId, { repo: norm(p.repoPath), chunks, at: Date.now() });
     return { ok: true, jobId, total: chunks.length, chunk: chunks[0], done: chunks.length === 1, schemaVersion: records.schemaVersion };
