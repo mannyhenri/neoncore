@@ -130,3 +130,31 @@ test('mounted in index.ts at /api/atlas, behind fleetAuth()', () => {
   assert.ok(auth > 0, 'fleetAuth is not applied');
   assert.ok(mount > auth, 'the atlas router is not mounted after fleetAuth');
 });
+
+// ── review P2: git URLs are checked at the API boundary; credentials in them are refused ────────────
+test('every refused git URL is a 400 that stores nothing; credentials never reach the list', async () => {
+  const REFUSED = [
+    '-oProxyCommand=x', '--upload-pack=touch /tmp/x', 'ext::sh -c touch% /tmp/pwned', 'fd::17',
+    'https://alice:ghp_SECRETTOKEN123@github.com/acme/private.git', 'https://ghp_SECRETTOKEN123@github.com/acme/private.git',
+    'http://u:p4ss@host/r.git', 'ssh://git:p4ss@host/r.git',
+  ];
+  const before = (await call('GET', '/api/atlas')).json.length;
+  for (const gitUrl of REFUSED) {
+    const r = await call('POST', '/api/atlas', { gitUrl });
+    assert.equal(r.status, 400, `${gitUrl} → ${r.status}`);
+    assert.ok(r.json.error, gitUrl);
+    assert.ok(!String(r.json.error).includes('SECRETTOKEN') && !String(r.json.error).includes('p4ss'), `the refusal echoes the secret: ${r.json.error}`);
+  }
+  const list = await call('GET', '/api/atlas');
+  assert.equal(list.json.length, before, 'a refused URL was stored as a map');
+  assert.ok(!JSON.stringify(list.json).includes('SECRETTOKEN'));
+});
+
+test('accepted git URL forms still create a map (ssh user without a password, scp-style, https, file)', async () => {
+  for (const gitUrl of ['git@github.com:me/r.git', 'ssh://git@host/r.git', 'https://github.com/me/r.git', 'file:///tmp/no-such-repo-for-routes.git']) {
+    const r = await call('POST', '/api/atlas', { gitUrl });
+    assert.ok(r.status === 202 || r.status === 200, `${gitUrl} → ${r.status} ${JSON.stringify(r.json)}`);
+    assert.equal(r.json.source.gitUrl, gitUrl);
+    await call('DELETE', `/api/atlas/${r.json.id}`);
+  }
+});

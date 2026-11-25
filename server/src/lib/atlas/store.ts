@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import path from 'path';
 import db from '../../db.js';
 import { atlasFileFor } from './paths.js';
+import { checkGitUrl } from './clone.js';
 
 export const ATLAS_STATUSES = ['queued', 'mapping', 'ready', 'failed'] as const;
 export type AtlasStatus = (typeof ATLAS_STATUSES)[number];
@@ -70,9 +71,8 @@ export function checkSource(src: AtlasSource): AtlasSource {
       return { kind: 'machine', machineId, path: trimSlash(p) };
     }
     case 'git': {
-      const gitUrl = text('gitUrl');
-      if (!gitUrl) throw new AtlasError('a git URL is required');
-      return { kind: 'git', gitUrl };
+      // The clone's URL rules apply here, at the API, so a bad URL is a 400 and never becomes a map.
+      try { return { kind: 'git', gitUrl: checkGitUrl(text('gitUrl')) }; } catch (err) { throw new AtlasError((err as Error).message); }
     }
     default:
       throw new AtlasError('the source must be a folder {path}, a machine {machineId, path} or a git URL {gitUrl}');

@@ -28,6 +28,12 @@ export function checkGitUrl(url: string): string {
   if (!u) throw new Error('a git URL is required');
   if (u.startsWith('-')) throw new Error('a git URL cannot start with "-"');
   if (/^[A-Za-z][A-Za-z0-9+.-]*::/.test(u)) throw new Error('git remote-helper URLs (such as ext:: or fd::) are not allowed');
+  // Credentials in the URL would be stored, listed and logged with the map. NeonCore clones with this
+  // Mac's own git credentials (SSH keys, the credential helper), so they are never needed there.
+  const userinfo = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/@]*)@/.exec(u);
+  if (userinfo && (/^(https?|ftps?)$/i.test(userinfo[1]) || userinfo[2].includes(':'))) {
+    throw new Error('a git URL with a user name, password or token in it is refused: NeonCore clones with this Mac\'s own git credentials (SSH keys or the credential helper), so use the URL without them');
+  }
   return u;
 }
 

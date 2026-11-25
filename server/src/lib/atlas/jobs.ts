@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { terminalSink } from '../log-stream.js';
 import { getMap, updateMap, type AtlasMap, type AtlasSummary } from './store.js';
+import { redactCredentials } from './clone.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** server/src/lib/atlas or server/dist/lib/atlas → the repo root. */
@@ -73,7 +74,7 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
   const map = getMap(id);
   if (!map) return Promise.reject(new Error(`no map ${id}`));
   updateMap(id, { status: 'mapping', error: '' });
-  const label = map.source.kind === 'git' ? map.source.gitUrl : map.source.path;
+  const label = map.source.kind === 'git' ? redactCredentials(map.source.gitUrl) : map.source.path;
   const job = (typeof input === 'function' ? input() : Promise.resolve(input))
     .then((prepared) => runWorker({ ...prepared, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label))
     .catch((err): WorkerOut => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
