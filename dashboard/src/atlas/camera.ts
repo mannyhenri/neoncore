@@ -8,7 +8,7 @@ export interface Viewport { width: number; height: number }
 export const MIN_ZOOM = 0.005;
 export const MAX_ZOOM = 600;
 /** Fit never zooms in past this, so a tiny map still opens as a map rather than one huge star. */
-export const FIT_ZOOM_CAP = 30;
+export const FIT_ZOOM_CAP = 12;
 
 export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 

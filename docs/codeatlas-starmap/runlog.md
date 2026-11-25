@@ -88,3 +88,13 @@ Acceptance: lens registry in dashboard/src/atlas/lenses (one file per lens: stru
 - MEASURE after the panel change (sidebar narrows the canvas): `AC-1: 304 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms, redraws 228` ✓ — no regression.
 - `npm test -w @neoncore/dashboard` → `Tests 5 failed | 2189 passed (2194)`: pre-existing AppChrome stale bundle (1) + locked ac-8 cases for T11 (4). tsc: no errors outside the locked ac-8 file.
 - Verdict: DONE · AC-1 regression check 16.8 ms (target met, not a task target).
+
+### T9 — Inspector and selection (development; start 776fd06; T4 still waiting on the person)
+Acceptance: click → hit-test (planet > star > system) → selection; `<aside aria-label="Inspector">` with dt/dd rows (file: Path…Last changed UTC; symbol: Name, Kind, Line, Complexity; folder: Folder, Files); Depends on / Used by entries select their file; Escape and Close clear; the selection's file-level lanes drawn; repo text as React text. Moves AC-6, AC-4.
+- Red: `npx vitest run src/atlas/__tests__/AtlasInspector.test.tsx` → `Failed to resolve import "../../components/AtlasInspector"`. Green → `(4 tests)` passed.
+- Mutation: Used by fed the depends-on list → `1 failed | 3 passed`; restored → 4 passed.
+- First locked runs: AC-6 → `expect(panel).toBeVisible()` failed after clicking a planet; AC-4 → `planet src/report.ts#Report is not named` (labels: `["report.ts", "RegionalReport.title"]`). One cause: at planetZoom × 2 = 80 px/unit a fixture star is ~320 px across its radius, so its planets orbit ~430 px out — off the canvas (no label, no clickable point). Fix: PLANET_ZOOM 40 → 14 and FIT_ZOOM_CAP 30 → 12 (planets still never at fit: 14 > 12). Unit tests `src/atlas` → 26 passed.
+- LOCKED: AC-6 `1 passed (8.3s)`; AC-4 `1 passed (8.1s)`; AC-5 regression `1 passed (8.3s)`.
+- MEASURE: `AC-1: 303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms, redraws 228` ✓.
+- `npm test -w @neoncore/dashboard` → `Tests 5 failed | 2193 passed (2198)`: pre-existing AppChrome (1) + locked ac-8 for T11 (4). tsc: no errors outside the locked ac-8 file.
+- Verdict: DONE · AC-1 16.7 ms (regression check).

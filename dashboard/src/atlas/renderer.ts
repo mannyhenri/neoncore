@@ -16,8 +16,12 @@ import { placeLabels, type LabelBox } from './labels';
 import type { Lane, Planet, Scene } from './scene';
 import { rgb01, type AtlasStyle } from './style';
 
-/** At and above this zoom (CSS px per world unit) the planets of a visible file are drawn. */
-export const PLANET_ZOOM = 40;
+/**
+ * At and above this zoom (CSS px per world unit) the planets of a visible file are drawn. Above the fit
+ * cap (camera.ts FIT_ZOOM_CAP), so fit-to-view never shows planets; low enough that a file's planets
+ * still sit on screen around it.
+ */
+export const PLANET_ZOOM = 14;
 const DPR_CAP = 2;
 const STAR_MIN_PX = 1.4;       // a star never shrinks below this on screen
 const STAR_LABEL_PX = 7;       // a star is named once it is this big on screen

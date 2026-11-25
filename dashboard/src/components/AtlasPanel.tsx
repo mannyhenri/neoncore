@@ -10,15 +10,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AtlasMap, StarmapPayload } from '@neoncore/client';
 import { api } from '../lib/api';
 import { atlasIdFromHash } from '../lib/mapLink';
-import { buildScene, type Scene } from '../atlas/scene';
+import { buildScene, fileOf, type Scene } from '../atlas/scene';
 import { AtlasRenderer } from '../atlas/renderer';
 import { installProbe } from '../atlas/probe';
 import { panBy, zoomAt } from '../atlas/camera';
+import { pick } from '../atlas/hitTest';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { authorColours } from '../atlas/lenses/ownership';
 import { SectionTitle } from './SectionTitle';
 import { ErrorNote } from './qa/ui';
+import { AtlasInspector } from './AtlasInspector';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -31,6 +33,9 @@ export function AtlasPanel() {
   const [lensId, setLensId] = useState('structure');
   const lensRef = useRef(lensId);
   lensRef.current = lensId;
+  const [selected, setSelected] = useState<string | null>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -81,14 +86,24 @@ export function AtlasPanel() {
       const b = el.getBoundingClientRect();
       r.setCamera(zoomAt(r.camera, r.viewport, e.clientX - b.left, e.clientY - b.top, Math.exp(-e.deltaY * 0.0015)));
     };
-    let drag: { x: number; y: number } | null = null;
-    const onDown = (e: PointerEvent) => { if (e.button === 0) drag = { x: e.clientX, y: e.clientY }; };
+    // A press that barely moves is a click (select what is under it); otherwise it drags the map.
+    let drag: { x: number; y: number; moved: number } | null = null;
+    const onDown = (e: PointerEvent) => { if (e.button === 0) drag = { x: e.clientX, y: e.clientY, moved: 0 }; };
     const onMove = (e: PointerEvent) => {
       if (!drag) return;
-      r.setCamera(panBy(r.camera, e.clientX - drag.x, e.clientY - drag.y));
-      drag = { x: e.clientX, y: e.clientY };
+      const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
+      r.setCamera(panBy(r.camera, dx, dy));
+      drag = { x: e.clientX, y: e.clientY, moved: drag.moved + Math.hypot(dx, dy) };
     };
-    const onUp = () => { drag = null; };
+    const onUp = (e: PointerEvent) => {
+      const was = drag; drag = null;
+      if (!was || was.moved > 4 || !r.scene || e.target !== el) return;
+      const b = el.getBoundingClientRect();
+      const hit = pick(r.scene, r.camera, r.viewport, e.clientX - b.left, e.clientY - b.top, r.planetFiles);
+      setSelected(hit ? hit.id : null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSelected(null); };
+    window.addEventListener('keydown', onKey);
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
@@ -99,6 +114,7 @@ export function AtlasPanel() {
       el.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('keydown', onKey);
       r.destroy();
       renderer.current = null;
     };
@@ -108,11 +124,12 @@ export function AtlasPanel() {
     const r = renderer.current;
     if (!r || !scene || !payload) return;
     r.setScene(scene);
+    setSelected(null);
     return installProbe({
       renderer: r, mapId: payload.mapId,
       lens: () => lensRef.current,
       lenses: () => LENSES.map((l) => ({ id: l.id, label: l.label, kind: l.kind, scale: [...l.scale] })),
-      selected: () => r.selected,
+      selected: () => selectedRef.current,
     });
   }, [scene, payload]);
 
@@ -123,8 +140,16 @@ export function AtlasPanel() {
     if (!r || !scene || !payload) return;
     const { colours, brightness } = lens.colours(payload, r.style);
     r.setColours(colours, brightness);
-    r.setLinks({ lanes: r.lanes, arcs: lens.arcs(payload), highlighted: r.highlighted, selected: r.selected });
   }, [lens, scene, payload]);
+
+  // Hyperlanes of the selected star (or of the planet's star), the lens's arcs, the selection ring.
+  useEffect(() => {
+    const r = renderer.current;
+    if (!r || !scene || !payload) return;
+    const file = selected ? fileOf(selected) : null;
+    const lanes = file && scene.starIndex.has(file) ? scene.lanesOf(file) : [];
+    r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted: [], selected });
+  }, [lens, scene, payload, selected]);
   const ranked = useMemo(() => (payload ? lens.ranked(payload) : []), [lens, payload]);
 
   return (
@@ -167,6 +192,7 @@ export function AtlasPanel() {
         )}
       </div>
       <aside className="space-y-3 min-w-0" aria-label="Legend and ranking">
+        {scene && <AtlasInspector scene={scene} selected={selected} onSelect={setSelected} onClose={() => setSelected(null)} />}
         <Legend lens={lens} payload={payload} />
         {ranked.length > 0 && (
           <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4">
