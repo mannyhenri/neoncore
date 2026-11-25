@@ -5,9 +5,13 @@
  *                (then the map is answered from its row)
  *   remove       what Remove deletes besides the atlas file and the row
  */
+import fs from 'fs';
+import path from 'path';
 import type { JobInput } from './jobs.js';
 import { repoFingerprint } from './jobs.js';
-import type { AtlasMap, AtlasSource } from './store.js';
+import { ensureClone, removeClone } from './clone.js';
+import { cloneDirFor } from './paths.js';
+import { updateMap, type AtlasMap, type AtlasSource } from './store.js';
 
 export type Why = 'map' | 'refresh' | 'open';
 export interface SourceHandler {
@@ -17,6 +21,8 @@ export interface SourceHandler {
 }
 
 const pathOf = (map: AtlasMap) => (map.source as Extract<AtlasSource, { kind: 'path' }>).path;
+const urlOf = (map: AtlasMap) => (map.source as Extract<AtlasSource, { kind: 'git' }>).gitUrl;
+const cloneOf = (map: AtlasMap) => map.clonePath || cloneDirFor(map.id);
 
 const notYet = (what: string): SourceHandler => ({
   prepare: async () => { throw new Error(`mapping ${what} is not available yet`); },
@@ -30,6 +36,17 @@ export const SOURCE_HANDLERS: Record<AtlasSource['kind'], SourceHandler> = {
     fingerprint: (map) => repoFingerprint(pathOf(map)),
     remove: async () => {}, // the folder is the person's: never touched
   },
-  git: notYet('a git URL'),
+  // A git URL is mapped from its scratch clone. Map and Refresh fetch (ensureClone); opening compares
+  // the clone's own state and never goes to the network — a remote's new commits arrive with Refresh.
+  git: {
+    prepare: async (map) => {
+      const dir = cloneOf(map);
+      await ensureClone(urlOf(map), dir);
+      updateMap(map.id, { clonePath: dir });
+      return { repoPath: dir };
+    },
+    fingerprint: async (map) => (fs.existsSync(path.join(cloneOf(map), '.git')) ? repoFingerprint(cloneOf(map)) : ''),
+    remove: async (map) => removeClone(cloneOf(map)),
+  },
   machine: notYet("another machine's repo"),
 };
