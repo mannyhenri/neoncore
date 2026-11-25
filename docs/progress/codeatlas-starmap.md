@@ -9,13 +9,13 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | T1 | Commit the contract and the plan | DONE | 1e22380 | Red baseline: AC-2/AC-3 404 on /starmap, AC-8 no AtlasPanel, Playwright not installed |
 | T2 | Main author per file (readOwnership) | DONE | 23b7975 | AC-2; packages/codeatlas/test/ownership.test.ts 2/2; runner bundle rebuilt (source de658d5701b9) |
 | T3 | Positions table and layout | DONE | 582a1fb | AC-3, AC-4; server/test/atlas-layout.test.ts 5/5; pack 5,000 files 28 ms, reconcile +50 54 ms |
-| T4 | The starmap endpoint | DONE | (this commit) | AC-2 + AC-3 green; AC-3 amended (contract v2: stdout flush before exit); server/test/atlas-starmap.test.ts 3/3 |
+| T4 | The starmap endpoint | DONE | 93132bb | AC-2 + AC-3 green; AC-3 amended (contract v2: stdout flush before exit); server/test/atlas-starmap.test.ts 3/3 |
 | T5 | Client and Playwright | DONE | c4dd4d5 | getStarmap + Starmap types; @playwright/test 1.49.1 (chromium 1148); AC-4 now fails on the missing Atlas, not the tool |
 | T6 | Scene, camera, hit-test, labels, search (pure) | DONE | 0a21e2a | AC-4, AC-7 logic; dashboard/src/atlas/__tests__/atlas-logic.test.ts 11/11 |
 | T7 | Renderer, probe, AtlasPanel shell | DONE | 137081c | AC-1 PASS: p95 16.7–16.8 ms, max 16.8 ms (4 runs). Brought the bare view wiring forward from T11 (AC-1 opens #atlas/<id>) |
 | T8 | Lenses | DONE | 776fd06 | AC-5 PASS; lenses.test.ts 11/11; AC-1 re-measured p95 16.8 ms |
 | T9 | Inspector and selection | DONE | 9043a01 | AC-6 PASS, AC-4 PASS; AtlasInspector.test 4/4; planet zoom 14, fit cap 12; AC-1 16.7 ms |
-| T10 | Search and cycles | WAITING ON person (AC-7 test defect) | (uncommitted) | Locked AC-7 line 19 omits `src/hotel.ts#HotelRoom.rate` (method names are qualified); product passes with that one line fixed |
+| T10 | Search and cycles | DONE | (this commit) | AC-7 green after amendment (contract v3: line 19 adds `src/hotel.ts#HotelRoom.rate`); flight.test.ts 5/5 |
 | T11 | The Atlas view wiring | DONE | 4471b5a | AC-8 PASS 5/5; last map remembered, No maps yet → Maps, Map not found, Open in Atlas; committed without T10's hunks; AC-1 16.7 ms |
 | T12 | Sci-fi style and docs | DONE | 9e50f11 | AC-9 sci-fi half passes (stops only at `fantasy: style` → T14); DESIGN.md `## The Atlas`; star drawn size capped; labels off stars; bundle 1,445.54 → 1,480.41 kB (+34.9 kB, gzip +12.0 kB) |
 | T13 | Full verification | WAITING ON T4, T10 | | all; AC-1 also flaky at spec:67 (Audit 3) |
@@ -37,3 +37,4 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — No workable task: T4 (AC-3) and T10 (AC-7) wait on the person; T11 behind T10; T13 behind T4/T10/T11; T14 waits for the realm sheet.
 - 2026-11-25 — T11 DONE (built ahead of T10: same file, independent criterion; committed without T10's hunks). AC-8 passes. 4 remaining (T4, T10, T13, T14).
 - 2026-11-25 — T4 DONE. AC-3 amendment approved (contract v2, approve-anyway at the person's request); endpoint + fixed AC-3 test committed.
+- 2026-11-25 — T10 DONE. AC-7 amendment approved (contract v3); search, fly-to and cycles committed with the fixed AC-7 test.

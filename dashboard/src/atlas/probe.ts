@@ -4,7 +4,7 @@
  * draws or moves anything except through fit() and focus(), which only move the camera.
  */
 import type { AtlasRenderer } from './renderer';
-import { PLANET_ZOOM } from './renderer';
+import { PLANET_ZOOM } from './camera';
 
 export interface ProbeLens { id: string; label: string; kind: 'ordered' | 'categorical' | 'none'; scale: string[] }
 

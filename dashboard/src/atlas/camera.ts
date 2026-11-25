@@ -7,6 +7,13 @@ export interface Viewport { width: number; height: number }
 
 export const MIN_ZOOM = 0.005;
 export const MAX_ZOOM = 600;
+/**
+ * At and above this zoom (CSS px per world unit) the planets of a visible file are drawn. Above the fit
+ * cap (camera.ts FIT_ZOOM_CAP), so fit-to-view never shows planets; low enough that a file's planets
+ * still sit on screen around it.
+ */
+export const PLANET_ZOOM = 14;
+
 /** Fit never zooms in past this, so a tiny map still opens as a map rather than one huge star. */
 export const FIT_ZOOM_CAP = 12;
 

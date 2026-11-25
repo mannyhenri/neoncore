@@ -15,6 +15,8 @@ import { AtlasRenderer } from '../atlas/renderer';
 import { installProbe } from '../atlas/probe';
 import { panBy, zoomAt } from '../atlas/camera';
 import { pick } from '../atlas/hitTest';
+import { searchMap, type SearchResult } from '../atlas/search';
+import { flightTarget } from '../atlas/flight';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { authorColours } from '../atlas/lenses/ownership';
@@ -40,6 +42,8 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   lensRef.current = lensId;
   const [selected, setSelected] = useState<string | null>(null);
   const selectedRef = useRef(selected);
+  const [query, setQuery] = useState('');
+  const [cycles, setCycles] = useState(false);
   selectedRef.current = selected;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -162,8 +166,21 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     if (!r || !scene || !payload) return;
     const file = selected ? fileOf(selected) : null;
     const lanes = file && scene.starIndex.has(file) ? scene.lanesOf(file) : [];
-    r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted: [], selected });
-  }, [lens, scene, payload, selected]);
+    // The Cycles toggle adds the cycle's files (highlighted) and the lanes inside it.
+    const seen = new Set(lanes.map((l) => `${l.from}\n${l.to}`));
+    if (cycles) for (const l of scene.cycleLanes) if (!seen.has(`${l.from}\n${l.to}`)) lanes.push(l);
+    r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted: cycles ? [...scene.cycleFiles] : [], selected });
+  }, [lens, scene, payload, selected, cycles]);
+
+  const results = useMemo(() => (payload ? searchMap(payload, query) : []), [payload, query]);
+  /** Choose a search result: select it and fly the camera to it. */
+  const choose = (res: SearchResult) => {
+    setSelected(res.id);
+    const r = renderer.current;
+    if (!r || !scene) return;
+    const to = flightTarget(scene, r.viewport, r.camera, res.id);
+    if (to) r.flyTo(to);
+  };
   const ranked = useMemo(() => (payload ? lens.ranked(payload) : []), [lens, payload]);
 
   return (
@@ -189,6 +206,18 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
         >
           {LENSES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>
+        <input
+          type="search"
+          aria-label="Search the map"
+          placeholder="Search files and symbols…"
+          className="glass-input rounded-[10px] bg-gl-code border border-white/[0.1] px-3 h-9 text-[13px] text-gray-100 placeholder:text-gray-500 w-64"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <label className="flex items-center gap-2 text-[13px] text-gray-300 select-none">
+          <input type="checkbox" checked={cycles} onChange={(e) => setCycles(e.target.checked)} className="accent-neon-500" />
+          Cycles
+        </label>
       </div>
       <ErrorNote error={error} />
       {maps && !ready.length && (
@@ -222,6 +251,21 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
         )}
       </div>
       <aside className="space-y-3 min-w-0" aria-label="Legend and ranking">
+        {query.trim() && (
+          <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-3">
+            <div className="text-[12px] uppercase tracking-wide text-gray-500 mb-1.5">{results.length} match{results.length === 1 ? '' : 'es'}</div>
+            <ul data-testid="atlas-search-results" className="space-y-0.5 max-h-72 overflow-auto">
+              {results.map((res) => (
+                <li key={res.id}>
+                  <button type="button" data-id={res.id} onClick={() => choose(res)} className="w-full text-left text-[13px] hover:text-neon-200 text-gray-200">
+                    <span className="font-mono break-all">{res.label}</span>
+                    {res.kind === 'symbol' && <span className="block text-[11px] font-mono text-gray-500 break-all">{res.file}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {scene && <AtlasInspector scene={scene} selected={selected} onSelect={setSelected} onClose={() => setSelected(null)} />}
         <Legend lens={lens} payload={payload} />
         {ranked.length > 0 && (

@@ -11,17 +11,13 @@
  *
  * Driven imperatively from AtlasPanel through a ref — never through React state per frame.
  */
-import { fitCamera, worldToScreen, starDrawnPx, STAR_CAP_PX, type Camera, type Viewport } from './camera';
+import { fitCamera, worldToScreen, starDrawnPx, PLANET_ZOOM, STAR_CAP_PX, type Camera, type Viewport } from './camera';
+import { flightAt, FLIGHT_MS } from './flight';
 import { placeLabels, type LabelBox } from './labels';
 import type { Lane, Planet, Scene } from './scene';
 import { rgb01, type AtlasStyle } from './style';
 
-/**
- * At and above this zoom (CSS px per world unit) the planets of a visible file are drawn. Above the fit
- * cap (camera.ts FIT_ZOOM_CAP), so fit-to-view never shows planets; low enough that a file's planets
- * still sit on screen around it.
- */
-export const PLANET_ZOOM = 14;
+export { PLANET_ZOOM } from './camera';
 const DPR_CAP = 2;
 const STAR_MIN_PX = 1.4;       // a star never shrinks below this on screen
 const STAR_LABEL_PX = 7;       // a star is named once it is this big on screen
@@ -297,7 +293,10 @@ export class AtlasRenderer {
   }
   private laneCount = 0;
 
-  setCamera(c: Camera) { this.camera = c; this.dirty = true; }
+  setCamera(c: Camera) { this.flight = null; this.camera = c; this.dirty = true; }
+  private flight: { from: Camera; to: Camera; start: number } | null = null;
+  /** Ease the camera to a target (a search result); any wheel or drag takes over at once. */
+  flyTo(to: Camera) { this.flight = { from: { ...this.camera }, to, start: performance.now() }; this.dirty = true; }
   setViewport(vp: Viewport) {
     this.viewport = vp;
     const dpr = Math.min(DPR_CAP, globalThis.devicePixelRatio || 1);
@@ -335,8 +334,14 @@ export class AtlasRenderer {
     return { x: rect.left + s.x, y: rect.top + s.y };
   }
 
-  private loop = () => {
+  private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
+    if (this.flight) {
+      const t = (now - this.flight.start) / FLIGHT_MS;
+      this.camera = flightAt(this.flight.from, this.flight.to, t);
+      if (t >= 1) this.flight = null;
+      this.dirty = true;
+    }
     if (!this.dirty || this.lost || !this.scene) return;
     this.dirty = false;
     this.draw();

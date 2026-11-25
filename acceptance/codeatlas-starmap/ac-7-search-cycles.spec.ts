@@ -16,7 +16,7 @@ test('AC-7: search by name finds and selects; the Cycles toggle highlights the p
     ...payload.files.filter((f) => f.path.toLowerCase().includes('hot')).map((f) => f.path),
     ...payload.symbols.filter((s) => s.name.toLowerCase().includes('hot')).map((s) => s.id),
   ]);
-  expect(want).toEqual(sorted(['src/hotel.ts', 'src/util/shotgun.ts', 'src/hotel.ts#HotelRoom', 'src/thermal.ts#hotSpotCount']));
+  expect(want).toEqual(sorted(['src/hotel.ts', 'src/util/shotgun.ts', 'src/hotel.ts#HotelRoom', 'src/hotel.ts#HotelRoom.rate', 'src/thermal.ts#hotSpotCount']));
 
   const box = page.getByRole('searchbox', { name: /search/i });
   await box.fill('hot');

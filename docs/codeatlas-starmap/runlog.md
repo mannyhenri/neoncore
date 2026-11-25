@@ -249,3 +249,8 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 - The person asked for the approval to be pushed through; approved with confirmPassing via POST /api/goal-pilots/aeabcb21…/acceptance/approve → `locked|2`.
 - `npx tsc --noEmit -p server` → exit 0. `node --import tsx --test test/atlas-starmap.test.ts test/atlas-layout.test.ts` → pass 8 fail 0. AC-3 (locked v2) → pass 1 fail 0 (Audit 5). AC-2 → pass 1.
 - Verdict: DONE.
+
+### T10 — committed after the AC-7 amendment (contract v3)
+- Unlocked AC-7 and approved with confirmPassing at the person's request → `locked|3`. The only test change: ac-7-search-cycles.spec.ts:19 adds 'src/hotel.ts#HotelRoom.rate'.
+- `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-7-search-cycles` → `1 passed (9.9s)`. `npx tsc --noEmit -p dashboard` → exit 0. `npx vitest run --root dashboard src/atlas` → `Tests 38 passed (38)`.
+- Verdict: DONE.
