@@ -2053,4 +2053,19 @@ db.exec(`
   );
 `);
 
+// Where each map's stars and systems sit on the starmap (docs/codeatlas-starmap/plan.md,
+// lib/atlas/layout.ts). Kept so a star keeps its place across visits, restarts and re-maps.
+// A file's r is the radius it was placed with; the drawn radius always follows its lines.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS atlas_positions (
+    map_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('file', 'system')),
+    path TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    r REAL NOT NULL,
+    PRIMARY KEY (map_id, kind, path)
+  );
+`);
+
 export default db;

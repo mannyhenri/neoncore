@@ -26,3 +26,13 @@ Acceptance: readOwnership(atlasPath) gives each file's main author by non-bulk c
 - `npm test -w @neoncore/server` → `tests 2007 · pass 2006 · fail 1` — the one failure is the pre-existing `the fleet token is a real secret, not a placeholder` (this Mac's ~/.neoncore/token; needs the person).
 - `npm test -w @neoncore/dashboard` → `Tests 1 failed | 2163 passed (2164)`, files 2 failed: the pre-existing `AppChrome.placement … served bundle is not older than the source` (server/public not rebuilt; not ours to rebuild) and the locked `ac-8-atlas-nav` (red until T11: no AtlasPanel yet).
 - Metric: not applicable (no renderer yet). Verdict: DONE.
+
+### T3 — Positions table and layout (development; start 23b7975)
+Acceptance: deterministic pack (systems nested like folders, stars inside, no overlap, files at the top in the open); reconcile adds/removes without moving anything that stays; a full system grows around its fixed centre; positions kept in atlas_positions, nothing rewritten when unchanged; deletePositions per map. Moves AC-3, AC-4.
+- `npm i -w @neoncore/server --save-exact d3-hierarchy@3.1.2` and `-D @types/d3-hierarchy@3.1.7`.
+- Red: `NODE_ENV=test node --import tsx --test test/atlas-layout.test.ts` → `ERR_MODULE_NOT_FOUND … lib/atlas/layout.ts`, pass 0 fail 1.
+- First green attempt: pass 4 fail 1 — `full: README.ts overlaps src/util/x044.ts`: a grown system's new stars could land on stars outside it. Fix 1 (search past the edge clears every star) → still `README.ts overlaps src/util/x044.ts` (the next insertion searched inside the now-larger system against its own children only). Fix 2 (inside search also clears any star reaching into the system's disc) → pass 5 fail 0.
+- Mutation: kept stars nudged by 0.001 in reconcile → pass 2 fail 3; restored.
+- Timing (scratch script, 200 folders × 25 files): `pack 5000 28 ms`, `reconcile +50 54 ms, upserts 50`, `reconcile unchanged 4 ms`.
+- `npx tsc --noEmit -p server` → exit 0. `npm test -w @neoncore/server` → tests 2012, pass 2011, fail 1 (pre-existing fleet token). Dashboard → 1 failed | 2163 passed (pre-existing AppChrome stale bundle; locked ac-8 red until T11). codeatlas → 121 passed.
+- Metric: not applicable. Verdict: DONE.

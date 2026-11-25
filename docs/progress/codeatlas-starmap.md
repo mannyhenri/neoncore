@@ -7,8 +7,8 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | ID | Title | Status | Commit | Notes |
 |---|---|---|---|---|
 | T1 | Commit the contract and the plan | DONE | 1e22380 | Red baseline: AC-2/AC-3 404 on /starmap, AC-8 no AtlasPanel, Playwright not installed |
-| T2 | Main author per file (readOwnership) | DONE | (this commit, `[T2]`) | AC-2; packages/codeatlas/test/ownership.test.ts 2/2; runner bundle rebuilt (source de658d5701b9) |
-| T3 | Positions table and layout | TODO | | AC-3, AC-4 |
+| T2 | Main author per file (readOwnership) | DONE | 23b7975 | AC-2; packages/codeatlas/test/ownership.test.ts 2/2; runner bundle rebuilt (source de658d5701b9) |
+| T3 | Positions table and layout | DONE | (this commit, `[T3]`) | AC-3, AC-4; server/test/atlas-layout.test.ts 5/5; pack 5,000 files 28 ms, reconcile +50 54 ms |
 | T4 | The starmap endpoint | TODO | | AC-2, AC-3 |
 | T5 | Client and Playwright | TODO | | tooling |
 | T6 | Scene, camera, hit-test, labels, search (pure) | TODO | | AC-4, AC-7 |
@@ -25,3 +25,4 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — Stage 3 set up. 14 tasks TODO. Baseline: 9/9 locked tests failing (before any work). Dashboard bundle before: `App-*.js` 1,454,716 bytes (server/public, last built bundle).
 - 2026-11-25 — T1 DONE. Locked files committed unchanged (sha256 prefixes in runlog). 13 tasks remain (T14 waits for the sheet).
 - 2026-11-25 — T2 DONE. readOwnership (non-bulk, by email, tie → first email, read-only). codeatlas 121/121. 12 tasks remain.
+- 2026-11-25 — T3 DONE. atlas_positions + lib/atlas/layout.ts (d3-hierarchy 3.1.2). server 2011/2012 (fleet token only). 11 tasks remain.
