@@ -54,6 +54,8 @@ interface SocketHandlers {
   onQaRepairAdded?: (data: { id?: string; targetId?: string; runId?: string }, origin: string) => void;
   onTriageIssueUpdated?: (data: { id?: string; sourceId?: string }, origin: string) => void;
   onTriageEventAdded?: (data: { id?: string; issueId?: string; sourceId?: string }, origin: string) => void;
+  /** CodeAtlas: a map changed — the whole map, or { id, removed: true } when it was removed. */
+  onAtlasMapUpdated?: (data: { id: string; removed?: boolean } & Record<string, unknown>, origin: string) => void;
   /** Fired per server, with the origin that just came back. */
   onReconnect?: (origin: string) => void;
 }
@@ -159,6 +161,7 @@ export function useSockets(servers: ServerEntry[], handlers: SocketHandlers) {
       on<{ id?: string; targetId?: string; runId?: string }>('qa_repair_added', (h) => h.onQaRepairAdded);
       on<{ id?: string; sourceId?: string }>('triage_issue_updated', (h) => h.onTriageIssueUpdated);
       on<{ id?: string; issueId?: string; sourceId?: string }>('triage_event_added', (h) => h.onTriageEventAdded);
+      on<{ id: string; removed?: boolean } & Record<string, unknown>>('atlas_map_updated', (h) => h.onAtlasMapUpdated);
       on<{ id: string }>('goal_pilot_updated', (h) => h.onGoalPilotUpdated);
     }
 

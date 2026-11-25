@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AtlasMap, Machine } from '@neoncore/client';
 import { api } from '../lib/api';
+import { useSocket } from '../hooks/useSocket';
 import { mapIdFromHash } from '../lib/mapLink';
 import { SectionTitle, Eyebrow } from './SectionTitle';
 import { BTN_GHOST, BTN_PRIMARY, CARD, ErrorNote, INPUT } from './qa/ui';
@@ -203,7 +204,7 @@ function AddMap({ machines, onAdded }: { machines: Machine[]; onAdded: (m: Atlas
   );
 }
 
-export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?: number } = {}) {
+export function MapsPanel({ openId, pollMs = 15_000 }: { openId?: string; pollMs?: number } = {}) {
   const [maps, setMaps] = useState<AtlasMap[] | undefined>(undefined);
   // The map a #map/<id> link names ("Map this repo"), followed while the screen is open too.
   const [linked, setLinked] = useState(() => (typeof window !== 'undefined' ? mapIdFromHash(window.location.hash) : null));
@@ -221,6 +222,15 @@ export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?:
     const list = all ?? [];
     return list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? m : x)) : [m, ...list];
   }), []);
+
+  // Map changes are pushed (atlas_map_updated), like the QA and Triage sections; polling below is only
+  // the fallback for a dropped socket.
+  useSocket({
+    onAtlasMapUpdated: useCallback((d: { id: string; removed?: boolean } & Record<string, unknown>) => {
+      if (d.removed) setMaps((all) => (all ?? []).filter((x) => x.id !== d.id));
+      else put(d as unknown as AtlasMap);
+    }, [put]),
+  });
 
   // Load, then open every ready map (the server re-maps those whose repo moved on).
   useEffect(() => {
@@ -241,7 +251,7 @@ export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?:
     return () => { live = false; };
   }, [put]);
 
-  // While any map is queued or mapping, ask again until it is ready or failed.
+  // Fallback: while any map is queued or mapping, ask again now and then until it is ready or failed.
   const busyIds = (maps ?? []).filter((m) => BUSY.has(m.status)).map((m) => m.id).join(',');
   useEffect(() => {
     if (!busyIds) return;

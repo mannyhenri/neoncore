@@ -610,6 +610,8 @@ export type ServerToClientEvents = {
   workflow_notification: (data: { id: string; workflowId: string; workflowName: string; title: string; body: string; projects: string[]; timestamp: string; kind: 'needs-you' | 'failed' | 'finished' | 'notice' }) => void;
   // The QA section (lib/qa/): a run moved, a finding was recorded, a repair waits for review.
   qa_run_updated: (data: unknown) => void;
+  // CodeAtlas (lib/atlas/store.ts): a map row changed — the row, or { id, removed: true }.
+  atlas_map_updated: (data: unknown) => void;
   qa_finding_added: (data: unknown) => void;
   qa_repair_added: (data: unknown) => void;
   // Bug Triage (lib/triage/): an issue moved; a step went into its audit log.

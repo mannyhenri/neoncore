@@ -7,9 +7,10 @@
  *   empty    no maps yet says so
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, fireEvent, waitFor, screen, cleanup } from '@testing-library/react';
+import { render, fireEvent, waitFor, screen, cleanup, act } from '@testing-library/react';
 
-vi.mock('../../hooks/useSocket', () => ({ useSocket: () => ({ on: () => {}, off: () => {}, emit: () => {} }) }));
+let socketHandlers: Record<string, (data: unknown, origin: string) => void> = {};
+vi.mock('../../hooks/useSocket', () => ({ useSocket: (h: Record<string, (data: unknown, origin: string) => void>) => { socketHandlers = h ?? {}; return { on: () => {}, off: () => {}, emit: () => {} }; } }));
 
 const MACHINES = [{ id: 'm1', hostname: 'studio', platform: 'darwin', arch: 'arm64', status: 'online', lastSeen: '', repos: [{ path: '/r/one', name: 'one' }, { path: '/r/two', name: 'two' }] }];
 type Call = { method: string; path: string; body: unknown };
@@ -121,6 +122,17 @@ describe('Maps panel', () => {
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
     release();
     await waitFor(() => expect(screen.queryAllByText(/\/r\/rm/).length).toBe(0));
+  });
+
+  it('a map update pushed over the socket is shown at once; a removal takes the card away', async () => {
+    maps = [{ id: 's1', status: 'mapping', source: { kind: 'path', path: '/r/pushed' }, atlasFile: '/s.db' }];
+    const { MapsPanel } = await import('../MapsPanel');
+    render(<MapsPanel pollMs={600_000} />); // polling far away: only the socket can update it
+    await waitFor(() => expect(screen.queryAllByText(/\/r\/pushed/).length).toBeGreaterThan(0));
+    act(() => socketHandlers.onAtlasMapUpdated?.({ ...maps[0], status: 'ready', summary: { files: 2, symbols: 3, connections: 4 }, cycles: [], hotspots: [{ file: 'src/pushed-hot.ts', score: 7 }], hiddenCoupling: [], singleAuthor: [] }, ''));
+    await waitFor(() => expect(screen.queryAllByText(/pushed-hot\.ts/).length).toBeGreaterThan(0));
+    act(() => socketHandlers.onAtlasMapUpdated?.({ id: 's1', removed: true }, ''));
+    await waitFor(() => expect(screen.queryAllByText(/\/r\/pushed/).length).toBe(0));
   });
 
   it('a map still mapping is polled until ready, then shows its lists', async () => {

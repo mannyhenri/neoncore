@@ -9,6 +9,7 @@
 import { randomUUID } from 'crypto';
 import path from 'path';
 import db from '../../db.js';
+import { getIO } from '../../ws.js';
 import { atlasFileFor } from './paths.js';
 import { checkGitUrl } from './clone.js';
 
@@ -87,6 +88,11 @@ export function sourceKey(src: AtlasSource): string {
   return s.kind === 'path' ? `path:${s.path}` : s.kind === 'machine' ? `machine:${s.machineId}:${s.path}` : `git:${s.gitUrl}`;
 }
 
+/** Push a map change to open dashboards, the way the QA and Triage sections do. */
+function emitMap(payload: AtlasMap | { id: string; removed: true }): void {
+  try { getIO().emit('atlas_map_updated', payload); } catch { /* no socket server (tests, tools) */ }
+}
+
 function toMap(r: Record<string, unknown>): AtlasMap {
   const sum = json<Partial<AtlasSummary>>(r.summary_json, {});
   const m: AtlasMap = {
@@ -125,7 +131,9 @@ export function createMap(src: AtlasSource): AtlasMap {
   const now = nowIso();
   db.prepare(`INSERT INTO atlas_maps (id, source_json, source_key, status, atlas_file, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)`)
     .run(id, JSON.stringify(source), key, atlasFileFor(id), now, now);
-  return getMap(id)!;
+  const made = getMap(id)!;
+  emitMap(made);
+  return made;
 }
 
 export interface MapPatch { status?: AtlasStatus; error?: string; clonePath?: string; fingerprint?: string; builtFrom?: string; summary?: AtlasSummary }
@@ -142,11 +150,16 @@ export function updateMap(id: string, patch: MapPatch): AtlasMap | null {
   cols.updated_at = nowIso();
   const keys = Object.keys(cols);
   const changed = db.prepare(`UPDATE atlas_maps SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => cols[k]), id).changes;
-  return changed ? getMap(id) : null;
+  if (!changed) return null;
+  const row = getMap(id)!;
+  emitMap(row);
+  return row;
 }
 
 export function deleteMapRow(id: string): boolean {
-  return db.prepare(`DELETE FROM atlas_maps WHERE id = ?`).run(id).changes > 0;
+  const removed = db.prepare(`DELETE FROM atlas_maps WHERE id = ?`).run(id).changes > 0;
+  if (removed) emitMap({ id, removed: true });
+  return removed;
 }
 
 /**

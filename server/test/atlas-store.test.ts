@@ -116,3 +116,18 @@ test('errors: unknown ids are null; a bad status or an empty source is refused',
   assert.throws(() => createMap({ kind: 'git', gitUrl: '' }), AtlasError);
   assert.throws(() => createMap({ kind: 'other' } as never), AtlasError);
 });
+
+// ── review P2: map changes are pushed over the socket, like the QA and Triage sections ──────────────
+test('every row change emits atlas_map_updated: create, each status, and delete (removed)', async () => {
+  const { installStubIO } = await import('./helpers/stub-io.ts');
+  const { emissions } = installStubIO();
+  const seen = () => emissions.filter((e) => e.event === 'atlas_map_updated').map((e) => e.payload as { id: string; status?: string; removed?: boolean });
+  const m = createMap({ kind: 'path', path: '/tmp/emits' });
+  assert.deepEqual(seen().at(-1), { ...m });
+  for (const status of ATLAS_STATUSES) {
+    updateMap(m.id, { status });
+    assert.equal(seen().at(-1)!.status, status, `no event for ${status}`);
+  }
+  deleteMapRow(m.id);
+  assert.deepEqual(seen().at(-1), { id: m.id, removed: true });
+});
