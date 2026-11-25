@@ -5,7 +5,9 @@
 import path from 'node:path';
 
 export type LanguageId = 'ts' | 'py';
-export type Grammar = 'typescript' | 'tsx' | 'javascript' | 'python';
+/** Every tree-sitter grammar the languages use (the runner bundle ships each one). */
+export const GRAMMARS = ['typescript', 'tsx', 'javascript', 'python'] as const;
+export type Grammar = (typeof GRAMMARS)[number];
 
 export interface Language {
   id: LanguageId;

@@ -12,7 +12,8 @@
   },
   "scripts": {
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "build:runner": "node ../../scripts/build-codeatlas-runner.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^11.7.0",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "esbuild": "0.27.3"
   }
 }

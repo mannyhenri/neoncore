@@ -10,8 +10,10 @@ import { languageFor, type Grammar } from './languages.ts';
 
 export type { Tree, Node } from 'web-tree-sitter';
 
-let grammarDir = path.join(path.dirname(createRequire(import.meta.url).resolve('tree-sitter-wasms/package.json')), 'out');
-/** Where the grammar .wasm files are (the runner bundle ships its own copy). */
+/** Where the grammar .wasm files are: tree-sitter-wasms by default, resolved only when first needed —
+ *  the runner bundle sets its own copy and has no tree-sitter-wasms installed. */
+let grammarDir: string | null = null;
+const grammarDirNow = () => (grammarDir ??= path.join(path.dirname(createRequire(import.meta.url).resolve('tree-sitter-wasms/package.json')), 'out'));
 export function setGrammarDir(dir: string): void { grammarDir = dir; loaded.clear(); }
 
 let ready: Promise<void> | null = null;
@@ -21,7 +23,7 @@ const parsers = new Map<Grammar, Parser>();
 async function grammar(g: Grammar): Promise<TsLanguage> {
   ready ??= Parser.init();
   await ready;
-  if (!loaded.has(g)) loaded.set(g, TsLanguage.load(path.join(grammarDir, `tree-sitter-${g}.wasm`)));
+  if (!loaded.has(g)) loaded.set(g, TsLanguage.load(path.join(grammarDirNow(), `tree-sitter-${g}.wasm`)));
   return loaded.get(g)!;
 }
 
