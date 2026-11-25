@@ -6,9 +6,10 @@
  * The map is drawn by atlas/renderer.ts (WebGL2) held in a ref and driven imperatively; React only
  * holds what the panels around it show. Text from the mapped repo is rendered as text.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AtlasMap, StarmapPayload } from '@neoncore/client';
 import { api } from '../lib/api';
+import { useSocket } from '../hooks/useSocket';
 import { atlasIdFromHash } from '../lib/mapLink';
 import { buildScene, fileOf, type Scene } from '../atlas/scene';
 import { AtlasRenderer } from '../atlas/renderer';
@@ -56,6 +57,16 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     api.listMaps().then((list) => { if (live) setMaps(list); }, (e) => { if (live) { setMaps([]); setError(errorText(e)); } });
     return () => { live = false; };
   }, []);
+
+  // The list follows the server while the screen is open (the same push the Maps screen uses): a map
+  // that finishes mapping opens without a reload, and a removed one leaves the picker.
+  useSocket({
+    onAtlasMapUpdated: useCallback((d: { id: string; removed?: boolean } & Record<string, unknown>) => {
+      if (d.removed) { setMaps((all) => (all ?? []).filter((m) => m.id !== d.id)); return; }
+      const m = d as unknown as AtlasMap;
+      setMaps((all) => { const list = all ?? []; return list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? m : x)) : [m, ...list]; });
+    }, []),
+  });
 
   // Follow #atlas/<id> while the screen is open.
   useEffect(() => {
