@@ -6,7 +6,7 @@
  * `__tests__/views.registry.test.ts` iterates this list, so a view cannot be added without a
  * switch in the view bar, a title and a working surface.
  */
-export const VIEWS = ['projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage', 'maps'] as const;
+export const VIEWS = ['projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage', 'maps', 'atlas'] as const;
 export type View = (typeof VIEWS)[number];
 
 export const VIEW_TITLE: Record<View, string> = {
@@ -19,6 +19,7 @@ export const VIEW_TITLE: Record<View, string> = {
   qa: 'QA',
   triage: 'Triage',
   maps: 'Maps',
+  atlas: 'Atlas',
 };
 
 /** How the Agents screen is drawn: the scene, or the plain list of cartridge cards. */

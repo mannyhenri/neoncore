@@ -65,3 +65,16 @@ Acceptance: pure modules in dashboard/src/atlas — scene (stars at payload posi
 - `.gitignore`: acceptance/codeatlas-starmap/test-results/ (Playwright's output folder, created by the T5 run).
 - `npm test -w @neoncore/dashboard` → `Tests 1 failed | 2176 passed (2177)`, files 2 failed: pre-existing AppChrome stale bundle; locked ac-8 (red until T11). `tsc --noEmit -p dashboard`: no errors outside the locked ac-8 file. Server and codeatlas untouched by this task (last run at T5: 2014/2015, 121/121).
 - Metric: not applicable (no renderer yet). Verdict: DONE.
+
+### T7 — Renderer, probe, AtlasPanel shell (development + metric; start 0a21e2a; T4 still waiting on the person)
+Acceptance: WebGL2 renderer (instanced system rings, stars with glow, planets, selection/cycle rings; hyperlanes and coupling arcs as lines; labels on a 2D overlay via fillText; colours in their own buffer; redraw only when dirty; context loss handled; DPR ≤ 2); window.__neoncoreAtlas probe (contract.ts); AtlasPanel with canvas, wheel zoom, drag pan, Map picker, no-WebGL notice. TASK_TARGET = OVERALL_TARGET (AC-1: p95 ≤ 33 ms, max ≤ 100 ms).
+- Scope note: AC-1 opens the full app at `#atlas/<id>`, so the bare view wiring moved here from T11: `atlas` in VIEWS (after maps) + title, the Atlas NavItem next to Maps, `<AtlasPanel />` in <main>, `atlasIdFromHash` routing on load and hashchange, views.registry.test.ts updated. T11 keeps: empty / not-found states, the remembered last map, the Maps "Open in Atlas" link, demo mode.
+- MEASURE (env: Mac Pro, AMD Radeon Pro Vega II, Chromium headless shell 131 / ANGLE Metal, Playwright 1.49.1, viewport 1440×900, synthetic 5,000 files / 200 folders):
+  - run 1: `AC-1: 303 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms, redraws 228` ✓
+  - run 2: `p95 16.7 ms, max 16.8 ms, redraws 228` ✓
+  - run 3: `p95 16.7 ms, max 16.8 ms, redraws 228` ✓
+  - run 4 (final committed state, after the centreOn rename): `p95 16.8 ms, max 16.8 ms, redraws 228` ✓
+  Baseline = first measurement (no renderer existed before); the numbers sit on the 60 Hz frame cadence, so the renderer is not the limit. Target MET; no optimisation needed, no experiments run.
+- Gate fix: `focusTheft.test.tsx` (a convention scan for `.focus(`) flagged `r.focus(id, zoom)` in probe.ts — a camera move, not DOM focus. Renamed the renderer method to `centreOn`; the probe keeps its contract name `focus` → focusTheft, views.registry, designGuard, App.demoMode.smoke: `Tests 52 passed (52)`.
+- `npm test -w @neoncore/dashboard` → `Tests 5 failed | 2178 passed (2183)`: pre-existing AppChrome stale bundle (1) + locked ac-8 cases for T11 (4: picker/last map, no maps, not found, Maps link); ac-8's view-registry case now passes. `tsc --noEmit -p dashboard`: no errors outside the locked ac-8 file.
+- Verdict: DONE · baseline 16.8 ms · final 16.8 ms · task target MET.

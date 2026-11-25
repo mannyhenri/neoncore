@@ -9,3 +9,12 @@ export function mapIdFromHash(hash: string): string | null {
   if (!m) return null;
   try { return decodeURIComponent(m[1]); } catch { return null; }
 }
+
+/** A link to one map in the Atlas (the starmap): `#atlas/<id>`. */
+export const atlasHash = (id: string): string => `#atlas/${encodeURIComponent(id)}`;
+
+export function atlasIdFromHash(hash: string): string | null {
+  const m = /^#atlas\/(.+)$/.exec(hash ?? '');
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return null; }
+}

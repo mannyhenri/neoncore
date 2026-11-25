@@ -25,7 +25,8 @@ import { TokensPage } from './components/TokensPage';
 import { QaPage } from './components/qa/QaPage';
 import { TriagePage } from './components/triage/TriagePage';
 import { MapsPanel } from './components/MapsPanel';
-import { mapIdFromHash } from './lib/mapLink';
+import { AtlasPanel } from './components/AtlasPanel';
+import { atlasIdFromHash, mapIdFromHash } from './lib/mapLink';
 import { api } from './lib/api';
 import { useNeedsYou } from './hooks/useNeedsYou';
 import type { AgentType, Activity, VirtualCartridge } from './types';
@@ -125,6 +126,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<View>(
     () => (typeof window === 'undefined' ? 'agents'
       : mapIdFromHash(window.location.hash) ? 'maps'
+      : atlasIdFromHash(window.location.hash) ? 'atlas'
       : isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
   );
 
@@ -135,6 +137,8 @@ export default function App() {
       if (isProjectsHash(window.location.hash)) setActiveView('projects');
       // "Map this repo" links to its map: #map/<id> opens the Maps screen on it.
       if (mapIdFromHash(window.location.hash)) setActiveView('maps');
+      // #atlas/<id> opens that map in the Atlas (the starmap).
+      if (atlasIdFromHash(window.location.hash)) setActiveView('atlas');
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -227,6 +231,10 @@ export default function App() {
         <NavItem active={activeView === 'maps'} onClick={() => setActiveView('maps')} label="Maps">
           {/* A folded map: CodeAtlas maps of codebases (components/MapsPanel, docs/codeatlas-map). */}
           <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>
+        </NavItem>
+        <NavItem active={activeView === 'atlas'} onClick={() => setActiveView('atlas')} label="Atlas">
+          {/* A star with its orbit: the starmap of a CodeAtlas map (components/AtlasPanel, docs/codeatlas-starmap). */}
+          <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5" /><ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-25 12 12)" /><circle cx="19.5" cy="7.5" r="1" /></svg>
         </NavItem>
         <div className="hidden md:block flex-1" />
         <button
@@ -328,6 +336,9 @@ export default function App() {
           ) : activeView === 'maps' ? (
             /* Maps: CodeAtlas maps of any codebase, as plain lists (components/MapsPanel, docs/codeatlas-map). */
             <MapsPanel />
+          ) : activeView === 'atlas' ? (
+            /* Atlas: a map drawn as a starmap — systems, stars, planets, hyperlanes (components/AtlasPanel, docs/codeatlas-starmap). */
+            <AtlasPanel />
           ) : activeView === 'tasks' ? (
             /* The cargo bay: the quartermaster beside the same task queue. */
             <div className="bridge-split">

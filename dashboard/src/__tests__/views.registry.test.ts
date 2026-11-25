@@ -29,11 +29,12 @@ const SURFACE: Record<(typeof VIEWS)[number], RegExp> = {
   qa: /<QaPage/,
   triage: /<TriagePage/,
   maps: /<MapsPanel/,
+  atlas: /<AtlasPanel/,
 };
 
 describe('the view registry', () => {
-  it('has exactly the V3 views and QA, Triage, Maps, Workflows among them', () => {
-    expect([...VIEWS]).toEqual(['projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage', 'maps']);
+  it('has exactly the V3 views and QA, Triage, Maps, Atlas, Workflows among them', () => {
+    expect([...VIEWS]).toEqual(['projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage', 'maps', 'atlas']);
     expect(Object.keys(SURFACE).sort()).toEqual([...VIEWS].sort());
   });
 
