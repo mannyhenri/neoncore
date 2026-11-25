@@ -62,8 +62,8 @@ function FileList({ title, empty, children, count }: { title: string; empty: str
   );
 }
 
-function MapCard({ map, machines, focused, onRefresh, onRemove }: {
-  map: AtlasMap; machines: Machine[]; focused: boolean; onRefresh: () => void; onRemove: () => void;
+function MapCard({ map, machines, focused, removing, onRefresh, onRemove }: {
+  map: AtlasMap; machines: Machine[]; focused: boolean; removing: boolean; onRefresh: () => void; onRemove: () => void;
 }) {
   const busy = BUSY.has(map.status);
   const ref = useRef<HTMLElement>(null);
@@ -77,7 +77,7 @@ function MapCard({ map, machines, focused, onRefresh, onRemove }: {
         </div>
         <StatusPill status={map.status} />
         <button type="button" className={BTN_GHOST} onClick={onRefresh} disabled={busy}>Refresh</button>
-        <button type="button" className="h-10 px-3.5 rounded-[10px] text-[13px] font-semibold border border-red-400/45 text-red-200 hover:bg-red-500/10" onClick={onRemove}>Remove</button>
+        <button type="button" className="h-10 px-3.5 rounded-[10px] text-[13px] font-semibold border border-red-400/45 text-red-200 hover:bg-red-500/10 disabled:opacity-50" onClick={onRemove} disabled={removing}>{removing ? 'Removing…' : 'Remove'}</button>
       </header>
 
       {map.status === 'failed' && map.error && <p className="text-[13px] text-red-200 break-words">{map.error}</p>}
@@ -215,6 +215,7 @@ export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?:
   const focusId = openId ?? linked;
   const [machines, setMachines] = useState<Machine[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Set<string>>(new Set());
 
   const put = useCallback((m: AtlasMap) => setMaps((all) => {
     const list = all ?? [];
@@ -258,10 +259,13 @@ export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?:
     const extra = m.source.kind === 'git' ? ' and its scratch clone' : '';
     if (!confirm(`Remove the map of ${sourceLabel(m, machines)}? Its atlas${extra} will be deleted. The repo itself is not touched.`)) return;
     setError(null);
+    setRemoving((ids) => new Set(ids).add(m.id));
     try {
       await api.removeMap(m.id);
       setMaps((all) => (all ?? []).filter((x) => x.id !== m.id));
-    } catch (err) { setError((err as Error).message); }
+    } catch (err) { setError((err as Error).message); } finally {
+      setRemoving((ids) => { const next = new Set(ids); next.delete(m.id); return next; });
+    }
   };
 
   return (
@@ -274,7 +278,7 @@ export function MapsPanel({ openId, pollMs = 2000 }: { openId?: string; pollMs?:
       ) : maps.length === 0 ? (
         <div className={`${CARD} text-[14px] text-gray-400`}>No maps yet. Map a folder, a machine's repo or a git URL above.</div>
       ) : (
-        maps.map((m) => <MapCard key={m.id} map={m} machines={machines} focused={m.id === focusId} onRefresh={() => void refresh(m)} onRemove={() => void remove(m)} />)
+        maps.map((m) => <MapCard key={m.id} map={m} machines={machines} focused={m.id === focusId} removing={removing.has(m.id)} onRefresh={() => void refresh(m)} onRemove={() => void remove(m)} />)
       )}
     </div>
   );

@@ -149,3 +149,30 @@ test('warnings from mapping are kept on the map (a folder that is not a git repo
   assert.ok(done.warnings!.some((w) => /not a git repository/.test(w)), JSON.stringify(done.warnings));
   assert.deepEqual(getMap(m.id)!.warnings, done.warnings);
 });
+
+// ── review P2: a job can be cancelled (Remove during mapping must not wait out the job) ─────────────
+test('cancelJob ends a job at once — while it prepares and while its worker runs — and frees its slot', { timeout: 60_000 }, async () => {
+  const { cancelJob, jobLoad } = await import('../src/lib/atlas/jobs.ts');
+  const r1 = gitRepo({ 'a.ts': A });
+  const m1 = createMap({ kind: 'path', path: r1 });
+  const slow = startMapJob(m1.id, () => new Promise((res) => { setTimeout(() => res({ repoPath: r1 }), 30_000).unref(); }));
+  const t0 = Date.now();
+  assert.equal(cancelJob(m1.id), true);
+  const d1 = await slow;
+  assert.ok(Date.now() - t0 < 2000, `cancel while preparing took ${Date.now() - t0} ms`);
+  assert.equal(d1.status, 'failed');
+  assert.match(d1.error ?? '', /cancelled/);
+
+  const r2 = gitRepo({ 'a.ts': A, 'b.ts': B });
+  const m2 = createMap({ kind: 'path', path: r2 });
+  const running = startMapJob(m2.id, { repoPath: r2 });
+  await new Promise((r) => setTimeout(r, 300)); // the worker has been spawned
+  const t1 = Date.now();
+  assert.equal(cancelJob(m2.id), true);
+  const d2 = await running;
+  assert.ok(Date.now() - t1 < 2000, `cancel while mapping took ${Date.now() - t1} ms`);
+  assert.equal(d2.status, 'failed');
+  assert.match(d2.error ?? '', /cancelled/);
+  assert.equal(jobLoad().maps, 0, 'a cancelled job kept its slot');
+  assert.equal(cancelJob('no-such-job'), false);
+});

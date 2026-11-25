@@ -12,7 +12,7 @@ import fs from 'fs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { asyncRoute } from '../lib/async-route.js';
 import { AtlasError, checkSource, createMap, deleteMapRow, getMap, listMaps, type AtlasMap, type AtlasSource } from '../lib/atlas/store.js';
-import { jobFor, startMapJob } from '../lib/atlas/jobs.js';
+import { cancelJob, jobFor, startMapJob } from '../lib/atlas/jobs.js';
 import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
 
 const router = Router();
@@ -68,6 +68,7 @@ router.post('/:id/refresh', asyncRoute(async (req, res) => {
 router.delete('/:id', asyncRoute(async (req, res) => {
   const map = getMap(String(req.params.id));
   if (!map) { res.status(404).json({ error: 'no such map' }); return; }
+  cancelJob(map.id); // a running map is stopped, not waited out
   await jobFor(map.id)?.catch(() => undefined); // never delete under a running worker
   await SOURCE_HANDLERS[map.source.kind].remove(map);
   for (const f of [map.atlasFile, `${map.atlasFile}-journal`]) fs.rmSync(f, { force: true });

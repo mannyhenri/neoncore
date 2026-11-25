@@ -158,3 +158,14 @@ test('accepted git URL forms still create a map (ssh user without a password, sc
     await call('DELETE', `/api/atlas/${r.json.id}`);
   }
 });
+
+test('DELETE while mapping cancels the job: the map is gone and no atlas is left behind', async () => {
+  const repo = gitRepo();
+  const r = await call('POST', '/api/atlas', { path: repo });
+  assert.equal(r.json.status, 'mapping');
+  const d = await call('DELETE', `/api/atlas/${r.json.id}`);
+  assert.equal(d.status, 204);
+  await new Promise((res) => setTimeout(res, 1500)); // anything still running would have written by now
+  assert.equal(fs.existsSync(r.json.atlasFile), false, 'an atlas was written after Remove');
+  assert.equal((await call('GET', `/api/atlas/${r.json.id}`)).status, 404);
+});

@@ -103,6 +103,26 @@ describe('Maps panel', () => {
     await waitFor(() => expect(screen.queryAllByText(/shallow clone: history is incomplete/).length).toBeGreaterThan(0));
   });
 
+  it('Remove shows it is working and cannot be pressed twice while its request runs', async () => {
+    maps = [{ id: 'r1', status: 'ready', source: { kind: 'path', path: '/r/rm' }, atlasFile: '/r.db', summary: { files: 1, symbols: 0, connections: 0 }, cycles: [], hotspots: [], hiddenCoupling: [], singleAuthor: [] }];
+    onGet = () => maps[0];
+    let release: () => void = () => {};
+    const base = fakeFetch;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'DELETE') { calls.push({ method: 'DELETE', path: new URL(String(input), 'http://localhost').pathname, body: null }); return new Promise<Response>((res) => { release = () => res(new Response(null, { status: 204 })); }); }
+      return base(input, init);
+    }));
+    await panel();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^remove$/i })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /^remove$/i }));
+    const busy = await screen.findByRole('button', { name: /removing/i });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(busy);
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    release();
+    await waitFor(() => expect(screen.queryAllByText(/\/r\/rm/).length).toBe(0));
+  });
+
   it('a map still mapping is polled until ready, then shows its lists', async () => {
     let n = 0;
     const mapping = { id: 'p1', status: 'mapping', source: { kind: 'path', path: '/r/slow' }, atlasFile: '/p.db' };

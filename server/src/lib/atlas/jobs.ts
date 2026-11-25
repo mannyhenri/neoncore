@@ -37,9 +37,10 @@ export type JobSource = JobInput | (() => Promise<JobInput>);
 interface WorkerOk extends AtlasSummary { ok: true; status: string; parsed: string[]; builtFrom: { commit: string | null }; fingerprint: string }
 type WorkerOut = WorkerOk | { ok: false; error: string };
 
-function runWorker(job: Record<string, unknown>, timeoutMs: number, label: string): Promise<WorkerOut> {
+function runWorker(job: Record<string, unknown>, timeoutMs: number, label: string, onKill?: (kill: () => void) => void): Promise<WorkerOut> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, workerCommand(), { cwd: REPO_ROOT, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    onKill?.(() => child.kill('SIGKILL'));
     let out = ''; let err = ''; let killed = false;
     const sink = terminalSink(`atlas · ${label}`);
     const timer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, timeoutMs);
@@ -61,6 +62,15 @@ function runWorker(job: Record<string, unknown>, timeoutMs: number, label: strin
 }
 
 const jobs = new Map<string, Promise<AtlasMap>>();
+const cancels = new Map<string, () => void>();
+
+/** Stop a map's running job at once (Remove): its worker is killed, or it stops waiting. False if none runs. */
+export function cancelJob(id: string): boolean {
+  const cancel = cancels.get(id);
+  if (!cancel) return false;
+  cancel();
+  return true;
+}
 
 // ── limits: how many workers run at once (a screen opening many maps must not start them all) ─────
 const DEFAULT_LIMITS = { maps: 2, fingerprints: 4 };
@@ -102,10 +112,20 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
   const free = mapSlots.tryTake();
   updateMap(id, { status: free ? 'mapping' : 'queued', error: '' });
   const label = map.source.kind === 'git' ? redactCredentials(map.source.gitUrl) : map.source.path;
-  const job = (free ? Promise.resolve() : mapSlots.take().then(() => { updateMap(id, { status: 'mapping' }); }))
-    .then(() => (typeof input === 'function' ? input() : Promise.resolve(input)))
-    .then((prepared) => runWorker({ ...prepared, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label))
-    .catch((err): WorkerOut => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+  // Cancel: the job answers at once. A worker is killed; a step that cannot be stopped (a clone in
+  // progress) finishes on its own and its result is dropped. The slot is given back exactly once.
+  let stopped = false;
+  let kill: (() => void) | null = null;
+  let held = free;
+  let released = false;
+  const release = () => { if (held && !released) { released = true; mapSlots.give(); } };
+  let stop!: () => void;
+  const cancelled = new Promise<WorkerOut>((resolve) => { stop = () => { stopped = true; kill?.(); resolve({ ok: false, error: 'cancelled: the map was removed while it was being built' }); }; });
+  const work = (free ? Promise.resolve() : mapSlots.take().then(() => { held = true; if (stopped) release(); else updateMap(id, { status: 'mapping' }); }))
+    .then(() => { if (stopped) throw new Error('cancelled'); return typeof input === 'function' ? input() : input; })
+    .then((prepared) => { if (stopped) throw new Error('cancelled'); return runWorker({ ...prepared, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label, (k) => { kill = k; }); })
+    .catch((err): WorkerOut => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+  const job = Promise.race([work, cancelled])
     .then((out) => {
       if (!out.ok) return updateMap(id, { status: 'failed', error: out.error })!;
       return updateMap(id, {
@@ -113,7 +133,8 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
         summary: { summary: out.summary, cycles: out.cycles, hotspots: out.hotspots, hiddenCoupling: out.hiddenCoupling, singleAuthor: out.singleAuthor, warnings: out.warnings ?? [] },
       })!;
     })
-    .finally(() => { jobs.delete(id); mapSlots.give(); });
+    .finally(() => { jobs.delete(id); cancels.delete(id); release(); });
+  cancels.set(id, stop);
   jobs.set(id, job);
   return job;
 }
