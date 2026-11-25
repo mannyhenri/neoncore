@@ -5,6 +5,7 @@
  *   GET    /:id            open: re-maps first when the repo moved on since the map was built
  *   POST   /:id/refresh    map it again (only what changed is re-read)
  *   DELETE /:id            remove the atlas file, any git-URL clone and the row
+ *   GET    /:id/starmap    the starmap of a ready map (docs/codeatlas-starmap): read-only; 404 unknown, 409 not ready
  * `?wait=1` on POST, GET /:id and refresh answers once the map is ready or failed; without it the
  * answer is immediate (202 while mapping). Nothing maps in the background.
  */
@@ -15,6 +16,7 @@ import { AtlasError, checkSource, createMap, deleteMapRow, getMap, listMaps, typ
 import { cancelJob, jobFor, startMapJob } from '../lib/atlas/jobs.js';
 import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
 import { atlasFilesOf } from '../lib/atlas/paths.js';
+import { buildStarmap, StarmapUnavailable } from '../lib/atlas/starmap.js';
 
 const router = Router();
 
@@ -58,6 +60,17 @@ router.get('/:id', asyncRoute(async (req, res) => {
     if (current !== null && current !== map.fingerprint) job = start(map);
   }
   await answer(req, res, map.id, job);
+}));
+
+router.get('/:id/starmap', asyncRoute(async (req, res) => {
+  const map = getMap(String(req.params.id));
+  if (!map) { res.status(404).json({ error: 'no such map' }); return; }
+  try {
+    res.json(await buildStarmap(map));
+  } catch (err) {
+    if (err instanceof StarmapUnavailable) { res.status(err.status).json({ error: err.message }); return; }
+    throw err;
+  }
 }));
 
 router.post('/:id/refresh', asyncRoute(async (req, res) => {

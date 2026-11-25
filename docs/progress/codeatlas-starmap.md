@@ -9,7 +9,7 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | T1 | Commit the contract and the plan | DONE | 1e22380 | Red baseline: AC-2/AC-3 404 on /starmap, AC-8 no AtlasPanel, Playwright not installed |
 | T2 | Main author per file (readOwnership) | DONE | 23b7975 | AC-2; packages/codeatlas/test/ownership.test.ts 2/2; runner bundle rebuilt (source de658d5701b9) |
 | T3 | Positions table and layout | DONE | 582a1fb | AC-3, AC-4; server/test/atlas-layout.test.ts 5/5; pack 5,000 files 28 ms, reconcile +50 54 ms |
-| T4 | The starmap endpoint | WAITING ON person (AC-3 test defect) | (uncommitted) | AC-2 green; locked AC-3 truncates its child's stdout at 8,192 bytes on macOS — needs the person (runlog) |
+| T4 | The starmap endpoint | DONE | (this commit) | AC-2 + AC-3 green; AC-3 amended (contract v2: stdout flush before exit); server/test/atlas-starmap.test.ts 3/3 |
 | T5 | Client and Playwright | DONE | c4dd4d5 | getStarmap + Starmap types; @playwright/test 1.49.1 (chromium 1148); AC-4 now fails on the missing Atlas, not the tool |
 | T6 | Scene, camera, hit-test, labels, search (pure) | DONE | 0a21e2a | AC-4, AC-7 logic; dashboard/src/atlas/__tests__/atlas-logic.test.ts 11/11 |
 | T7 | Renderer, probe, AtlasPanel shell | DONE | 137081c | AC-1 PASS: p95 16.7–16.8 ms, max 16.8 ms (4 runs). Brought the bare view wiring forward from T11 (AC-1 opens #atlas/<id>) |
@@ -36,3 +36,4 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — T12 DONE (committed without T10's hunks, which stay uncommitted with T10). T11 waits behind T10 (same file). 6 remaining (T4, T10, T11, T13, T14) + T12 done.
 - 2026-11-25 — No workable task: T4 (AC-3) and T10 (AC-7) wait on the person; T11 behind T10; T13 behind T4/T10/T11; T14 waits for the realm sheet.
 - 2026-11-25 — T11 DONE (built ahead of T10: same file, independent criterion; committed without T10's hunks). AC-8 passes. 4 remaining (T4, T10, T13, T14).
+- 2026-11-25 — T4 DONE. AC-3 amendment approved (contract v2, approve-anyway at the person's request); endpoint + fixed AC-3 test committed.

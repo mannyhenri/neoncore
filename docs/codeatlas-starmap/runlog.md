@@ -244,3 +244,8 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 **Metrics.** One metric-bearing task: T7. §T7 has MEASURE (exact command), fixed workload, environment identity (Mac Pro, AMD Radeon Pro Vega II, Chromium headless shell 131 / ANGLE Metal, Playwright 1.49.1, 1440×900), 4 run summaries, correctness gates and the keep decision (no experiments; target met on first build). AC-1 p95: 16.8 ms (T7 first build) → 16.7 ms (this audit, 6/6 runs; max 16.8). Target p95 ≤ 33 ms, max ≤ 100 ms: MET.
 **Retained tree.** The reported AC-1/3/4/5/6 values come from the WORKING TREE: they need T4's uncommitted /starmap route (server/src/routes/atlas.ts:65; `git show HEAD:server/src/routes/atlas.ts | grep -c starmap` → 0; server/src/lib/atlas/starmap.ts untracked). Committed HEAD alone does not reproduce them.
 **Evidence gaps.** (1) T4 uncommitted → final values not reproducible from HEAD. (2) No raw per-frame samples; only the printed summary (ac-1-smooth-5000.spec.ts:65). (3) AC-1 flake at spec:67 open until the AC-1 unlock. (4) No pre-renderer AC-1 baseline; the plan-stage prototype (16.7 ms) is the reference. (5) GoalPilotPanel.tsx + test, designs/_to_delete/, server/feature-files/ are uncommitted changes outside this run; untouched.
+
+### T4 — committed after the AC-3 amendment (contract v2, locked 2026-11-25T20:47:07Z)
+- The person asked for the approval to be pushed through; approved with confirmPassing via POST /api/goal-pilots/aeabcb21…/acceptance/approve → `locked|2`.
+- `npx tsc --noEmit -p server` → exit 0. `node --import tsx --test test/atlas-starmap.test.ts test/atlas-layout.test.ts` → pass 8 fail 0. AC-3 (locked v2) → pass 1 fail 0 (Audit 5). AC-2 → pass 1.
+- Verdict: DONE.

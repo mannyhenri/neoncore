@@ -34,8 +34,8 @@ function starmapFromRestartedServer(id: string): StarmapPayload {
     const app = express(); app.use('/api/atlas', router);
     const server = app.listen(0, '127.0.0.1', async () => {
       const res = await fetch('http://127.0.0.1:' + server.address().port + '/api/atlas/${id}/starmap');
-      process.stdout.write('\\n@@' + res.status + '@@' + (await res.text()));
-      process.exit(0);
+      // Exit only once the write has flushed: on macOS a pipe write over 8 KB completes later, and exiting at once cuts it off.
+      process.stdout.write('\\n@@' + res.status + '@@' + (await res.text()), () => process.exit(0));
     });`;
   const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: ROOT, env: process.env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
   const m = out.match(/@@(\d+)@@([\s\S]*)$/);

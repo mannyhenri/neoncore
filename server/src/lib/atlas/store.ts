@@ -12,6 +12,7 @@ import db from '../../db.js';
 import { getIO } from '../../ws.js';
 import { atlasFileFor } from './paths.js';
 import { checkGitUrl } from './clone.js';
+import { deletePositions } from './layout.js';
 
 export const ATLAS_STATUSES = ['queued', 'mapping', 'ready', 'failed'] as const;
 export type AtlasStatus = (typeof ATLAS_STATUSES)[number];
@@ -158,6 +159,7 @@ export function updateMap(id: string, patch: MapPatch): AtlasMap | null {
 
 export function deleteMapRow(id: string): boolean {
   const removed = db.prepare(`DELETE FROM atlas_maps WHERE id = ?`).run(id).changes > 0;
+  deletePositions(id); // a removed map's starmap positions go with it
   if (removed) emitMap({ id, removed: true });
   return removed;
 }

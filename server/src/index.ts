@@ -8,6 +8,7 @@ if (process.env.NODE_ENV !== 'test') installConsoleCapture();
 import express from 'express';
 import { redispatchOrphanedSteps } from './lib/step-session-guard.js';
 import { sweepInterruptedMaps } from './lib/atlas/store.js';
+import { sweepOrphanPositions } from './lib/atlas/layout.js';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -413,6 +414,8 @@ try { reconcileInterruptedSteps(); } catch (err) { console.error('[recovery] sta
 try {
   const swept = sweepInterruptedMaps();
   if (swept.length) console.log(`[atlas] ${swept.length} map(s) interrupted by the last shutdown marked failed`);
+  const orphans = sweepOrphanPositions();
+  if (orphans) console.log(`[atlas] starmap positions of ${orphans} removed map(s) cleared`);
 } catch (err) { console.error('[atlas] startup sweep failed:', err); }
 
 // Get local IP for display

@@ -218,3 +218,10 @@ export function layoutFor(mapId: string, files: LayoutFile[]): Layout {
 export function deletePositions(mapId: string): void {
   db.prepare('DELETE FROM atlas_positions WHERE map_id = ?').run(mapId);
 }
+
+/** Boot: drop positions whose map no longer exists. Returns how many maps' positions went. */
+export function sweepOrphanPositions(): number {
+  const gone = db.prepare('SELECT DISTINCT map_id FROM atlas_positions WHERE map_id NOT IN (SELECT id FROM atlas_maps)').all() as { map_id: string }[];
+  if (gone.length) db.prepare('DELETE FROM atlas_positions WHERE map_id NOT IN (SELECT id FROM atlas_maps)').run();
+  return gone.length;
+}
