@@ -28,6 +28,18 @@ const LOGICAL = new Set(['&&', '||', '??']);
 const complexity = (n: Node) => 1 + decisions(n, BRANCHES, LOGICAL);
 
 // ── extract ─────────────────────────────────────────────────────────────────────────────────────
+/**
+ * A class member's name, in the form the resolver names it (declId below): an identifier or #private
+ * name as written, a string name by its value. A computed or numeric name gets no symbol — an
+ * expression is code, not a name, and its text must never travel in the records.
+ */
+function memberName(node: Node | null): string | null {
+  if (!node) return null;
+  if (node.type === 'property_identifier' || node.type === 'private_property_identifier') return node.text;
+  if (node.type === 'string') return node.namedChildren.filter((c) => c?.type === 'string_fragment' || c?.type === 'escape_sequence').map((c) => c!.text).join('');
+  return null;
+}
+
 function extract(file: string, tree: Tree, text: string): FileFacts {
   const root = tree.rootNode;
   const symbols = new Map<string, SymbolFact>();
@@ -57,8 +69,8 @@ function extract(file: string, tree: Tree, text: string): FileFacts {
         add(name.text, 'class', node);
         for (const m of node.childForFieldName('body')?.namedChildren ?? []) {
           if (m?.type !== 'method_definition') continue;
-          const mName = m.childForFieldName('name');
-          if (mName) add(`${name.text}.${mName.text}`, 'method', m);
+          const mName = memberName(m.childForFieldName('name'));
+          if (mName !== null) add(`${name.text}.${mName}`, 'method', m);
         }
         break;
       }
