@@ -27,6 +27,14 @@ export function starDrawnPx(rWorld: number, zoom: number): number {
   return STAR_CAP_PX * Math.tanh((rWorld * zoom) / STAR_CAP_PX);
 }
 
+/** A hyperlane between two stars, in world units, from one drawn edge to the other at this zoom. */
+export function laneEnds(a: { x: number; y: number; r: number }, b: { x: number; y: number; r: number }, zoom: number, minPx: number): [number, number, number, number] {
+  const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const ux = (b.x - a.x) / d; const uy = (b.y - a.y) / d;
+  const ra = Math.max(starDrawnPx(a.r, zoom), minPx) / zoom; const rb = Math.max(starDrawnPx(b.r, zoom), minPx) / zoom;
+  return [a.x + ux * ra, a.y + uy * ra, b.x - ux * rb, b.y - uy * rb];
+}
+
 export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 export function worldToScreen(c: Camera, vp: Viewport, x: number, y: number): { x: number; y: number } {

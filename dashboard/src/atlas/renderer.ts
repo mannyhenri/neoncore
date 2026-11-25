@@ -11,7 +11,7 @@
  *
  * Driven imperatively from AtlasPanel through a ref — never through React state per frame.
  */
-import { fitCamera, worldToScreen, starDrawnPx, PLANET_ZOOM, STAR_CAP_PX, type Camera, type Viewport } from './camera';
+import { fitCamera, worldToScreen, starDrawnPx, laneEnds, PLANET_ZOOM, STAR_CAP_PX, type Camera, type Viewport } from './camera';
 import { flightAt, FLIGHT_MS } from './flight';
 import { placeLabels, type LabelBox } from './labels';
 import type { Lane, Planet, Scene } from './scene';
@@ -127,6 +127,7 @@ export class AtlasRenderer {
   private overlay: CanvasRenderingContext2D | null;
   private raf = 0;
   private dirty = true;
+  private linesZoom = 0;
   private lost = false;
   private widths = new Map<string, number>();
 
@@ -266,12 +267,12 @@ export class AtlasRenderer {
   private rebuildLines() {
     const pts: number[] = [];
     this.laneCount = 0;
+    // Lanes end at the stars' DRAWN edges, which depend on the zoom: draw() rebuilds them when it changes.
+    this.linesZoom = this.camera.zoom;
     for (const l of this.lanes) {
       const a = this.pos(l.from); const b = this.pos(l.to);
       if (!a || !b) continue;
-      const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const ux = (b.x - a.x) / d; const uy = (b.y - a.y) / d;
-      pts.push(a.x + ux * a.r, a.y + uy * a.r, b.x - ux * b.r, b.y - uy * b.r);
+      pts.push(...laneEnds(a, b, this.camera.zoom, STAR_MIN_PX));
     }
     this.laneCount = pts.length / 2;
     for (const c of this.arcs) {
@@ -373,6 +374,7 @@ export class AtlasRenderer {
   }
 
   private draw() {
+    if (this.lanes.length && this.camera.zoom !== this.linesZoom) this.rebuildLines();
     const gl = this.gl; const c = this.camera; const vp = this.viewport;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const [br, bg, bb] = rgb01(this.style.background);
