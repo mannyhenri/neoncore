@@ -16,10 +16,10 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | T8 | Lenses | DONE | 776fd06 | AC-5 PASS; lenses.test.ts 11/11; AC-1 re-measured p95 16.8 ms |
 | T9 | Inspector and selection | DONE | 9043a01 | AC-6 PASS, AC-4 PASS; AtlasInspector.test 4/4; planet zoom 14, fit cap 12; AC-1 16.7 ms |
 | T10 | Search and cycles | WAITING ON person (AC-7 test defect) | (uncommitted) | Locked AC-7 line 19 omits `src/hotel.ts#HotelRoom.rate` (method names are qualified); product passes with that one line fixed |
-| T11 | The Atlas view wiring | TODO | | AC-8 |
-| T12 | Sci-fi style and docs | DONE | (this commit, `[T12]`) | AC-9 sci-fi half passes (stops only at `fantasy: style` → T14); DESIGN.md `## The Atlas`; star drawn size capped; labels off stars; bundle 1,445.54 → 1,480.41 kB (+34.9 kB, gzip +12.0 kB) |
-| T13 | Full verification | TODO | | all |
-| T14 | Fantasy realm atlas (waits for the person's sheet) | TODO | | AC-9 (fantasy) |
+| T11 | The Atlas view wiring | WAITING ON T10 | | AC-8; shares AtlasPanel.tsx with T10's uncommitted work |
+| T12 | Sci-fi style and docs | DONE | 9e50f11 | AC-9 sci-fi half passes (stops only at `fantasy: style` → T14); DESIGN.md `## The Atlas`; star drawn size capped; labels off stars; bundle 1,445.54 → 1,480.41 kB (+34.9 kB, gzip +12.0 kB) |
+| T13 | Full verification | WAITING ON T4, T10, T11 | | all |
+| T14 | Fantasy realm atlas (waits for the person's sheet) | WAITING ON person (sheet) | | AC-9 (fantasy) |
 
 ## Log
 - 2026-11-25 — Stage 3 set up. 14 tasks TODO. Baseline: 9/9 locked tests failing (before any work). Dashboard bundle before: `App-*.js` 1,454,716 bytes (server/public, last built bundle).
@@ -34,3 +34,4 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — T9 DONE. Inspector, click selection, Escape, selection lanes. AC-4 and AC-6 pass. T4 still waits on the person. 6 remaining (T4, T10–T14).
 - 2026-11-25 — T10 WAITING: a second locked-test defect (AC-7 line 19). Product passes AC-7 with the one-line fix (scratch). Kept uncommitted with T4.
 - 2026-11-25 — T12 DONE (committed without T10's hunks, which stay uncommitted with T10). T11 waits behind T10 (same file). 6 remaining (T4, T10, T11, T13, T14) + T12 done.
+- 2026-11-25 — No workable task: T4 (AC-3) and T10 (AC-7) wait on the person; T11 behind T10; T13 behind T4/T10/T11; T14 waits for the realm sheet.

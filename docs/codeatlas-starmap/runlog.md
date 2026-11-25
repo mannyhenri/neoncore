@@ -122,3 +122,7 @@ Acceptance: the starmap is Night Glass (ink ground, neon-500 selection/lanes, da
 - `npm test -w @neoncore/dashboard` → `Tests 5 failed | 2205 passed (2210)`: pre-existing AppChrome (1) + locked ac-8 for T11 (4).
 - Commit hygiene: camera.ts and renderer.ts also hold T10's uncommitted hunks; the commit stages T12-only versions (the T12 diff applied to HEAD's files; one import line hand-merged because PLANET_ZOOM still lives in renderer.ts at HEAD). The staged tree was exported (git checkout-index) and type-checked + unit-tested on its own before committing.
 - Verdict: DONE · AC-1 16.7 ms (regression check).
+
+### Dispatch 12 — nothing workable (HEAD 162b77f)
+- `sed -n 19p acceptance/codeatlas-starmap/ac-7-search-cycles.spec.ts | grep -c HotelRoom.rate` → 0 (AC-7 unchanged); ac-3 lines 37–38 unchanged (`write(...)` then `process.exit(0)`); `ls designs/fantasy | grep -iE 'realm|atlas|parchment'` → nothing.
+- T4 waits on AC-3, T10 on AC-7, T11 behind T10 (same file), T13 behind T4/T10/T11, T14 on the realm sheet. No commit this dispatch except this record.
