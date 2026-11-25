@@ -14,6 +14,7 @@ import { asyncRoute } from '../lib/async-route.js';
 import { AtlasError, checkSource, createMap, deleteMapRow, getMap, listMaps, type AtlasMap, type AtlasSource } from '../lib/atlas/store.js';
 import { cancelJob, jobFor, startMapJob } from '../lib/atlas/jobs.js';
 import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
+import { atlasFilesOf } from '../lib/atlas/paths.js';
 
 const router = Router();
 
@@ -71,7 +72,7 @@ router.delete('/:id', asyncRoute(async (req, res) => {
   cancelJob(map.id); // a running map is stopped, not waited out
   await jobFor(map.id)?.catch(() => undefined); // never delete under a running worker
   await SOURCE_HANDLERS[map.source.kind].remove(map);
-  for (const f of [map.atlasFile, `${map.atlasFile}-journal`]) fs.rmSync(f, { force: true });
+  for (const f of atlasFilesOf(map.atlasFile)) await fs.promises.rm(f, { force: true });
   deleteMapRow(map.id);
   res.status(204).end();
 }));

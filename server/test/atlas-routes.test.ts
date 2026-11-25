@@ -169,3 +169,12 @@ test('DELETE while mapping cancels the job: the map is gone and no atlas is left
   assert.equal(fs.existsSync(r.json.atlasFile), false, 'an atlas was written after Remove');
   assert.equal((await call('GET', `/api/atlas/${r.json.id}`)).status, 404);
 });
+
+test('DELETE removes the atlas with its journal and any temp atlas a killed worker left', async () => {
+  const repo = gitRepo();
+  const { json: m } = await call('POST', '/api/atlas?wait=1', { path: repo });
+  for (const f of [`${m.atlasFile}-journal`, `${m.atlasFile}.tmp-4242`]) fs.writeFileSync(f, 'left over');
+  assert.equal((await call('DELETE', `/api/atlas/${m.id}`)).status, 204);
+  const left = fs.readdirSync(path.dirname(m.atlasFile)).filter((f) => f.startsWith(path.basename(m.atlasFile)));
+  assert.deepEqual(left, [], `left behind: ${left.join(', ')}`);
+});

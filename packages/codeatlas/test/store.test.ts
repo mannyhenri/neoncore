@@ -111,3 +111,15 @@ describe('atlas store', () => {
     expect(() => readAtlas(p)).toThrow(/schema version/);
   });
 });
+
+describe('atlas store: leftovers (review P2)', () => {
+  it('a temp atlas left by a killed writer is cleared by the next write; nothing else in the folder is touched', () => {
+    const d = dir(); const p = path.join(d, 'atlas.db');
+    fs.writeFileSync(`${p}.tmp-99999`, 'half-written by a worker that was killed');
+    fs.writeFileSync(path.join(d, 'other.db'), 'another map');
+    fs.writeFileSync(path.join(d, 'other.db.tmp-1'), 'another map\'s leftover');
+    writeRecords(p, records());
+    expect(fs.readdirSync(d).sort()).toEqual(['atlas.db', 'other.db', 'other.db.tmp-1']);
+    expect(readAtlas(p).summary.files).toBe(3);
+  });
+});

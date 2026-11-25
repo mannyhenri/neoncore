@@ -37,8 +37,11 @@ CREATE TABLE coupling (a TEXT NOT NULL, b TEXT NOT NULL, together INTEGER NOT NU
 
 export function writeRecords(atlasPath: string, r: AtlasRecords): void {
   fs.mkdirSync(path.dirname(atlasPath), { recursive: true });
+  // A writer killed mid-write (a job timeout) leaves its temp atlas; only one job writes a map at a
+  // time, so every temp sibling of this atlas is a leftover.
+  const prefix = `${path.basename(atlasPath)}.tmp-`;
+  for (const f of fs.readdirSync(path.dirname(atlasPath))) if (f.startsWith(prefix)) fs.rmSync(path.join(path.dirname(atlasPath), f), { force: true });
   const tmp = `${atlasPath}.tmp-${process.pid}`;
-  fs.rmSync(tmp, { force: true });
   const db = new Database(tmp);
   try {
     db.pragma('journal_mode = DELETE');
