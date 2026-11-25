@@ -12,7 +12,8 @@
  *                     its parent (or of the top level)
  *   a removed file    its star goes; a folder left empty loses its system
  * Nothing that stays ever moves. A star's radius always follows its lines (starRadius), so a file that
- * grows may come to touch a neighbour: that is accepted rather than moving anything.
+ * grows may come to touch a neighbour: that is accepted rather than moving anything. Its system (and
+ * their ancestors) do grow around their fixed centres so that it stays inside them.
  */
 import { hierarchy, pack, type HierarchyCircularNode } from 'd3-hierarchy';
 import db from '../../db.js';
@@ -158,6 +159,15 @@ export function reconcile(stored: Layout | null, files: LayoutFile[]): { layout:
     if (folders.has(p)) layout.systems.set(p, { ...s, parent: folderOf(p) }); else remove.push({ kind: 'system', path: p });
   }
   const upserts = new Map<string, PositionRow>();
+  // A kept star whose lines grew keeps its centre; its system and their ancestors grow around theirs to contain it.
+  for (const [p, c] of layout.files) {
+    const folder = folderOf(p);
+    const S = folder ? layout.systems.get(folder) : undefined;
+    if (!S || dist(c, S) + c.r <= S.r) continue;
+    S.r = dist(c, S) + c.r;
+    upserts.set(`system:${folder}`, { kind: 'system', path: folder!, x: S.x, y: S.y, r: S.r });
+    growAncestors(layout, folder!, upserts);
+  }
   const fresh = files.filter((f) => !layout.files.has(f.path)).sort((a, b) => byPath(a.path, b.path));
 
   // New folders: the topmost missing folder of each new file roots a subtree placed as one circle.
