@@ -3,12 +3,31 @@
  * history says about them. The locked surface (acceptance/codeatlas-map/helpers.ts) is indexRepo and
  * readAtlas; docs/codeatlas-map/plan.md has the design.
  */
+import fs from 'node:fs';
+import { collect } from './collect.ts';
+import { fingerprint, fingerprintKey } from './fingerprint.ts';
+import { readStoredFacts, writeRecords, type StoredFacts } from './store.ts';
+
 export { readAtlas, writeRecords, readStoredFacts, SCHEMA_VERSION, type AtlasData, type AtlasRecords, type StoredFacts } from './store.ts';
 export type { FileRecord, SymbolRecord, AtlasMeta } from './records.ts';
 export type { EdgeRecord, SymbolKind, EdgeKind } from './plugin.ts';
 
+export { collect, type Collected } from './collect.ts';
+export { fingerprint, fingerprintKey, type Fingerprint } from './fingerprint.ts';
+
 export interface IndexReport { status: 'ready' | 'up-to-date'; parsed: string[] }
 
-export async function indexRepo(_repoPath: string, _atlasPath: string): Promise<IndexReport> {
-  throw new Error('codeatlas: indexRepo is not built yet (docs/progress/codeatlas-map-engine.md)');
+/**
+ * Build the atlas, or bring it up to date. Unchanged fingerprint (commit and working tree) → the atlas
+ * is not touched. Otherwise only changed files are parsed (collect.ts) and the atlas is rewritten.
+ * An atlas that cannot be read (missing, another schema version) is built from scratch.
+ */
+export async function indexRepo(repoPath: string, atlasPath: string): Promise<IndexReport> {
+  const fp = await fingerprint(repoPath);
+  let prev: StoredFacts | undefined;
+  if (fs.existsSync(atlasPath)) { try { prev = readStoredFacts(atlasPath); } catch { prev = undefined; } }
+  if (prev && prev.fingerprint === fingerprintKey(fp)) return { status: 'up-to-date', parsed: [] };
+  const { records, parsed } = await collect(repoPath, prev, fp);
+  writeRecords(atlasPath, records);
+  return { status: 'ready', parsed };
 }

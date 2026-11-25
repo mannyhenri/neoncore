@@ -135,21 +135,24 @@ export function readAtlas(atlasPath: string): AtlasData {
   }
 }
 
-/** What an incremental index reuses from the last build: the fingerprint and each file's hash and facts. */
+/** What an incremental index reuses from the last build: the fingerprint, each file's hash and facts, and the edges. */
 export interface StoredFacts {
   fingerprint: string;
-  files: Record<string, { hash: string; language: FileRecord['language']; loc: number; complexity: number; symbols: SymbolFact[] }>;
+  files: Record<string, { hash: string; language: FileRecord['language']; loc: number; complexity: number; externalCalls: number; symbols: SymbolFact[] }>;
+  edges: EdgeRecord[];
 }
 
 export function readStoredFacts(atlasPath: string): StoredFacts {
   const db = open(atlasPath);
   try {
     const meta = metaOf(db);
-    const out: StoredFacts = { fingerprint: (meta.fingerprint as string) ?? '', files: {} };
-    for (const f of (db.prepare('SELECT * FROM files').all() as Record<string, unknown>[]).map(fileRow)) out.files[f.path] = { hash: f.hash, language: f.language, loc: f.loc, complexity: f.complexity, symbols: [] };
+    const out: StoredFacts = { fingerprint: (meta.fingerprint as string) ?? '', files: {}, edges: [] };
+    for (const f of (db.prepare('SELECT * FROM files').all() as Record<string, unknown>[]).map(fileRow)) out.files[f.path] = { hash: f.hash, language: f.language, loc: f.loc, complexity: f.complexity, externalCalls: f.externalCalls, symbols: [] };
     for (const s of (db.prepare('SELECT * FROM symbols ORDER BY file, line, id').all() as Record<string, unknown>[]).map(symbolRow)) {
       out.files[s.file]?.symbols.push({ id: s.id, file: s.file, name: s.name, kind: s.kind, line: s.line, endLine: s.endLine, loc: s.loc, complexity: s.complexity });
     }
+    out.edges = (db.prepare('SELECT from_id, to_id, kind, certainty FROM edges ORDER BY seq').all() as { from_id: string; to_id: string | null; kind: EdgeRecord['kind']; certainty: EdgeRecord['certainty'] }[])
+      .map((e) => ({ from: e.from_id, to: e.to_id, kind: e.kind, certainty: e.certainty }));
     return out;
   } finally {
     db.close();
