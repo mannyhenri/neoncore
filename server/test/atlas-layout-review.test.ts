@@ -1,37 +1,50 @@
 /**
  * CODEATLAS 2 review fixes to the starmap layout (todos/codeatlas-starmap/p2.md).
- *   contained   a kept file whose lines grew keeps its centre, and its system (and that system's
- *               ancestors) grow around their fixed centres until they contain it again
+ *   contained   kept files whose lines grew (top level, a top-level folder, nested, two deep) keep
+ *               their centres; every star stays inside its system and every system inside its
+ *               parent, over the whole layout, because the systems grow around their fixed centres
  *   fast        placing 1,000 new files into the existing folders of a 5,000-file map takes well
  *               under the 813 ms the per-star scan took (it runs inside the starmap request)
  */
 import './helpers/isolated-db.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { packLayout, reconcile } from '../src/lib/atlas/layout.ts';
+import { packLayout, reconcile, folderOf, type Layout } from '../src/lib/atlas/layout.ts';
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 const EPS = 1e-6;
 
-test('a file that grows stays inside its system, and nothing moves', () => {
+/** Every star inside its folder's system, every system inside its parent's: over the whole layout. */
+function checkContained(l: Layout, label: string) {
+  for (const [p, c] of l.files) {
+    const d = folderOf(p);
+    if (d) { const S = l.systems.get(d)!; assert.ok(dist(c, S) + c.r <= S.r + EPS, `${label}: ${p} (r ${c.r}) outside ${d} (r ${S.r})`); }
+  }
+  for (const [p, s] of l.systems) {
+    if (s.parent) { const P = l.systems.get(s.parent)!; assert.ok(dist(s, P) + s.r <= P.r + EPS, `${label}: system ${p} outside ${s.parent}`); }
+  }
+}
+
+test('files that grow stay inside their systems, at every depth, and nothing moves', () => {
   const files = [
-    { path: 'src/a.ts', loc: 1 }, { path: 'src/b.ts', loc: 4 }, { path: 'src/deep/c.ts', loc: 9 },
-    { path: 'lib/d.ts', loc: 16 },
+    { path: 'README.ts', loc: 4 },
+    { path: 'src/a.ts', loc: 1 }, { path: 'src/b.ts', loc: 4 },
+    { path: 'src/deep/c.ts', loc: 9 }, { path: 'src/deep/d.ts', loc: 2 },
+    { path: 'src/deep/er/e.ts', loc: 3 },
+    { path: 'lib/f.ts', loc: 16 }, { path: 'lib/g.ts', loc: 1 },
   ];
   const before = packLayout(files);
-  const grown = files.map((f) => (f.path === 'src/deep/c.ts' ? { ...f, loc: 10_000 } : f));
+  // One file grows a lot in a top-level folder, one in a nested folder, one two levels down, plus the top level.
+  const growth: Record<string, number> = { 'lib/g.ts': 5_000, 'src/deep/c.ts': 10_000, 'src/deep/er/e.ts': 2_500, 'README.ts': 900 };
+  const grown = files.map((f) => (growth[f.path] ? { ...f, loc: growth[f.path] } : f));
   const { layout, changed } = reconcile(before, grown);
 
   for (const [p, c] of before.files) assert.deepEqual([layout.files.get(p)!.x, layout.files.get(p)!.y], [c.x, c.y], `${p} moved`);
   for (const [p, s] of before.systems) assert.deepEqual([layout.systems.get(p)!.x, layout.systems.get(p)!.y], [s.x, s.y], `system ${p} moved`);
+  checkContained(layout, 'after growth');
 
-  const star = layout.files.get('src/deep/c.ts')!;
-  for (const sys of ['src/deep', 'src']) {
-    const S = layout.systems.get(sys)!;
-    assert.ok(dist(star, S) + star.r <= S.r + EPS, `src/deep/c.ts (r ${star.r}) reaches past ${sys} (r ${S.r})`);
-  }
   const upserted = changed.upsert.filter((u) => u.kind === 'system').map((u) => u.path).sort();
-  assert.deepEqual(upserted, ['src', 'src/deep'], 'the grown systems are written back');
+  assert.deepEqual(upserted, ['lib', 'src', 'src/deep', 'src/deep/er'], 'every grown system is written back');
 });
 
 test('1,000 new files into the existing folders of a 5,000-file map place quickly', () => {
