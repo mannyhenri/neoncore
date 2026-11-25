@@ -210,6 +210,17 @@ export class AtlasRenderer {
     this.fit();
   }
 
+  /** No map: forget the scene and blank both canvases, so a previous map is never left on screen. */
+  clearScene() {
+    this.scene = null;
+    this.lanes = []; this.arcs = []; this.highlighted = []; this.selected = null;
+    this.planetFiles = new Set();
+    const gl = this.gl;
+    const [br, bg, bb] = rgb01(this.style.background);
+    gl.clearColor(br, bg, bb, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    this.overlay?.clearRect(0, 0, this.overlay.canvas.width, this.overlay.canvas.height);
+  }
+
   private upload() {
     const s = this.scene!;
     const discs = new Float32Array(s.stars.length * 3);

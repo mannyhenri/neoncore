@@ -76,10 +76,12 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const notFound = !!maps && !!mapId && !chosen;
   const loadId = chosen?.status === 'ready' ? chosen.id : null;
 
+  // A different map (or none to load): the last starmap goes at once, whatever happens next.
   useEffect(() => {
+    setPayload(null); setSelected(null);
     if (!loadId) return;
     let live = true;
-    setPayload(null); setError(null);
+    setError(null);
     api.getStarmap(loadId).then((p) => { if (live) { setPayload(p); writeLastMap(loadId); } }, (e) => { if (live) setError(errorText(e)); });
     return () => { live = false; };
   }, [loadId]);
@@ -139,7 +141,8 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
 
   useEffect(() => {
     const r = renderer.current;
-    if (!r || !scene || !payload) return;
+    if (!r) return;
+    if (!scene || !payload) { r.clearScene(); return; }
     r.setScene(scene);
     setSelected(null);
     return installProbe({
