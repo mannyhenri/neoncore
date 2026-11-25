@@ -989,6 +989,17 @@ export function createClient(config: ClientConfig = {}) {
   uninstallTool: (tool: string) =>
     request<{ ok: boolean; note?: string }>(`/tools/uninstall/${tool}`, { method: 'POST' }),
 
+  // CodeAtlas maps (/api/atlas). `wait` answers once the map is ready or failed — a whole mapping can
+  // outlast the request deadline, so screens call without it and poll the map while it is 'mapping'.
+  listMaps: () => request<import('./types').AtlasMap[]>('/atlas'),
+  createMap: (source: import('./types').AtlasSourceInput, opts?: { wait?: boolean }) =>
+    request<import('./types').AtlasMap>(`/atlas${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify(source) }),
+  getMap: (id: string, opts?: { wait?: boolean }) =>
+    request<import('./types').AtlasMap>(`/atlas/${encodeURIComponent(id)}${opts?.wait ? '?wait=1' : ''}`),
+  refreshMap: (id: string, opts?: { wait?: boolean }) =>
+    request<import('./types').AtlasMap>(`/atlas/${encodeURIComponent(id)}/refresh${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({}) }),
+  removeMap: (id: string) => request<void>(`/atlas/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   // Tasks (agent queue)
   getTasks: (filters?: { status?: string; agentId?: string; projectId?: string }) => {
     const qs = filters

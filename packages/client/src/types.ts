@@ -1725,3 +1725,29 @@ export interface BlockedHold {
   by: string;
   at: string;
 }
+
+// ── CodeAtlas (docs/codeatlas-map): one map per mapped repo, served by /api/atlas ──────────────
+/** What to map: a folder on the server's machine, a repo on another machine, or a git URL. */
+export type AtlasSourceInput = { path: string } | { machineId: string; path: string } | { gitUrl: string };
+export type AtlasSource =
+  | { kind: 'path'; path: string }
+  | { kind: 'machine'; machineId: string; path: string }
+  | { kind: 'git'; gitUrl: string };
+export type AtlasStatus = 'queued' | 'mapping' | 'ready' | 'failed';
+export interface AtlasMap {
+  id: string;
+  status: AtlasStatus;
+  error?: string;
+  source: AtlasSource;
+  atlasFile: string;
+  clonePath?: string;
+  fingerprint?: string;
+  builtFrom?: { commit: string };
+  summary?: { files: number; symbols: number; connections: number };
+  cycles?: string[][];
+  hotspots?: { file: string; score: number }[];
+  hiddenCoupling?: { a: string; b: string; support: number }[];
+  singleAuthor?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
