@@ -18,9 +18,16 @@ import { languageFor } from './languages.ts';
 const run = promisify(execFile);
 export const MAX_FILE_BYTES = 1024 * 1024;
 
-/** git, read-only: optional locks off, no prompts, the user's hooks and pagers out of the way. */
+/**
+ * A mapped repo's own config can name commands git runs during reads (hooks, core.fsmonitor on
+ * ls-files/status, signature checks on log). Each is switched off on every call. Clean filters are
+ * avoided by never asking git to compare contents (fingerprint.ts computes blob ids itself).
+ */
+export const NO_REPO_COMMANDS = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'log.showSignature=false'];
+
+/** git, read-only: optional locks off, no prompts, the repo's commands, hooks and pagers out of the way. */
 export async function gitRead(cwd: string, args: string[], extraEnv: Record<string, string> = {}): Promise<string> {
-  const { stdout } = await run('git', ['-c', 'core.hooksPath=/dev/null', '--no-pager', ...args], {
+  const { stdout } = await run('git', [...NO_REPO_COMMANDS, '--no-pager', ...args], {
     cwd, maxBuffer: 512 * 1024 * 1024, encoding: 'utf8',
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...extraEnv },
   });
