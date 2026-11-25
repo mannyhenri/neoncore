@@ -84,6 +84,11 @@ async function resolve(project: ProjectView, changed: Set<string>): Promise<Reso
     if (!seen.has(k)) { seen.add(k); edges.push({ from, to, kind, certainty: 'resolved' }); }
   };
 
+  let basesFor: (classId: string) => string[] = () => [];
+  // Import edges come from loading a file (its name table), once; the walk's edges are redone per pass.
+  const importEdges: EdgeRecord[] = [];
+  const importSeen = new Set<string>();
+
   /** What `attr` of a repo module is: one of its symbols, a submodule, or nothing known. */
   const memberOf = (module: string, attr: string): Target => {
     const sub = `${module}.${attr}`;
@@ -93,35 +98,48 @@ async function resolve(project: ProjectView, changed: Set<string>): Promise<Reso
     return { kind: 'unresolved' };
   };
 
-  // Inheritance is needed to resolve self.method through a base class; collect it for every file first.
+  // Inheritance is needed to resolve self.method / Class.method through a base class. A file is parsed
+  // only when needed: the changed files first; a class's bases are read from its own file, so when a
+  // walk reaches a class whose file is not loaded yet, that file is noted, loaded, and the changed
+  // files are walked again — until nothing new is needed. (A first map changes every file: one pass.)
   const basesOf = new Map<string, string[]>();
   const tables = new Map<string, Map<string, Binding>>();
-  const trees: { file: string; root: Node }[] = [];
-
-  {
-    const parsed: { file: string; tree: Tree }[] = [];
-    try {
-      for (const file of pyFiles) {
-        const tree = await parse(file, project.text(file));
-        parsed.push({ file, tree });
-        trees.push({ file, root: tree.rootNode });
-        tables.set(file, bindings(file, tree.rootNode));
-      }
-      for (const { file, root } of trees) {
-        for (const top of named(root)) {
-          const def = undecorate(top);
-          if (def.type !== 'class_definition') continue;
-          const id = `${file}#${def.childForFieldName('name')?.text}`;
-          const bases = named(def.childForFieldName('superclasses')).map((b) => expressionTarget(file, b, null)).filter((t): t is { kind: 'symbol'; id: string } => t.kind === 'symbol').map((t) => t.id);
-          basesOf.set(id, bases);
-        }
-      }
-      for (const { file, root } of trees) if (changed.has(file)) walkFile(file, root);
-    } finally {
-      for (const p of parsed) p.tree.delete();
+  const roots = new Map<string, Node>();
+  const pySet = new Set(pyFiles);
+  const missing = new Set<string>();
+  const parsed: Tree[] = [];
+  const load = async (file: string) => {
+    if (roots.has(file)) return;
+    const tree = await parse(file, project.text(file));
+    parsed.push(tree);
+    roots.set(file, tree.rootNode);
+    tables.set(file, bindings(file, tree.rootNode));
+    for (const top of named(tree.rootNode)) {
+      const def = undecorate(top);
+      if (def.type !== 'class_definition') continue;
+      const id = `${file}#${def.childForFieldName('name')?.text}`;
+      const bases = named(def.childForFieldName('superclasses')).map((b) => expressionTarget(file, b, null)).filter((t): t is { kind: 'symbol'; id: string } => t.kind === 'symbol').map((t) => t.id);
+      basesOf.set(id, bases);
     }
+  };
+  basesFor = (classId) => {
+    const file = classId.split('#')[0];
+    if (!roots.has(file)) { if (pySet.has(file)) missing.add(file); return []; }
+    return basesOf.get(classId) ?? [];
+  };
+  try {
+    for (const file of pyFiles) if (changed.has(file)) await load(file);
+    for (;;) {
+      edges.length = 0; seen.clear(); for (const k of Object.keys(externalCalls)) delete externalCalls[k];
+      missing.clear();
+      for (const file of pyFiles) if (changed.has(file)) walkFile(file, roots.get(file)!);
+      if (!missing.size) break;
+      for (const file of missing) await load(file);
+    }
+  } finally {
+    for (const tree of parsed) tree.delete();
   }
-  return { edges, externalCalls };
+  return { edges: [...importEdges, ...edges], externalCalls };
 
   /** The module-level name table of a file. */
   function bindings(file: string, root: Node): Map<string, Binding> {
@@ -134,7 +152,10 @@ async function resolve(project: ProjectView, changed: Set<string>): Promise<Reso
       base = base.slice(0, Math.max(0, base.length - (dots - 1)));
       return [...base, mod.slice(dots)].filter(Boolean).join('.');
     };
-    const importEdge = (target: string | undefined) => { if (target && changed.has(file)) resolved(file, target, 'import'); };
+    const importEdge = (target: string | undefined) => {
+      const k = `${file}|${target}`;
+      if (target && changed.has(file) && !importSeen.has(k)) { importSeen.add(k); importEdges.push({ from: file, to: target, kind: 'import', certainty: 'resolved' }); }
+    };
     for (const top of named(root)) {
       if (top.type === 'import_statement') {
         for (const n of top.childrenForFieldName('name').filter((c): c is Node => !!c)) {
@@ -235,7 +256,7 @@ async function resolve(project: ProjectView, changed: Set<string>): Promise<Reso
     if (seenCls.has(classId)) return { kind: 'unresolved' };
     seenCls.add(classId);
     if (symbolIds.has(`${classId}.${name}`)) return { kind: 'symbol', id: `${classId}.${name}` };
-    for (const base of basesOf.get(classId) ?? []) { const t = methodOf(base, name, seenCls); if (t.kind === 'symbol') return t; }
+    for (const base of basesFor(classId)) { const t = methodOf(base, name, seenCls); if (t.kind === 'symbol') return t; }
     return { kind: 'unresolved' };
   }
 
@@ -246,7 +267,7 @@ async function resolve(project: ProjectView, changed: Set<string>): Promise<Reso
       if (def.type === 'class_definition' && !scope && !cls) {
         const id = `${file}#${def.childForFieldName('name')?.text}`;
         if (symbolIds.has(id)) {
-          for (const b of basesOf.get(id) ?? []) resolved(id, b, 'inheritance');
+          for (const b of basesFor(id)) resolved(id, b, 'inheritance');
           for (const child of named(def.childForFieldName('body'))) visit(child, id, null, id);
           return;
         }
