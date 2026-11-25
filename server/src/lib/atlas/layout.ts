@@ -76,28 +76,68 @@ export function packLayout(files: LayoutFile[]): Layout {
   return { files: f, systems };
 }
 
-/** The circles directly inside a container (a system, or the top level when null). */
-function childrenOf(l: Layout, container: string | null): Circle[] {
-  const out: Circle[] = [];
-  for (const [p, c] of l.files) if (folderOf(p) === container) out.push(c);
-  for (const s of l.systems.values()) if (s.parent === container) out.push(s);
-  return out;
-}
+/**
+ * What a new circle must clear, found without scanning the whole map: every star (in a grid, so only
+ * the nearby ones are checked) and the systems directly inside the container it goes into. Inside a
+ * system that is the same set the old full scan used (its child systems, and any star near enough to
+ * touch); past a system's edge it is every star; at the top level the stars inside a system are
+ * already covered by that system.
+ */
+class Obstacles {
+  private readonly cell = 32;
+  private readonly grid = new Map<number, Circle[]>();
+  private readonly systemsIn = new Map<string | null, Circle[]>();
+  private maxR = 0;
+  private blocker: Circle | null = null;
+  /** One number per cell (cells stay well inside ±2^20 at any map size). */
+  private static key(i: number, j: number) { return (i + 1_048_576) * 2_097_152 + (j + 1_048_576); }
 
-const fits = (x: number, y: number, r: number, others: Circle[]) => others.every((o) => Math.hypot(x - o.x, y - o.y) >= r + o.r + GAP);
+  constructor(l: Layout) {
+    for (const c of l.files.values()) this.addStar(c);
+    for (const s of l.systems.values()) this.addSystem(s);
+  }
+
+  addStar(c: Circle) {
+    const k = Obstacles.key(Math.floor(c.x / this.cell), Math.floor(c.y / this.cell));
+    const list = this.grid.get(k);
+    if (list) list.push(c); else this.grid.set(k, [c]);
+    if (c.r > this.maxR) this.maxR = c.r;
+  }
+
+  addSystem(s: SystemCircle) {
+    const list = this.systemsIn.get(s.parent);
+    if (list) list.push(s); else this.systemsIn.set(s.parent, [s]);
+  }
+
+  /** Whether a circle of radius r at (x, y) clears every star and every system directly in `container`. */
+  fits(x: number, y: number, r: number, container: string | null): boolean {
+    // The ring search tries neighbouring spots in turn, and the circle that blocked the last one
+    // usually blocks the next: checking it first only saves work, it never changes the answer.
+    const last = this.blocker;
+    if (last && Math.hypot(x - last.x, y - last.y) < r + last.r + GAP) return false;
+    for (const o of this.systemsIn.get(container) ?? []) if (Math.hypot(x - o.x, y - o.y) < r + o.r + GAP) { this.blocker = o; return false; }
+    const reach = r + this.maxR + GAP;
+    const x0 = Math.floor((x - reach) / this.cell); const x1 = Math.floor((x + reach) / this.cell);
+    const y0 = Math.floor((y - reach) / this.cell); const y1 = Math.floor((y + reach) / this.cell);
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+      for (const o of this.grid.get(Obstacles.key(i, j)) ?? []) if (Math.hypot(x - o.x, y - o.y) < r + o.r + GAP) { this.blocker = o; return false; }
+    }
+    return true;
+  }
+}
 
 /**
  * The first free spot for a circle of radius r around `centre`, scanning rings outward from the centre
  * (64 angles per ring, more on wide rings). Bounded by `limit` (the room inside a system) or unbounded.
  */
-function ringSearch(centre: { x: number; y: number }, r: number, others: Circle[], from: number, limit: number | null): { x: number; y: number } | null {
+function ringSearch(centre: { x: number; y: number }, r: number, free: (x: number, y: number) => boolean, from: number, limit: number | null): { x: number; y: number } | null {
   const step = Math.max(0.5, r / 2);
   for (let rho = from; limit === null || rho + r <= limit + 1e-9; rho += step) {
     const n = rho === 0 ? 1 : Math.max(64, Math.ceil((2 * Math.PI * rho) / step));
     for (let k = 0; k < n; k++) {
       const a = (2 * Math.PI * k) / n;
       const x = centre.x + rho * Math.cos(a); const y = centre.y + rho * Math.sin(a);
-      if (fits(x, y, r, others)) return { x, y };
+      if (free(x, y)) return { x, y };
     }
     if (limit === null && rho > 1e7) break;
   }
@@ -116,16 +156,15 @@ function growAncestors(l: Layout, system: string, upserts: Map<string, PositionR
 }
 
 /** Put a circle of radius r into a container: free space first; a full system grows. */
-function place(l: Layout, container: string | null, r: number, upserts: Map<string, PositionRow>): { x: number; y: number } {
-  const others = childrenOf(l, container);
-  if (container === null) return ringSearch(TOP_CENTRE, r, others, 0, null)!;
+function place(l: Layout, obstacles: Obstacles, container: string | null, r: number, upserts: Map<string, PositionRow>): { x: number; y: number } {
+  const free = (x: number, y: number) => obstacles.fits(x, y, r, container);
+  if (container === null) return ringSearch(TOP_CENTRE, r, free, 0, null)!;
   const S = l.systems.get(container)!;
-  // A system that has grown may cover stars of its neighbours: clear any star reaching into its disc.
-  const reaching = [...l.files.values()].filter((o) => dist(o, S) < S.r + o.r);
-  const inside = ringSearch(S, r, [...others, ...reaching], 0, S.r);
+  // A system that has grown may cover stars of its neighbours: every star is cleared, not only its own.
+  const inside = ringSearch(S, r, free, 0, S.r);
   if (inside) return inside;
-  // Past the old edge the system reaches into its neighbours' space: clear every star on the map.
-  const outside = ringSearch(S, r, [...others, ...l.files.values()], Math.max(0, S.r - r), null)!;
+  // Past the old edge the system reaches into its neighbours' space: still every star on the map.
+  const outside = ringSearch(S, r, free, Math.max(0, S.r - r), null)!;
   S.r = dist(outside, S) + r;
   upserts.set(`system:${container}`, { kind: 'system', path: container, x: S.x, y: S.y, r: S.r });
   growAncestors(l, container, upserts);
@@ -178,20 +217,23 @@ export function reconcile(stored: Layout | null, files: LayoutFile[]): { layout:
     const top = chain.find((c) => !layout.systems.has(c));
     if (top && !subtreeRoots.includes(top)) subtreeRoots.push(top);
   }
+  const obstacles = new Obstacles(layout);
   for (const root of subtreeRoots.sort(byPath)) {
     const inside = fresh.filter((f) => f.path.startsWith(`${root}/`));
     const sub = packTree(treeOf(inside, root));
     const rootCircle = sub.systems.get(root)!;
-    const at = place(layout, folderOf(root), rootCircle.r, upserts);
+    const at = place(layout, obstacles, folderOf(root), rootCircle.r, upserts);
     const dx = at.x - rootCircle.x; const dy = at.y - rootCircle.y;
     for (const [p, s] of sub.systems) {
       const moved = { x: s.x + dx, y: s.y + dy, r: s.r, parent: folderOf(p) };
       layout.systems.set(p, moved);
+      obstacles.addSystem(moved);
       upserts.set(`system:${p}`, { kind: 'system', path: p, x: moved.x, y: moved.y, r: moved.r });
     }
     for (const [p, c] of sub.files) {
       const moved = { x: c.x + dx, y: c.y + dy, r: c.r };
       layout.files.set(p, moved);
+      obstacles.addStar(moved);
       upserts.set(`file:${p}`, { kind: 'file', path: p, ...moved });
     }
   }
@@ -199,8 +241,10 @@ export function reconcile(stored: Layout | null, files: LayoutFile[]): { layout:
   for (const f of fresh) {
     if (layout.files.has(f.path)) continue;
     const r = starRadius(f.loc);
-    const at = place(layout, folderOf(f.path), r, upserts);
-    layout.files.set(f.path, { x: at.x, y: at.y, r });
+    const at = place(layout, obstacles, folderOf(f.path), r, upserts);
+    const star = { x: at.x, y: at.y, r };
+    layout.files.set(f.path, star);
+    obstacles.addStar(star);
     upserts.set(`file:${f.path}`, { kind: 'file', path: f.path, x: at.x, y: at.y, r });
   }
   return { layout, changed: { upsert: [...upserts.values()], remove } };

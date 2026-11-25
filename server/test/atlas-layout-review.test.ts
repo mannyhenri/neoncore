@@ -33,3 +33,31 @@ test('a file that grows stays inside its system, and nothing moves', () => {
   const upserted = changed.upsert.filter((u) => u.kind === 'system').map((u) => u.path).sort();
   assert.deepEqual(upserted, ['src', 'src/deep'], 'the grown systems are written back');
 });
+
+test('1,000 new files into the existing folders of a 5,000-file map place quickly', () => {
+  const mk = (per: number, tag: string) => {
+    const out: { path: string; loc: number }[] = [];
+    for (let d = 0; d < 200; d++) for (let i = 0; i < per; i++) {
+      out.push({ path: `src/d${String(d).padStart(3, '0')}/${tag}${String(i).padStart(3, '0')}.ts`, loc: 20 + ((d * 31 + i * 7) % 400) });
+    }
+    return out;
+  };
+  const base = mk(25, 'x');
+  const start = packLayout(base);
+  const added = mk(5, 'n');
+  const t = performance.now();
+  const { layout } = reconcile(start, [...base, ...added]);
+  const ms = performance.now() - t;
+
+  assert.equal(layout.files.size, 6000);
+  for (const [p, c] of start.files) assert.deepEqual([layout.files.get(p)!.x, layout.files.get(p)!.y], [c.x, c.y], `${p} moved`);
+  // Every new star overlaps no other star and sits inside its folder's system.
+  const all = [...layout.files];
+  for (const f of added) {
+    const c = layout.files.get(f.path)!;
+    const S = layout.systems.get(f.path.slice(0, f.path.lastIndexOf('/')))!;
+    assert.ok(dist(c, S) + c.r <= S.r + EPS, `${f.path} outside its system`);
+    for (const [q, o] of all) if (q !== f.path) assert.ok(dist(c, o) >= c.r + o.r - EPS, `${f.path} overlaps ${q}`);
+  }
+  assert.ok(ms < 250, `reconcile +1000 took ${ms.toFixed(0)} ms (want < 250)`);
+});
