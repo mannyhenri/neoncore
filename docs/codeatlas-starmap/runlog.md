@@ -56,3 +56,12 @@ Acceptance: client getStarmap(id) → GET /api/atlas/:id/starmap with the Starma
 - `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-4-drawn` → `TimeoutError: page.waitForFunction … __neoncoreAtlas` (1 failed): Vite started, the real payload was built, the Atlas does not exist yet — as expected until T7.
 - Suites: dashboard `Tests 1 failed | 2165 passed (2166)` (pre-existing AppChrome stale bundle; locked ac-8 red until T11); codeatlas 121 passed; server tests 2015 pass 2014 fail 1 (fleet token). `tsc --noEmit -p dashboard` errors only in the locked ac-8 file (AtlasPanel / atlasIdFromHash arrive in T11).
 - Metric: not applicable (no renderer yet). Verdict: DONE.
+
+### T6 — Scene, camera, hit-test, labels, search (development; start c4dd4d5; T4 still waiting on the person)
+Acceptance: pure modules in dashboard/src/atlas — scene (stars at payload positions; planets = function/class/method on rings; file-level import+call lanes both ways; cycle files and lanes; hidden pairs), camera (round-trip, fit with cap, zoom about a point, pan), hit-test (planet > star > system, grid), labels (greedy, no overlap, inside viewport, priority), search (path / name, any case). Moves AC-4 and AC-7 (logic).
+- Red: `npx vitest run src/atlas/__tests__/atlas-logic.test.ts` → `Failed to resolve import "../scene"`.
+- Green: same → `✓ src/atlas/__tests__/atlas-logic.test.ts (11 tests)`.
+- Mutations: inheritance counted as a hyperlane → `1 failed | 10 passed`; label overlap check disabled → `1 failed | 10 passed`; both restored → 11 passed.
+- `.gitignore`: acceptance/codeatlas-starmap/test-results/ (Playwright's output folder, created by the T5 run).
+- `npm test -w @neoncore/dashboard` → `Tests 1 failed | 2176 passed (2177)`, files 2 failed: pre-existing AppChrome stale bundle; locked ac-8 (red until T11). `tsc --noEmit -p dashboard`: no errors outside the locked ac-8 file. Server and codeatlas untouched by this task (last run at T5: 2014/2015, 121/121).
+- Metric: not applicable (no renderer yet). Verdict: DONE.
