@@ -28,11 +28,16 @@ test('AC-1: 5,000 visible stars stay smooth under pan and zoom', async ({ page }
 
   const cx = box.x + box.width / 2; const cy = box.y + box.height / 2;
   await page.mouse.move(cx, cy);
+  // Zoom is sampled after every wheel: an equal in/out pair can return the camera to the exact same
+  // zoom, so sampling only at chunk ends could miss that it ever moved.
+  const zooms = new Set<number>();
   const drive = async (ms: number) => {
     const end = Date.now() + ms;
     for (let i = 0; Date.now() < end; i++) {
-      if (i % 2 === 0) await page.mouse.wheel(0, i % 4 === 0 ? -150 : 150);
-      else {
+      if (i % 2 === 0) {
+        await page.mouse.wheel(0, i % 4 === 0 ? -150 : 150);
+        zooms.add(await page.evaluate(() => window.__neoncoreAtlas!.zoom));
+      } else {
         await page.mouse.down();
         await page.mouse.move(cx + 60 * Math.sin(i), cy + 60 * Math.cos(i), { steps: 5 });
         await page.mouse.up();
@@ -50,9 +55,8 @@ test('AC-1: 5,000 visible stars stay smooth under pan and zoom', async ({ page }
   });
   await drive(1000); // warm-up
   const before = await page.evaluate(() => { (window as unknown as { __acc: { deltas: number[] } }).__acc.deltas = []; return { frames: window.__neoncoreAtlas!.frames, zoom: window.__neoncoreAtlas!.zoom }; });
-  const zooms = new Set<number>();
-  const end = Date.now() + 5000;
-  while (Date.now() < end) { await drive(250); zooms.add(await page.evaluate(() => window.__neoncoreAtlas!.zoom)); }
+  zooms.clear();
+  await drive(5000);
   const result = await page.evaluate(() => {
     const w = window as unknown as { __acc: { deltas: number[]; stop: boolean } };
     w.__acc.stop = true;
