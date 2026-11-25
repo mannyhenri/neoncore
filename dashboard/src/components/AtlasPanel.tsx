@@ -236,6 +236,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
           This map is not ready ({chosen.status}). Its starmap opens once mapping has finished.
         </div>
       )}
+      {loadId && !payload && !error && (
+        <div role="status" className="text-[13px] text-gray-400">Loading the starmap…</div>
+      )}
       <div className="grid gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div
         ref={box}
