@@ -630,13 +630,24 @@ export type ClientToServerEvents = {
 export type RepoOpRequest =
   | { machineId: string; repoPath: string; op: 'read'; paths: string[] }
   | { machineId: string; repoPath: string; op: 'write'; path: string; content: string }
-  | { machineId: string; repoPath: string; op: 'run'; command: string; timeoutMs: number };
+  | { machineId: string; repoPath: string; op: 'run'; command: string; timeoutMs: number }
+  // CodeAtlas (lib/atlas/machine.ts): the runner maps the repo itself and answers records in chunks.
+  | { machineId: string; repoPath: string; op: 'atlas_collect' }
+  | { machineId: string; repoPath: string; op: 'atlas_chunk'; jobId: string; cursor: number }
+  | { machineId: string; repoPath: string; op: 'atlas_fingerprint' };
 
 export interface RepoOpResult {
   ok: boolean;
   error?: string;
   files?: { path: string; exists: boolean; content: string; sha256: string; bytes: number; error?: string }[];
   run?: { exitCode: number | null; timedOut: boolean; output: string; durationMs: number };
+  // CodeAtlas ops
+  jobId?: string;
+  total?: number;
+  chunk?: string;
+  done?: boolean;
+  schemaVersion?: number;
+  fingerprint?: string;
 }
 
 /** A directory the runner is allowed to launch a cartridge in. */

@@ -10,6 +10,7 @@ import path from 'path';
 import type { JobInput } from './jobs.js';
 import { repoFingerprint } from './jobs.js';
 import { ensureClone, removeClone } from './clone.js';
+import { collectFromMachine, machineFingerprint } from './machine.js';
 import { cloneDirFor } from './paths.js';
 import { updateMap, type AtlasMap, type AtlasSource } from './store.js';
 
@@ -23,12 +24,7 @@ export interface SourceHandler {
 const pathOf = (map: AtlasMap) => (map.source as Extract<AtlasSource, { kind: 'path' }>).path;
 const urlOf = (map: AtlasMap) => (map.source as Extract<AtlasSource, { kind: 'git' }>).gitUrl;
 const cloneOf = (map: AtlasMap) => map.clonePath || cloneDirFor(map.id);
-
-const notYet = (what: string): SourceHandler => ({
-  prepare: async () => { throw new Error(`mapping ${what} is not available yet`); },
-  fingerprint: async () => null,
-  remove: async () => {},
-});
+const onMachine = (map: AtlasMap) => map.source as Extract<AtlasSource, { kind: 'machine' }>;
 
 export const SOURCE_HANDLERS: Record<AtlasSource['kind'], SourceHandler> = {
   path: {
@@ -48,5 +44,10 @@ export const SOURCE_HANDLERS: Record<AtlasSource['kind'], SourceHandler> = {
     fingerprint: async (map) => (fs.existsSync(path.join(cloneOf(map), '.git')) ? repoFingerprint(cloneOf(map)) : ''),
     remove: async (map) => removeClone(cloneOf(map)),
   },
-  machine: notYet("another machine's repo"),
+  // Another machine's repo is mapped by that machine's runner; only records come back (machine.ts).
+  machine: {
+    prepare: (map) => collectFromMachine(onMachine(map).machineId, onMachine(map).path),
+    fingerprint: (map) => machineFingerprint(onMachine(map).machineId, onMachine(map).path),
+    remove: async () => {}, // nothing is kept on the other machine
+  },
 };

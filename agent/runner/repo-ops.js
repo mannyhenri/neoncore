@@ -19,11 +19,17 @@
  *     timeout is killed with its whole process group.
  *   · Commands run with this machine's environment minus NEONCORE_* variables (tokens), with
  *     CI=1 so test runners do not wait for a watch-mode keypress.
+ *
+ * CODEATLAS (docs/codeatlas-map/plan.md): the atlas_* ops map an exposed repo HERE, with the bundled
+ * collector (./codeatlas/collector.mjs, built by scripts/build-codeatlas-runner.mjs), and answer only
+ * the map records — names, paths, numbers, ids, never source text — in chunks the server reassembles.
+ * The same allowlist check comes first. Nothing in the repo is executed or written.
  */
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { spawn, spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 
 export const READ_MAX_BYTES = 256 * 1024;
 export const OUTPUT_MAX_CHARS = 8000;
@@ -163,6 +169,56 @@ export function runRepoCommand(repoPath, command, timeoutMs = 5 * 60_000) {
   });
 }
 
+// ── CodeAtlas ─────────────────────────────────────────────────────────────────
+
+export const ATLAS_OPS = ['atlas_collect', 'atlas_chunk', 'atlas_fingerprint'];
+const DEFAULT_ATLAS_CHUNK_CHARS = 2 * 1024 * 1024;
+const ATLAS_JOB_TTL_MS = 10 * 60_000;
+let atlasChunkChars = DEFAULT_ATLAS_CHUNK_CHARS;
+/** TEST ONLY — a smaller chunk size (0 restores the default). */
+export function setAtlasChunkChars(n) { atlasChunkChars = n > 0 ? n : DEFAULT_ATLAS_CHUNK_CHARS; }
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+let collectorModule = null;
+async function collector() {
+  if (!collectorModule) {
+    collectorModule = import('./codeatlas/collector.mjs').then((m) => { m.setGrammarDir(path.join(HERE, 'codeatlas', 'grammars')); return m; });
+  }
+  return collectorModule;
+}
+
+/** Collected records waiting to be fetched chunk by chunk: jobId → { repo, chunks, at }. */
+const atlasJobs = new Map();
+function sweepAtlasJobs() {
+  const now = Date.now();
+  for (const [id, job] of atlasJobs) if (now - job.at > ATLAS_JOB_TTL_MS) atlasJobs.delete(id);
+}
+
+async function atlasOp(p) {
+  sweepAtlasJobs();
+  const m = await collector();
+  if (p.op === 'atlas_fingerprint') return { ok: true, fingerprint: m.fingerprintKey(await m.fingerprint(p.repoPath)) };
+  if (p.op === 'atlas_collect') {
+    const { records } = await m.collect(p.repoPath);
+    const text = JSON.stringify(records);
+    const chunks = [];
+    for (let i = 0; i < text.length; i += atlasChunkChars) chunks.push(text.slice(i, i + atlasChunkChars));
+    if (!chunks.length) chunks.push('');
+    const jobId = crypto.randomUUID();
+    if (chunks.length > 1) atlasJobs.set(jobId, { repo: norm(p.repoPath), chunks, at: Date.now() });
+    return { ok: true, jobId, total: chunks.length, chunk: chunks[0], done: chunks.length === 1, schemaVersion: records.schemaVersion };
+  }
+  // atlas_chunk
+  const job = atlasJobs.get(String(p.jobId));
+  if (!job || job.repo !== norm(p.repoPath)) return { ok: false, error: `no such CodeAtlas job ${p.jobId} for ${p.repoPath}` };
+  const cursor = Number(p.cursor);
+  if (!Number.isInteger(cursor) || cursor < 1 || cursor >= job.chunks.length) return { ok: false, error: `chunk ${p.cursor} is out of range (1–${job.chunks.length - 1})` };
+  job.at = Date.now();
+  const done = cursor === job.chunks.length - 1;
+  if (done) atlasJobs.delete(String(p.jobId));
+  return { ok: true, chunk: job.chunks[cursor], done };
+}
+
 /** The runner's handler for a `repo_op`: validate against the allowlist, then do it. */
 export async function handleRepoOp(payload, { repos }) {
   const p = payload || {};
@@ -171,6 +227,7 @@ export async function handleRepoOp(payload, { repos }) {
   }
   if (!fs.existsSync(p.repoPath)) return { ok: false, error: `${p.repoPath} does not exist on this machine` };
   try {
+    if (ATLAS_OPS.includes(p.op)) return await atlasOp(p);
     if (p.op === 'read') return { ok: true, files: readRepoFiles(p.repoPath, p.paths) };
     if (p.op === 'write') { writeRepoFile(p.repoPath, p.path, p.content ?? ''); return { ok: true }; }
     if (p.op === 'run') {
