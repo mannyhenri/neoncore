@@ -24,6 +24,7 @@ import { BurnRate } from './components/BurnRate';
 import { TokensPage } from './components/TokensPage';
 import { QaPage } from './components/qa/QaPage';
 import { TriagePage } from './components/triage/TriagePage';
+import { MapsPanel } from './components/MapsPanel';
 import { api } from './lib/api';
 import { useNeedsYou } from './hooks/useNeedsYou';
 import type { AgentType, Activity, VirtualCartridge } from './types';
@@ -218,6 +219,10 @@ export default function App() {
           {/* A bug: incoming reports, worked into fixes. */}
           <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10a4 4 0 0 1 8 0v4a4 4 0 0 1-8 0z" /><path d="M12 10v8M4 12h4M16 12h4M5 7l3 2M19 7l-3 2M5 18l3-2M19 18l-3-2M10 6.5L9 4M14 6.5L15 4" /></svg>
         </NavItem>
+        <NavItem active={activeView === 'maps'} onClick={() => setActiveView('maps')} label="Maps">
+          {/* A folded map: CodeAtlas maps of codebases (components/MapsPanel, docs/codeatlas-map). */}
+          <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>
+        </NavItem>
         <div className="hidden md:block flex-1" />
         <button
           onClick={() => setGuideOpen(true)}
@@ -315,6 +320,9 @@ export default function App() {
           ) : activeView === 'triage' ? (
             /* Triage: every new Jira bug checked, reproduced, fixed as a PR for review (components/triage, docs/plans/bug-triage.md). */
             <TriagePage agents={agents} />
+          ) : activeView === 'maps' ? (
+            /* Maps: CodeAtlas maps of any codebase, as plain lists (components/MapsPanel, docs/codeatlas-map). */
+            <MapsPanel />
           ) : activeView === 'tasks' ? (
             /* The cargo bay: the quartermaster beside the same task queue. */
             <div className="bridge-split">
