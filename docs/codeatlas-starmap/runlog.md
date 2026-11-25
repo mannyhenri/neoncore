@@ -17,3 +17,12 @@ Acceptance: the locked files and plan docs are committed byte-for-byte; the red 
 - `npx --no-install playwright test … ac-1-smooth-5000` → exit 127; sh: playwright: command not found
 - Locked file sha256 (prefix) at commit: 7cf5a8cffc94 acceptance/codeatlas-starmap/ac-1-smooth-5000.spec.ts; 388a269b4ff9 acceptance/codeatlas-starmap/ac-2-starmap-endpoint.test.ts; 14766ec44023 acceptance/codeatlas-starmap/ac-3-stable-layout.test.ts; ce2c5d911add acceptance/codeatlas-starmap/ac-4-drawn.spec.ts; 56b7f500e218 acceptance/codeatlas-starmap/ac-5-lenses.spec.ts; bdd2890a31ec acceptance/codeatlas-starmap/ac-6-inspector.spec.ts; 9bfdb1e6bfd5 acceptance/codeatlas-starmap/ac-7-search-cycles.spec.ts; 7ac34d526ae5 acceptance/codeatlas-starmap/ac-9-themes.spec.ts; f2a266cae4d6 acceptance/codeatlas-starmap/contract.ts; 7794a3049d8e acceptance/codeatlas-starmap/make-payload.ts; 609158e6c5fb acceptance/codeatlas-starmap/package.json; 5ca86b780974 acceptance/codeatlas-starmap/playwright.config.ts; 7c0a6a7d0b17 acceptance/codeatlas-starmap/ui.ts; 74515984428c dashboard/src/components/__tests__/ac-8-atlas-nav.test.tsx; 
 - Verdict: DONE. No metric for this task (not applicable).
+
+### T2 — Main author per file (development; start 1e22380)
+Acceptance: readOwnership(atlasPath) gives each file's main author by non-bulk commits per email (tie → lexicographically first email) and its share; files with no non-bulk history are absent; read-only; moves AC-2.
+- Red: `npx vitest run test/ownership.test.ts` (packages/codeatlas) → 2 failed, `(0 , readOwnership) is not a function`.
+- Green: same command → `✓ test/ownership.test.ts (2 tests)`.
+- `npm test` (packages/codeatlas) → first run 120/121: runner-bundle freshness (`expected '82811feb…' to be 'de658d57…'`) because the engine sources changed; `node scripts/build-codeatlas-runner.mjs` → `codeatlas runner collector → agent/runner/codeatlas (source de658d5701b9)`; rerun → `Test Files 18 passed (18) · Tests 121 passed (121)`.
+- `npm test -w @neoncore/server` → `tests 2007 · pass 2006 · fail 1` — the one failure is the pre-existing `the fleet token is a real secret, not a placeholder` (this Mac's ~/.neoncore/token; needs the person).
+- `npm test -w @neoncore/dashboard` → `Tests 1 failed | 2163 passed (2164)`, files 2 failed: the pre-existing `AppChrome.placement … served bundle is not older than the source` (server/public not rebuilt; not ours to rebuild) and the locked `ac-8-atlas-nav` (red until T11: no AtlasPanel yet).
+- Metric: not applicable (no renderer yet). Verdict: DONE.

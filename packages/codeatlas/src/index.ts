@@ -8,7 +8,7 @@ import { collect } from './collect.ts';
 import { fingerprint, fingerprintKey } from './fingerprint.ts';
 import { readStoredFacts, writeRecords, type StoredFacts } from './store.ts';
 
-export { readAtlas, writeRecords, readStoredFacts, SCHEMA_VERSION, type AtlasData, type AtlasRecords, type StoredFacts } from './store.ts';
+export { readAtlas, readOwnership, writeRecords, readStoredFacts, SCHEMA_VERSION, type AtlasData, type AtlasRecords, type StoredFacts } from './store.ts';
 export type { FileRecord, SymbolRecord, AtlasMeta } from './records.ts';
 export type { EdgeRecord, SymbolKind, EdgeKind } from './plugin.ts';
 

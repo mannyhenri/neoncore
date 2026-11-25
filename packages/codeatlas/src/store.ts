@@ -139,6 +139,32 @@ export function readAtlas(atlasPath: string): AtlasData {
   }
 }
 
+/**
+ * The main author of each file: the email with the most NON-bulk commits touching it (a tie goes to the
+ * lexicographically first email), and that author's share of those commits — the same rule history.ts
+ * uses for main_author_share. A file touched only by bulk commits, or never, has no entry. Read-only.
+ */
+export function readOwnership(atlasPath: string): Map<string, { mainAuthor: string; share: number }> {
+  const db = open(atlasPath);
+  try {
+    const rows = db.prepare(
+      'SELECT ch.path AS path, c.author AS author, COUNT(*) AS n FROM changes ch JOIN commits c ON c.sha = ch.sha WHERE c.bulk = 0 GROUP BY ch.path, c.author',
+    ).all() as { path: string; author: string; n: number }[];
+    const per = new Map<string, { best: string; top: number; total: number }>();
+    for (const r of rows) {
+      const s = per.get(r.path);
+      if (!s) { per.set(r.path, { best: r.author, top: r.n, total: r.n }); continue; }
+      s.total += r.n;
+      if (r.n > s.top || (r.n === s.top && r.author < s.best)) { s.best = r.author; s.top = r.n; }
+    }
+    const out = new Map<string, { mainAuthor: string; share: number }>();
+    for (const [p, s] of per) out.set(p, { mainAuthor: s.best, share: s.top / s.total });
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
 /** What an incremental index reuses from the last build: the fingerprint, each file's hash and facts, and the edges. */
 export interface StoredFacts {
   fingerprint: string;
