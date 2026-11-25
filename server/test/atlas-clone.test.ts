@@ -84,14 +84,16 @@ test('a failed clone leaves nothing and carries git\'s reason, credentials strip
   assert.equal(redactCredentials('fatal: https://bob:tok123@host/r.git and ssh://al:pw@h/x'), 'fatal: https://***@host/r.git and ssh://***@h/x');
 });
 
-test('remove: deletes a clone; refuses a folder outside the clones dir', async () => {
+test('remove: deletes a clone without blocking (a promise); refuses a folder outside the clones dir', async () => {
   const src = source(1);
   const dir = path.join(clonesDir(), 'map-e');
   await ensureClone(`file://${src}`, dir);
-  removeClone(dir);
+  const pending = removeClone(dir);
+  assert.ok(pending instanceof Promise, 'removeClone must not delete synchronously on the event loop');
+  await pending;
   assert.equal(fs.existsSync(dir), false);
-  assert.throws(() => removeClone(src), /outside/);
-  assert.throws(() => removeClone(clonesDir()), /outside/);
+  await assert.rejects(removeClone(src), /outside/);
+  await assert.rejects(removeClone(clonesDir()), /outside/);
   assert.ok(fs.existsSync(path.join(src, '.git')), 'the refused folder was touched');
-  removeClone(path.join(clonesDir(), 'never-made')); // nothing there: no error
+  await removeClone(path.join(clonesDir(), 'never-made')); // nothing there: no error
 });

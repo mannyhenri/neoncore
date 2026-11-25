@@ -84,10 +84,10 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   const tmp = `${target}.tmp-${crypto.randomBytes(4).toString('hex')}`;
   try {
     await git(cloneArgs(checked, tmp), path.dirname(target), 'clone');
-    fs.rmSync(target, { recursive: true, force: true });
-    fs.renameSync(tmp, target);
+    await fs.promises.rm(target, { recursive: true, force: true });
+    await fs.promises.rename(tmp, target);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await fs.promises.rm(tmp, { recursive: true, force: true });
   }
 }
 
@@ -98,6 +98,7 @@ export async function refreshClone(dir: string): Promise<void> {
   await git([...HARDENING, 'merge', '--ff-only', '@{upstream}'], target, 'fast-forward');
 }
 
-export function removeClone(dir: string): void {
-  fs.rmSync(insideClones(dir), { recursive: true, force: true });
+/** Delete a clone, off the event loop: a big clone takes a while, and the server keeps answering meanwhile. */
+export async function removeClone(dir: string): Promise<void> {
+  await fs.promises.rm(insideClones(dir), { recursive: true, force: true });
 }
