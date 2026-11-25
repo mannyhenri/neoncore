@@ -142,3 +142,8 @@ Acceptance: the starmap is Night Glass (ink ground, neon-500 selection/lanes, da
 2. Raw per-frame samples are not retained; RUNLOG holds the test's printed summary (frame count, p95, max, redraws) per run.
 3. T12 recorded one unexplained AC-1 failure (1 of 11 runs; failing assertion not captured; 10 consecutive passes after; passes again in this audit).
 4. AC-1 has no pre-change comparable baseline (there was no renderer before T7); the plan-stage prototype (16.7 ms, same MEASURE loop, discarded code) is the reference.
+
+### Coverage pass 1 — the person's answers (HEAD de2fe9c)
+- Asked (AskUserQuestion): AC-3/AC-7 → "Unlock both for 1-line fixes"; realm sheet → "I'll add it, then tell you".
+- NeonCore state: `sqlite3 -readonly server/neoncore.db "SELECT … FROM acceptance_contracts WHERE goal_id='fc886f2b-…'"` → `locked|1|` (no amendment in progress). The unlock itself happens in the dashboard (POST /api/goal-pilots/:id/acceptance/criteria/:criterionId/unlock, server/src/routes/goal-pilots.ts:397), which opens an amendment and sends a tests request. Until then the locked files must not change (hash check after every stage) — no edit made.
+- Next: when the amendment for AC-3 and AC-7 arrives, edit exactly ac-3-stable-layout.test.ts:37 (write(…, () => process.exit(0))) and ac-7-search-cycles.spec.ts:19 (add 'src/hotel.ts#HotelRoom.rate'); then commit T4 and T10, build T11, run T13. T14 when the sheet is in the repo.
