@@ -10,7 +10,10 @@
  * Run as `node dist/worker.js`, or `node --import tsx src/worker.ts` in development.
  */
 import { pathToFileURL } from 'node:url';
-import { fingerprint, fingerprintKey, indexRepo, readAtlas, writeRecords, SCHEMA_VERSION, type AtlasRecords } from './index.ts';
+// Only the light modules are imported up front: a fingerprint job (every map open) must not load the
+// engine (typescript, tree-sitter, SQLite). Map and records jobs import it when they run.
+import { fingerprint, fingerprintKey } from './fingerprint.ts';
+import { SCHEMA_VERSION, type AtlasRecords } from './records.ts';
 
 export interface WorkerJob { repoPath?: string; records?: AtlasRecords; atlasPath: string; fingerprint?: string }
 export interface WorkerResult {
@@ -39,6 +42,7 @@ export async function runJob(job: WorkerJob): Promise<WorkerResult> {
   if (hasRepo && job.records !== undefined) throw new Error('give repoPath or records, not both');
   if (!hasRepo && job.records === undefined) throw new Error('the job needs repoPath or records');
 
+  const { indexRepo, readAtlas, writeRecords } = await import('./index.ts');
   let status: WorkerResult['status'] = 'ready';
   let parsed: string[] = [];
   if (hasRepo) ({ status, parsed } = await indexRepo(job.repoPath!, job.atlasPath));
