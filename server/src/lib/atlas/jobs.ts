@@ -62,6 +62,31 @@ function runWorker(job: Record<string, unknown>, timeoutMs: number, label: strin
 
 const jobs = new Map<string, Promise<AtlasMap>>();
 
+// ── limits: how many workers run at once (a screen opening many maps must not start them all) ─────
+const DEFAULT_LIMITS = { maps: 2, fingerprints: 4 };
+/** A slot counter: take() is synchronous when a slot is free, otherwise waits its turn. */
+class Slots {
+  active = 0;
+  private waiting: (() => void)[] = [];
+  constructor(public limit: number) {}
+  tryTake(): boolean { if (this.active >= this.limit) return false; this.active++; return true; }
+  take(): Promise<void> { return this.tryTake() ? Promise.resolve() : new Promise((resolve) => this.waiting.push(() => { this.active++; resolve(); })); }
+  give(): void { this.active--; while (this.waiting.length && this.active < this.limit) this.waiting.shift()!(); }
+  get queued(): number { return this.waiting.length; }
+}
+const mapSlots = new Slots(DEFAULT_LIMITS.maps);
+const fingerprintSlots = new Slots(DEFAULT_LIMITS.fingerprints);
+
+/** TEST ONLY — other limits ({} restores the defaults). */
+export function setJobLimits(limits: { maps?: number; fingerprints?: number }): void {
+  mapSlots.limit = limits.maps ?? DEFAULT_LIMITS.maps;
+  fingerprintSlots.limit = limits.fingerprints ?? DEFAULT_LIMITS.fingerprints;
+}
+/** Workers running now, and jobs waiting for a slot. */
+export function jobLoad(): { maps: number; fingerprints: number; waiting: number } {
+  return { maps: mapSlots.active, fingerprints: fingerprintSlots.active, waiting: mapSlots.queued + fingerprintSlots.queued };
+}
+
 /** The running job for a map, if any. */
 export function jobFor(id: string): Promise<AtlasMap> | undefined {
   return jobs.get(id);
@@ -73,9 +98,12 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
   if (running) return running;
   const map = getMap(id);
   if (!map) return Promise.reject(new Error(`no map ${id}`));
-  updateMap(id, { status: 'mapping', error: '' });
+  // A free slot is taken at once (the map shows 'mapping'); otherwise it shows 'queued' until one frees.
+  const free = mapSlots.tryTake();
+  updateMap(id, { status: free ? 'mapping' : 'queued', error: '' });
   const label = map.source.kind === 'git' ? redactCredentials(map.source.gitUrl) : map.source.path;
-  const job = (typeof input === 'function' ? input() : Promise.resolve(input))
+  const job = (free ? Promise.resolve() : mapSlots.take().then(() => { updateMap(id, { status: 'mapping' }); }))
+    .then(() => (typeof input === 'function' ? input() : Promise.resolve(input)))
     .then((prepared) => runWorker({ ...prepared, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label))
     .catch((err): WorkerOut => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
     .then((out) => {
@@ -85,14 +113,16 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
         summary: { summary: out.summary, cycles: out.cycles, hotspots: out.hotspots, hiddenCoupling: out.hiddenCoupling, singleAuthor: out.singleAuthor },
       })!;
     })
-    .finally(() => { jobs.delete(id); });
+    .finally(() => { jobs.delete(id); mapSlots.give(); });
   jobs.set(id, job);
   return job;
 }
 
 /** A folder's current state key (the worker's fingerprint job): equal to the row's → nothing to re-map. */
 export async function repoFingerprint(repoPath: string, timeoutMs = 60_000): Promise<string> {
-  const out = await runWorker({ fingerprint: repoPath }, timeoutMs, repoPath) as { ok: true; fingerprint: string } | { ok: false; error: string };
+  await fingerprintSlots.take();
+  let out: { ok: true; fingerprint: string } | { ok: false; error: string };
+  try { out = await runWorker({ fingerprint: repoPath }, timeoutMs, repoPath) as typeof out; } finally { fingerprintSlots.give(); }
   if (!out.ok) throw new Error(out.error);
   return out.fingerprint;
 }

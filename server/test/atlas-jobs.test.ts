@@ -109,3 +109,31 @@ test('the server build also builds the worker, so a server running from dist can
   const build = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server', 'package.json'), 'utf8')).scripts.build as string;
   assert.match(build, /codeatlas/, `server's build script does not build packages/codeatlas: "${build}"`);
 });
+
+// ── review P2: workers are capped (a screen opening many maps cannot start them all at once) ─────────
+test('map jobs over the limit wait as queued, then run; fingerprint checks never exceed their limit', { timeout: 180_000 }, async () => {
+  const { setJobLimits, jobLoad, repoFingerprint } = await import('../src/lib/atlas/jobs.ts');
+  setJobLimits({ maps: 1, fingerprints: 2 });
+  try {
+    const r1 = gitRepo({ 'a.ts': A, 'b.ts': B }); const r2 = gitRepo({ 'a.ts': A });
+    const m1 = createMap({ kind: 'path', path: r1 }); const m2 = createMap({ kind: 'path', path: r2 });
+    const p1 = startMapJob(m1.id, { repoPath: r1 });
+    const p2 = startMapJob(m2.id, { repoPath: r2 });
+    assert.equal(getMap(m1.id)!.status, 'mapping');
+    assert.equal(getMap(m2.id)!.status, 'queued', 'the second map started past the limit');
+    const [d1, d2] = await Promise.all([p1, p2]);
+    assert.equal(d1.status, 'ready', d1.error);
+    assert.equal(d2.status, 'ready', d2.error);
+
+    let peak = 0;
+    const sampler = setInterval(() => { peak = Math.max(peak, jobLoad().fingerprints); }, 5);
+    const prints = await Promise.all(Array.from({ length: 6 }, () => repoFingerprint(r1)));
+    clearInterval(sampler);
+    assert.equal(new Set(prints).size, 1);
+    assert.ok(peak <= 2, `${peak} fingerprint workers ran at once (limit 2)`);
+    assert.ok(peak >= 1);
+    assert.deepEqual(jobLoad(), { maps: 0, fingerprints: 0, waiting: 0 });
+  } finally {
+    setJobLimits({});
+  }
+});
