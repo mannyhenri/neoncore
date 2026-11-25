@@ -24,6 +24,8 @@ export interface Lens {
   arcs(payload: StarmapPayload): { a: string; b: string }[];
   /** How a value reads in the ranked list and legend. */
   format(value: number): string;
+  /** A categorical lens's legend entries (what each colour stands for); an ordered lens shows its scale. */
+  legend?(payload: StarmapPayload): { label: string; colour: string }[];
 }
 
 export const RANKED_MAX = 10;

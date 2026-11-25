@@ -29,4 +29,5 @@ export const ownership: Lens = {
   ranked: (payload) => rankBy(payload, (f) => (f.mainAuthor ? f.mainAuthorShare : null)),
   arcs: () => [],
   format: (v) => `${Math.round(v * 100)}%`,
+  legend: (payload) => [...authorColours(payload)].slice(0, 8).map(([label, colour]) => ({ label, colour })),
 };

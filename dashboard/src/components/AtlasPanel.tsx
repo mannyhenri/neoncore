@@ -19,7 +19,6 @@ import { searchMap, type SearchResult } from '../atlas/search';
 import { flightTarget } from '../atlas/flight';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
-import { authorColours } from '../atlas/lenses/ownership';
 import { SectionTitle } from './SectionTitle';
 import { BTN_GHOST, ErrorNote } from './qa/ui';
 import { AtlasInspector } from './AtlasInspector';
@@ -290,9 +289,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   );
 }
 
-/** What the current lens's colours mean: its scale (or its authors) and one line of explanation. */
-function Legend({ lens, payload }: { lens: Lens; payload: StarmapPayload | null }) {
-  const authors = useMemo(() => (lens.kind === 'categorical' && payload ? [...authorColours(payload)] : []), [lens, payload]);
+/** What the current lens's colours mean: its scale (or its own entries) and one line of explanation. */
+export function Legend({ lens, payload }: { lens: Lens; payload: StarmapPayload | null }) {
+  const entries = useMemo(() => (payload && lens.legend ? lens.legend(payload) : []), [lens, payload]);
   return (
     <div data-testid="atlas-legend" className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 space-y-2">
       <div className="font-display text-[15px] text-gray-100">{lens.label}</div>
@@ -302,12 +301,12 @@ function Legend({ lens, payload }: { lens: Lens; payload: StarmapPayload | null 
           <div className="flex justify-between text-[11px] text-gray-500 mt-1"><span>low</span><span>high</span></div>
         </div>
       )}
-      {authors.length > 0 && (
+      {entries.length > 0 && (
         <ul className="space-y-1">
-          {authors.slice(0, 8).map(([author, colour]) => (
-            <li key={author} className="flex items-center gap-2 text-[12px] text-gray-300">
+          {entries.map(({ label, colour }) => (
+            <li key={label} className="flex items-center gap-2 text-[12px] text-gray-300">
               <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: colour }} />
-              <span className="font-mono truncate">{author}</span>
+              <span className="font-mono truncate">{label}</span>
             </li>
           ))}
         </ul>
