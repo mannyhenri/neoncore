@@ -11,7 +11,7 @@
  *
  * Driven imperatively from AtlasPanel through a ref — never through React state per frame.
  */
-import { fitCamera, worldToScreen, type Camera, type Viewport } from './camera';
+import { fitCamera, worldToScreen, starDrawnPx, STAR_CAP_PX, type Camera, type Viewport } from './camera';
 import { placeLabels, type LabelBox } from './labels';
 import type { Lane, Planet, Scene } from './scene';
 import { rgb01, type AtlasStyle } from './style';
@@ -44,11 +44,13 @@ uniform vec3 u_cam;                    // x, y, zoom
 uniform vec2 u_vp;                     // CSS px
 uniform float u_minPx;
 uniform float u_spread;                // quad half-size / disc radius
+uniform float u_cap;                   // > 0: compress the drawn radius towards this (camera.ts starDrawnPx)
 out vec2 v_uv;
 out vec4 v_colour;
 out float v_rpx;
 void main() {
-  float rpx = max(a_disc.z * u_cam.z, u_minPx);
+  float raw = a_disc.z * u_cam.z;
+  float rpx = max(u_cap > 0.0 ? u_cap * tanh(raw / u_cap) : raw, u_minPx);
   vec2 centre = (a_disc.xy - u_cam.xy) * u_cam.z;
   vec2 p = centre + a_corner * rpx * u_spread;
   v_uv = a_corner * u_spread;
@@ -375,9 +377,9 @@ export class AtlasRenderer {
     gl.useProgram(this.disc);
     const u = (n: string) => gl.getUniformLocation(this.disc, n);
     gl.uniform3f(u('u_cam'), c.x, c.y, c.zoom); gl.uniform2f(u('u_vp'), vp.width, vp.height);
-    const drawDiscs = (layer: DiscLayer, kind: number, spread: number, minPx: number, alpha: number, fillA: number) => {
+    const drawDiscs = (layer: DiscLayer, kind: number, spread: number, minPx: number, alpha: number, fillA: number, cap = 0) => {
       if (!layer.count) return;
-      gl.uniform1i(u('u_kind'), kind); gl.uniform1f(u('u_spread'), spread); gl.uniform1f(u('u_minPx'), minPx);
+      gl.uniform1i(u('u_kind'), kind); gl.uniform1f(u('u_cap'), cap); gl.uniform1f(u('u_spread'), spread); gl.uniform1f(u('u_minPx'), minPx);
       gl.uniform1f(u('u_alpha'), alpha); gl.uniform1f(u('u_fill'), fillA);
       gl.bindVertexArray(layer.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, layer.count);
     };
@@ -394,8 +396,8 @@ export class AtlasRenderer {
       if (this.lines.count > this.laneCount) { gl.uniform4f(ul('u_colour'), ...rgb01(this.style.arc), 0.75); gl.drawArrays(gl.LINES, this.laneCount, this.lines.count - this.laneCount); }
       gl.useProgram(this.disc);
     }
-    drawDiscs(this.layers.stars, 0, 2.4, STAR_MIN_PX, 1, 0);
-    drawDiscs(this.layers.marks, 2, 1.1, 4, 0.95, 0);
+    drawDiscs(this.layers.stars, 0, 2.4, STAR_MIN_PX, 1, 0, STAR_CAP_PX);
+    drawDiscs(this.layers.marks, 2, 1.1, 4, 0.95, 0, STAR_CAP_PX * 1.5);
     drawDiscs(this.layers.planets, 1, 1.1, 2, 1, 0);
     gl.bindVertexArray(null);
 
@@ -429,20 +431,35 @@ export class AtlasRenderer {
       cands.push({ text: y.label, x: p.x - w / 2, y: p.y - rpx - 16, w, h: 14, priority: 1e6 + y.r, font: sysFont, colour: st.textSystem });
     }
     for (const x of s.stars) {
-      const rpx = x.r * c.zoom;
+      const rpx = starDrawnPx(x.r, c.zoom);
       if (rpx < STAR_LABEL_PX) continue;
       const p = worldToScreen(c, vp, x.x, x.y);
       if (p.x < -200 || p.y < -50 || p.x > vp.width + 50 || p.y > vp.height + 50) continue;
       const name = x.id.split('/').pop() ?? x.id;
       const w = this.measure(name, starFont);
-      cands.push({ text: name, x: p.x + rpx + 4, y: p.y - 7, w, h: 13, priority: 1e3 + x.r, font: starFont, colour: st.textStar });
+      // Right of the star, else left of it: the first spot that covers no other star wins.
+      cands.push({ key: x.id, text: name, x: p.x + rpx + 4, y: p.y - 7, w, h: 13, priority: 1e3 + x.r, font: starFont, colour: st.textStar });
+      cands.push({ key: x.id, text: name, x: p.x - rpx - 4 - w, y: p.y - 7, w, h: 13, priority: 1e3 + x.r, font: starFont, colour: st.textStar });
+    }
+    // Labels stay off the drawn stars (tiny ones are left out: there is nothing to cover).
+    const discs: { x: number; y: number; w: number; h: number }[] = [];
+    for (const x of s.stars) {
+      const rpx = starDrawnPx(x.r, c.zoom);
+      if (rpx < 3) continue;
+      const p = worldToScreen(c, vp, x.x, x.y);
+      if (p.x + rpx < 0 || p.y + rpx < 0 || p.x - rpx > vp.width || p.y - rpx > vp.height) continue;
+      discs.push({ x: p.x - rpx, y: p.y - rpx, w: 2 * rpx, h: 2 * rpx });
     }
     for (const pl of planets) {
       const p = worldToScreen(c, vp, pl.x, pl.y);
       const w = this.measure(pl.name, planetFont);
-      cands.push({ text: pl.name, x: p.x + pl.r * c.zoom + 3, y: p.y - 6, w, h: 12, priority: 10, font: planetFont, colour: st.textPlanet });
+      const pr = pl.r * c.zoom;
+      // Right, left, above, below the planet: the first spot clear of other labels and stars wins.
+      for (const [x, y] of [[p.x + pr + 3, p.y - 6], [p.x - pr - 3 - w, p.y - 6], [p.x - w / 2, p.y - pr - 14], [p.x - w / 2, p.y + pr + 2]] as const) {
+        cands.push({ key: pl.id, text: pl.name, x, y, w, h: 12, priority: 10, font: planetFont, colour: st.textPlanet });
+      }
     }
-    const placed = placeLabels(cands, vp) as Cand[];
+    const placed = placeLabels(cands, vp, discs) as Cand[];
     const g = this.overlay;
     if (g) {
       g.clearRect(0, 0, vp.width, vp.height);

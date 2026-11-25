@@ -10,6 +10,16 @@ export const MAX_ZOOM = 600;
 /** Fit never zooms in past this, so a tiny map still opens as a map rather than one huge star. */
 export const FIT_ZOOM_CAP = 12;
 
+/**
+ * How big a star is DRAWN, in CSS px: its world radius × zoom while small, compressed smoothly towards
+ * STAR_CAP_PX when zoomed far in (cap · tanh), so a star never floods the screen and a larger file
+ * still looks larger. Positions and world radii are untouched; clicks and labels follow this size.
+ */
+export const STAR_CAP_PX = 40;
+export function starDrawnPx(rWorld: number, zoom: number): number {
+  return STAR_CAP_PX * Math.tanh((rWorld * zoom) / STAR_CAP_PX);
+}
+
 export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 export function worldToScreen(c: Camera, vp: Viewport, x: number, y: number): { x: number; y: number } {

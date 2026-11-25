@@ -3,7 +3,7 @@
  * point. Stars are looked up in a uniform grid built once per scene, so a click is a few lookups
  * even with 5,000 stars.
  */
-import { screenToWorld, type Camera, type Viewport } from './camera';
+import { screenToWorld, starDrawnPx, type Camera, type Viewport } from './camera';
 import type { Scene } from './scene';
 
 export type Hit = { kind: 'planet' | 'star' | 'system'; id: string } | null;
@@ -49,7 +49,7 @@ export function pick(scene: Scene, cam: Camera, vp: Viewport, sx: number, sy: nu
     for (let j = cy - reach; j <= cy + reach; j++) {
       for (const idx of g.cells.get(`${i},${j}`) ?? []) {
         const s = scene.stars[idx];
-        const gap = Math.hypot(s.x - w.x, s.y - w.y) - s.r;
+        const gap = Math.hypot(s.x - w.x, s.y - w.y) - starDrawnPx(s.r, cam.zoom) / cam.zoom;
         if (gap <= slop && gap < bestGap) { best = { kind: 'star', id: s.id }; bestGap = gap; }
       }
     }

@@ -132,6 +132,50 @@ Enforced by the last two tests in `designGuard.test.ts`.
 | Cartridge launched | the shuttle flies in and lands on the machine's pad, the new agent steps out of the landing zone and walks to its building, the shuttle leaves | `WorldScene` `service`, `ShuttleCraft` |
 | Session ends | the agent walks back to its machine's pad, the shuttle lands for it and leaves | `DepartingFigure` |
 
+## The Atlas
+
+The Atlas screen (`components/AtlasPanel.tsx`, docs/codeatlas-starmap) draws a CodeAtlas map as a
+starmap. It is the second drawn surface after the World view. Like the World view, it draws only
+inside its canvas, and everything over or beside it is Night Glass.
+
+- **What it draws.**
+  - A folder is a **star system**: a thin ring with a faint fill, nested in its parent's.
+  - A file is a **star**: a glowing disc whose radius grows with its lines of code.
+  - Zoomed in, a file's functions, classes and methods are **planets** on rings around it.
+  - The selected file's imports and calls are **hyperlanes**.
+
+  Positions come from the server (`server/src/lib/atlas/layout.ts`) and never move on screen.
+  Lenses, search, selection and zoom only recolour, highlight or move the camera.
+- **How it draws.** `atlas/renderer.ts` is WebGL2: one instanced draw per layer, colours in their
+  own buffer. Labels go on a 2D overlay with `fillText`, so a file path, symbol name or author email
+  from the mapped repo is only ever drawn as text. React shows the same text as text nodes.
+- **Sci-fi look (Night Glass).**
+  - The ground is `bg-ink` (`#04060C`).
+  - Stars are cool white under the Structure lens.
+  - The selection ring and hyperlanes are `neon-500`.
+  - A dependency cycle is the danger red (`#FF6B6B`).
+  - Hidden-coupling arcs are the Codex teal.
+  - Labels are the text greys (`#A9B5D3` folders, `#C9D3EC` files, `#8A97B8` planets).
+
+  **Ember is never used**: on the Atlas nothing "needs you".
+- **Lenses** (`atlas/lenses/`, one file per lens) recolour the stars with colour-blind-safe scales:
+  - viridis for complexity and churn;
+  - cividis for age and hidden coupling;
+  - a heat scale for hotspots, whose lightness falls as heat rises, so its red is never the only cue;
+  - Okabe–Ito for ownership, one colour per main author, brighter the more of the file is theirs.
+
+  The legend and the top-10 ranked list sit in glass panels beside the map.
+- **Panels beside the map are Night Glass.** The Map and Lens selects, the search box, the Cycles
+  toggle, the legend, the ranked list and the Inspector (`components/AtlasInspector`) are glass
+  panels and inputs, with Inter for text and JetBrains Mono for paths.
+- **Fantasy look.** The fantasy theme gets the same map, at the same positions, as a **realm atlas**:
+  - folders are kingdoms and files are towns and keeps;
+  - hyperlanes are roads, on a parchment ground.
+
+  It draws with the person's realm-atlas sheet, wired through the fantasy pack in `world/theme.ts`
+  (the design guard keeps theme art paths inside `src/world/`). Until that sheet arrives
+  (docs/codeatlas-starmap/plan.md T14), the fantasy theme shows the starmap.
+
 ## Layout
 
 Left view bar (Projects · Agents · Workflows · Tasks · Tokens; Guide and Settings at its foot; a bottom

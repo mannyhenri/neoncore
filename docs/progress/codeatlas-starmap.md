@@ -14,10 +14,10 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | T6 | Scene, camera, hit-test, labels, search (pure) | DONE | 0a21e2a | AC-4, AC-7 logic; dashboard/src/atlas/__tests__/atlas-logic.test.ts 11/11 |
 | T7 | Renderer, probe, AtlasPanel shell | DONE | 137081c | AC-1 PASS: p95 16.7–16.8 ms, max 16.8 ms (4 runs). Brought the bare view wiring forward from T11 (AC-1 opens #atlas/<id>) |
 | T8 | Lenses | DONE | 776fd06 | AC-5 PASS; lenses.test.ts 11/11; AC-1 re-measured p95 16.8 ms |
-| T9 | Inspector and selection | DONE | (this commit, `[T9]`) | AC-6 PASS, AC-4 PASS; AtlasInspector.test 4/4; planet zoom 14, fit cap 12; AC-1 16.7 ms |
-| T10 | Search and cycles | TODO | | AC-7 |
+| T9 | Inspector and selection | DONE | 9043a01 | AC-6 PASS, AC-4 PASS; AtlasInspector.test 4/4; planet zoom 14, fit cap 12; AC-1 16.7 ms |
+| T10 | Search and cycles | WAITING ON person (AC-7 test defect) | (uncommitted) | Locked AC-7 line 19 omits `src/hotel.ts#HotelRoom.rate` (method names are qualified); product passes with that one line fixed |
 | T11 | The Atlas view wiring | TODO | | AC-8 |
-| T12 | Sci-fi style and docs | TODO | | AC-9 (sci-fi) |
+| T12 | Sci-fi style and docs | DONE | (this commit, `[T12]`) | AC-9 sci-fi half passes (stops only at `fantasy: style` → T14); DESIGN.md `## The Atlas`; star drawn size capped; labels off stars; bundle 1,445.54 → 1,480.41 kB (+34.9 kB, gzip +12.0 kB) |
 | T13 | Full verification | TODO | | all |
 | T14 | Fantasy realm atlas (waits for the person's sheet) | TODO | | AC-9 (fantasy) |
 
@@ -32,3 +32,5 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — T7 DONE. WebGL2 renderer + probe + AtlasPanel shell + atlas view/route. AC-1 passes (p95 16.8 ms). T4 still waits on the person. 8 remaining (T4, T8–T14).
 - 2026-11-25 — T8 DONE. Lens registry (7 files), Lens select, legend, ranked list, coupling arcs. AC-5 passes. T4 still waits on the person. 7 remaining (T4, T9–T14).
 - 2026-11-25 — T9 DONE. Inspector, click selection, Escape, selection lanes. AC-4 and AC-6 pass. T4 still waits on the person. 6 remaining (T4, T10–T14).
+- 2026-11-25 — T10 WAITING: a second locked-test defect (AC-7 line 19). Product passes AC-7 with the one-line fix (scratch). Kept uncommitted with T4.
+- 2026-11-25 — T12 DONE (committed without T10's hunks, which stay uncommitted with T10). T11 waits behind T10 (same file). 6 remaining (T4, T10, T11, T13, T14) + T12 done.
