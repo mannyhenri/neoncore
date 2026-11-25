@@ -15,10 +15,10 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 | T7 | Renderer, probe, AtlasPanel shell | DONE | 137081c | AC-1 PASS: p95 16.7–16.8 ms, max 16.8 ms (4 runs). Brought the bare view wiring forward from T11 (AC-1 opens #atlas/<id>) |
 | T8 | Lenses | DONE | 776fd06 | AC-5 PASS; lenses.test.ts 11/11; AC-1 re-measured p95 16.8 ms |
 | T9 | Inspector and selection | DONE | 9043a01 | AC-6 PASS, AC-4 PASS; AtlasInspector.test 4/4; planet zoom 14, fit cap 12; AC-1 16.7 ms |
-| T10 | Search and cycles | DONE | (this commit) | AC-7 green after amendment (contract v3: line 19 adds `src/hotel.ts#HotelRoom.rate`); flight.test.ts 5/5 |
+| T10 | Search and cycles | DONE | 8d2f538 | AC-7 green after amendment (contract v3: line 19 adds `src/hotel.ts#HotelRoom.rate`); flight.test.ts 5/5 |
 | T11 | The Atlas view wiring | DONE | 4471b5a | AC-8 PASS 5/5; last map remembered, No maps yet → Maps, Map not found, Open in Atlas; committed without T10's hunks; AC-1 16.7 ms |
 | T12 | Sci-fi style and docs | DONE | 9e50f11 | AC-9 sci-fi half passes (stops only at `fantasy: style` → T14); DESIGN.md `## The Atlas`; star drawn size capped; labels off stars; bundle 1,445.54 → 1,480.41 kB (+34.9 kB, gzip +12.0 kB) |
-| T13 | Full verification | WAITING ON T4, T10 | | all; AC-1 also flaky at spec:67 (Audit 3) |
+| T13 | Full verification | DONE | (this commit) | 8/9 locked green on contract v4 (AC-1 6/6, p95 16.7 ms); AC-9 fantasy half → T14 |
 | T14 | Fantasy realm atlas (waits for the person's sheet) | WAITING ON person (sheet) | | AC-9 (fantasy) |
 
 ## Log
@@ -38,3 +38,4 @@ Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max fram
 - 2026-11-25 — T11 DONE (built ahead of T10: same file, independent criterion; committed without T10's hunks). AC-8 passes. 4 remaining (T4, T10, T13, T14).
 - 2026-11-25 — T4 DONE. AC-3 amendment approved (contract v2, approve-anyway at the person's request); endpoint + fixed AC-3 test committed.
 - 2026-11-25 — T10 DONE. AC-7 amendment approved (contract v3); search, fly-to and cycles committed with the fixed AC-7 test.
+- 2026-11-25 — AC-1 amended (contract v4, 3adcbea). T13 DONE: 8/9 locked pass; only AC-9's fantasy half remains (T14, waits for the realm sheet). 1 remaining (T14).

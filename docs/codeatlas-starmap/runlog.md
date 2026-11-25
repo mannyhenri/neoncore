@@ -254,3 +254,13 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 - Unlocked AC-7 and approved with confirmPassing at the person's request → `locked|3`. The only test change: ac-7-search-cycles.spec.ts:19 adds 'src/hotel.ts#HotelRoom.rate'.
 - `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-7-search-cycles` → `1 passed (9.9s)`. `npx tsc --noEmit -p dashboard` → exit 0. `npx vitest run --root dashboard src/atlas` → `Tests 38 passed (38)`.
 - Verdict: DONE.
+
+### T13 — Full verification (HEAD 3adcbea, contract v4 locked; working tree clean for this run)
+- AC-1 amendment (3adcbea): zoom sampled after every wheel (spec:31–41), measurement and thresholds unchanged; approved with confirmPassing at the person's request → `locked|4`.
+- `npm test -w @neoncore/codeatlas` → exit 0, `Tests 121 passed (121)`.
+- `npm test -w @neoncore/server` → exit 1, tests 2015 pass 2014 fail 1 (`the fleet token is a real secret, not a placeholder`, pre-existing, this Mac's token).
+- `npm test -w @neoncore/dashboard` → exit 1, `Tests 1 failed | 2212 passed (2213)` (pre-existing AppChrome stale bundle; server/public not rebuilt).
+- Locked: AC-2 exit 0 · AC-3 exit 0 · AC-4 exit 0 (`1 passed`) · AC-5 exit 0 · AC-6 exit 0 · AC-7 exit 0 · AC-8 exit 0 (`Tests 21 passed (21)`) · AC-9 exit 1 (`fantasy: style — Expected "realm", Received "starmap"`, T14) · AC-1 ×6 exit 0, each `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms, redraws 228`.
+- Retained tree: every value above comes from committed code (T4 93132bb, T10 8d2f538 now in HEAD; `git status --short acceptance server dashboard/src/atlas` clean).
+- Metric: AC-1 p95 16.8 ms (T7 first build) → 16.7 ms final; max 16.8 ms. Target ≤ 33 / ≤ 100 MET.
+- Verdict: DONE · 8/9 locked green; AC-9 waits on T14 (realm sheet).
