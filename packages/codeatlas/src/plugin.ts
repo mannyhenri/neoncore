@@ -12,7 +12,9 @@ import type { Tree } from './parser.ts';
 import type { LanguageId } from './languages.ts';
 
 export type SymbolKind = 'function' | 'class' | 'method' | 'variable';
-export type EdgeKind = 'import' | 'call' | 'inheritance' | 'reference';
+/** Every edge kind; test/edge-kinds.test.ts holds each plugin to each one. */
+export const EDGE_KINDS = ['import', 'call', 'inheritance', 'reference'] as const;
+export type EdgeKind = (typeof EDGE_KINDS)[number];
 
 export interface SymbolFact { id: string; file: string; name: string; kind: SymbolKind; line: number; endLine: number; loc: number; complexity: number }
 export interface FileFacts { file: string; language: LanguageId; loc: number; complexity: number; symbols: SymbolFact[] }
