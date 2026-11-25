@@ -123,7 +123,7 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
   const cancelled = new Promise<WorkerOut>((resolve) => { stop = () => { stopped = true; kill?.(); resolve({ ok: false, error: 'cancelled: the map was removed while it was being built' }); }; });
   const work = (free ? Promise.resolve() : mapSlots.take().then(() => { held = true; if (stopped) release(); else updateMap(id, { status: 'mapping' }); }))
     .then(() => { if (stopped) throw new Error('cancelled'); return typeof input === 'function' ? input() : input; })
-    .then((prepared) => { if (stopped) throw new Error('cancelled'); return runWorker({ ...prepared, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label, (k) => { kill = k; }); })
+    .then((prepared) => { if (stopped) throw new Error('cancelled'); return runWorker({ ...prepared, atlasPath: map.atlasFile, source: map.source }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label, (k) => { kill = k; }); })
     .catch((err): WorkerOut => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
   const job = Promise.race([work, cancelled])
     .then((out) => {

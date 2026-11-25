@@ -176,3 +176,22 @@ test('cancelJob ends a job at once — while it prepares and while its worker ru
   assert.equal(jobLoad().maps, 0, 'a cancelled job kept its slot');
   assert.equal(cancelJob('no-such-job'), false);
 });
+
+// ── review P2: the atlas file itself records what it maps ───────────────────────────────────────────
+test('every job kind writes the map source into the atlas (a folder map, and records from a runner)', async () => {
+  const { readAtlas } = await import('../../packages/codeatlas/src/store.ts');
+  const repo = gitRepo({ 'a.ts': A });
+  const pathMap = createMap({ kind: 'path', path: repo });
+  const p = await startMapJob(pathMap.id, { repoPath: repo });
+  assert.equal(p.status, 'ready', p.error);
+  assert.deepEqual(readAtlas(p.atlasFile).source, pathMap.source);
+
+  const remote = createMap({ kind: 'machine', machineId: 'box-src', path: '/far/repo' });
+  const records = {
+    schemaVersion: 1, meta: { builtFromCommit: null, fingerprint: 'fp-src', warnings: [], isGit: false, shallow: false },
+    files: [], symbols: [], edges: [], commits: [], changes: [], coupling: [],
+  };
+  const r = await startMapJob(remote.id, { records });
+  assert.equal(r.status, 'ready', r.error);
+  assert.deepEqual(readAtlas(r.atlasFile).source, remote.source);
+});

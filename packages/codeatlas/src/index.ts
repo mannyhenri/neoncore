@@ -22,12 +22,12 @@ export interface IndexReport { status: 'ready' | 'up-to-date'; parsed: string[] 
  * is not touched. Otherwise only changed files are parsed (collect.ts) and the atlas is rewritten.
  * An atlas that cannot be read (missing, another schema version) is built from scratch.
  */
-export async function indexRepo(repoPath: string, atlasPath: string): Promise<IndexReport> {
+export async function indexRepo(repoPath: string, atlasPath: string, opts: { source?: unknown } = {}): Promise<IndexReport> {
   const fp = await fingerprint(repoPath);
   let prev: StoredFacts | undefined;
   if (fs.existsSync(atlasPath)) { try { prev = readStoredFacts(atlasPath); } catch { prev = undefined; } }
   if (prev && prev.fingerprint === fingerprintKey(fp)) return { status: 'up-to-date', parsed: [] };
-  const { records, parsed } = await collect(repoPath, prev, fp);
+  const { records, parsed } = await collect(repoPath, prev, fp, opts.source);
   writeRecords(atlasPath, records);
   return { status: 'ready', parsed };
 }

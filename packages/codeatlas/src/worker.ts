@@ -15,7 +15,8 @@ import { pathToFileURL } from 'node:url';
 import { fingerprint, fingerprintKey } from './fingerprint.ts';
 import { SCHEMA_VERSION, type AtlasRecords } from './records.ts';
 
-export interface WorkerJob { repoPath?: string; records?: AtlasRecords; atlasPath: string; fingerprint?: string }
+/** `source` (what the server maps) is written into the atlas meta for both job kinds. */
+export interface WorkerJob { repoPath?: string; records?: AtlasRecords; atlasPath: string; fingerprint?: string; source?: unknown }
 export interface WorkerResult {
   ok: true; status: 'ready' | 'up-to-date'; parsed: string[];
   summary: { files: number; symbols: number; connections: number };
@@ -45,8 +46,12 @@ export async function runJob(job: WorkerJob): Promise<WorkerResult> {
   const { indexRepo, readAtlas, writeRecords } = await import('./index.ts');
   let status: WorkerResult['status'] = 'ready';
   let parsed: string[] = [];
-  if (hasRepo) ({ status, parsed } = await indexRepo(job.repoPath!, job.atlasPath));
-  else writeRecords(job.atlasPath, checkRecords(job.records));
+  if (hasRepo) ({ status, parsed } = await indexRepo(job.repoPath!, job.atlasPath, { source: job.source }));
+  else {
+    const records = checkRecords(job.records);
+    if (job.source !== undefined) records.meta = { ...records.meta, source: job.source };
+    writeRecords(job.atlasPath, records);
+  }
 
   const a = readAtlas(job.atlasPath);
   return {

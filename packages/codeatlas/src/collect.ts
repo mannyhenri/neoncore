@@ -23,7 +23,8 @@ export interface Collected { records: AtlasRecords; parsed: string[] }
 
 const fileOf = (id: string) => id.split('#')[0];
 
-export async function collect(repoPath: string, prev?: StoredFacts, fp?: Fingerprint): Promise<Collected> {
+/** `source` is what the caller maps (the server's map source); it is recorded in the atlas meta. */
+export async function collect(repoPath: string, prev?: StoredFacts, fp?: Fingerprint, source?: unknown): Promise<Collected> {
   const print = fp ?? await fingerprintOf(repoPath); // taken before reading: an edit during the read shows next time
   const project = await loadProject(repoPath, prev && ((file, hash) => {
     const kept = prev.files[file];
@@ -91,7 +92,7 @@ export async function collect(repoPath: string, prev?: StoredFacts, fp?: Fingerp
     parsed: project.parsed,
     records: {
       schemaVersion: SCHEMA_VERSION,
-      meta: { builtFromCommit: print.head, fingerprint: fingerprintKey(print), warnings: [...project.warnings, ...history.warnings], isGit: project.isGit, shallow: history.shallow },
+      meta: { ...(source !== undefined ? { source } : {}), builtFromCommit: print.head, fingerprint: fingerprintKey(print), warnings: [...project.warnings, ...history.warnings], isGit: project.isGit, shallow: history.shallow },
       files: fileRecords, symbols, edges,
       commits: history.commits, changes: history.changes, coupling: history.coupling,
     },
