@@ -7,6 +7,7 @@ import { installConsoleCapture } from './lib/log-stream.js';
 if (process.env.NODE_ENV !== 'test') installConsoleCapture();
 import express from 'express';
 import { redispatchOrphanedSteps } from './lib/step-session-guard.js';
+import { sweepInterruptedMaps } from './lib/atlas/store.js';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -406,6 +407,11 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 // (Most take effect once the sweep marks their dead agents offline; this call
 // catches any agent already persisted as offline.)
 try { reconcileInterruptedSteps(); } catch (err) { console.error('[recovery] startup reconcile failed:', err); }
+// A map left queued or mapping has lost its job (jobs live in memory): fail it with a reason.
+try {
+  const swept = sweepInterruptedMaps();
+  if (swept.length) console.log(`[atlas] ${swept.length} map(s) interrupted by the last shutdown marked failed`);
+} catch (err) { console.error('[atlas] startup sweep failed:', err); }
 
 // Get local IP for display
 import os from 'os';
