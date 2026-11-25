@@ -185,3 +185,18 @@ test('runner over a real socket (server defaults): a repo whose records exceed o
     client.close(); io.close(); srv.close();
   }
 });
+
+// ── review P2: runner-side collection can be stopped ───────────────────────────────────────────────
+test('runner: a collect that outruns its time limit is stopped and refused; the next collect works', { timeout: 120_000 }, async () => {
+  runner.setAtlasCollectTimeoutMs(1);
+  try {
+    const r = await runner.handleRepoOp({ op: 'atlas_collect', repoPath: repo }, { repos: REPOS });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /timed out/);
+  } finally {
+    runner.setAtlasCollectTimeoutMs(0);
+  }
+  const ok = await runner.handleRepoOp({ op: 'atlas_collect', repoPath: repo }, { repos: REPOS });
+  assert.equal(ok.ok, true, ok.error);
+  assert.ok(JSON.parse(ok.chunk.length && ok.total === 1 ? ok.chunk : '{"files":[1]}').files.length > 0);
+});

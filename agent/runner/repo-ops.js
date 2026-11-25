@@ -30,6 +30,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { Worker } from 'worker_threads';
 
 export const READ_MAX_BYTES = 256 * 1024;
 export const OUTPUT_MAX_CHARS = 8000;
@@ -182,7 +183,30 @@ let atlasChunkChars = DEFAULT_ATLAS_CHUNK_CHARS;
 /** TEST ONLY — a smaller chunk size (0 restores the default). */
 export function setAtlasChunkChars(n) { atlasChunkChars = n > 0 ? n : DEFAULT_ATLAS_CHUNK_CHARS; }
 
+// A collect runs in a worker thread and is stopped after this long. It stays under the server's own
+// 15-minute wait (server/src/lib/atlas/machine.ts) so the reason, not a socket timeout, reaches it.
+const DEFAULT_ATLAS_COLLECT_TIMEOUT_MS = 14 * 60_000;
+let atlasCollectTimeoutMs = DEFAULT_ATLAS_COLLECT_TIMEOUT_MS;
+/** TEST ONLY — a shorter collect time limit (0 restores the default). */
+export function setAtlasCollectTimeoutMs(ms) { atlasCollectTimeoutMs = ms > 0 ? ms : DEFAULT_ATLAS_COLLECT_TIMEOUT_MS; }
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+/** Collect a repo in a worker thread; terminate it when the time limit passes. */
+function collectInWorker(repoPath) {
+  return new Promise((resolve) => {
+    const worker = new Worker(new URL('./atlas-collect-worker.mjs', import.meta.url), { workerData: { repoPath, grammarDir: path.join(HERE, 'codeatlas', 'grammars') } });
+    let settled = false;
+    const finish = (out) => { if (settled) return; settled = true; clearTimeout(timer); resolve(out); };
+    const timer = setTimeout(() => {
+      finish({ ok: false, error: `mapping timed out after ${Math.round(atlasCollectTimeoutMs / 1000)} s on this machine: it was stopped` });
+      void worker.terminate();
+    }, atlasCollectTimeoutMs);
+    worker.once('message', (out) => { finish(out); void worker.terminate(); });
+    worker.once('error', (err) => finish({ ok: false, error: String((err && err.message) || err) }));
+    worker.once('exit', (code) => finish({ ok: false, error: `the mapper stopped (exit ${code}) without an answer` }));
+  });
+}
 let collectorModule = null;
 async function collector() {
   if (!collectorModule) {
@@ -211,11 +235,12 @@ async function atlasOp(p) {
   const m = await collector();
   if (p.op === 'atlas_fingerprint') return { ok: true, fingerprint: m.fingerprintKey(await m.fingerprint(p.repoPath)) };
   if (p.op === 'atlas_collect') {
-    const { records } = await m.collect(p.repoPath);
-    const chunks = atlasChunks(JSON.stringify(records));
+    const out = await collectInWorker(p.repoPath);
+    if (!out.ok) return { ok: false, error: out.error };
+    const chunks = atlasChunks(out.text);
     const jobId = crypto.randomUUID();
     if (chunks.length > 1) atlasJobs.set(jobId, { repo: norm(p.repoPath), chunks, at: Date.now() });
-    return { ok: true, jobId, total: chunks.length, chunk: chunks[0], done: chunks.length === 1, schemaVersion: records.schemaVersion };
+    return { ok: true, jobId, total: chunks.length, chunk: chunks[0], done: chunks.length === 1, schemaVersion: out.schemaVersion };
   }
   // atlas_chunk
   const job = atlasJobs.get(String(p.jobId));
