@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createClient, ApiError, type AtlasMap } from '@neoncore/client';
+import { createClient, ApiError, type AtlasMap, type StarmapPayload } from '@neoncore/client';
 
 /**
  * CodeAtlas maps in the shared client (docs/codeatlas-map/plan.md step 19): the five calls the Maps
@@ -29,11 +29,12 @@ describe('client: CodeAtlas maps', () => {
     { name: 'getMap wait', call: (c: ReturnType<typeof createClient>) => c.getMap('a1', { wait: true }), method: 'GET', url: '/api/atlas/a1?wait=1', body: undefined },
     { name: 'refreshMap', call: (c: ReturnType<typeof createClient>) => c.refreshMap('a1'), method: 'POST', url: '/api/atlas/a1/refresh', body: {} },
     { name: 'removeMap', call: (c: ReturnType<typeof createClient>) => c.removeMap('a1'), method: 'DELETE', url: '/api/atlas/a1', body: undefined },
+    { name: 'getStarmap', call: (c: ReturnType<typeof createClient>) => c.getStarmap('a 1'), method: 'GET', url: '/api/atlas/a%201/starmap', body: undefined },
   ];
 
   it('covers every atlas method of the client', () => {
     const methods = new Set(ROWS.map((r) => r.name.split(' ')[0]));
-    expect([...methods].sort()).toEqual(['createMap', 'getMap', 'listMaps', 'refreshMap', 'removeMap']);
+    expect([...methods].sort()).toEqual(['createMap', 'getMap', 'getStarmap', 'listMaps', 'refreshMap', 'removeMap']);
     const { client } = recorder();
     for (const m of methods) expect(typeof (client as unknown as Record<string, unknown>)[m], m).toBe('function');
   });
@@ -57,5 +58,17 @@ describe('client: CodeAtlas maps', () => {
     const missing = recorder(404, { error: 'no such map' });
     await expect(missing.client.getMap('nope')).rejects.toBeInstanceOf(ApiError);
     await expect(missing.client.getMap('nope')).rejects.toThrow(/no such map/);
+  });
+
+  it('a starmap comes back typed; a map not ready is an ApiError with the server reason (409)', async () => {
+    const sm: StarmapPayload = {
+      mapId: 'a1', builtFrom: { commit: 'abc' },
+      files: [{ path: 'src/a.ts', language: 'ts', loc: 3, complexity: 1, commits: 1, authors: 1, mainAuthor: 'a@t', mainAuthorShare: 1, firstSeen: 1, lastChanged: 2, fanIn: 0, fanOut: 0, x: 1, y: 2, r: 3 }],
+      systems: [{ path: 'src', parent: null, x: 0, y: 0, r: 9 }], symbols: [], edges: [], unresolvedEdges: 0, cycles: [], hotspots: [], coupling: [],
+    };
+    expect((await recorder(200, sm).client.getStarmap('a1')).files[0].mainAuthor).toBe('a@t');
+    const busy = recorder(409, { error: 'the map is mapping, not ready' });
+    await expect(busy.client.getStarmap('a1')).rejects.toBeInstanceOf(ApiError);
+    await expect(busy.client.getStarmap('a1')).rejects.toThrow(/not ready/);
   });
 });

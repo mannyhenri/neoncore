@@ -1753,3 +1753,32 @@ export interface AtlasMap {
   createdAt?: string;
   updatedAt?: string;
 }
+
+/**
+ * One ready map drawn as a starmap: GET /api/atlas/:id/starmap (docs/codeatlas-starmap; the locked
+ * shape is acceptance/codeatlas-starmap/contract.ts). Positions (x, y, r) are the server's and stay put.
+ * Paths, names and author emails come from the mapped repo: show them as text only.
+ */
+export interface StarmapFile {
+  path: string; language: string; loc: number; complexity: number;
+  commits: number; authors: number; mainAuthor: string | null; mainAuthorShare: number;
+  /** Unix seconds. */
+  firstSeen: number | null; lastChanged: number | null;
+  fanIn: number; fanOut: number;
+  x: number; y: number; r: number;
+}
+export interface StarmapSystem { path: string; parent: string | null; x: number; y: number; r: number }
+export interface StarmapSymbol { id: string; file: string; name: string; kind: string; line: number; loc: number; complexity: number }
+export interface StarmapEdge { from: string; to: string; kind: 'import' | 'call' | 'inheritance' | 'reference'; certainty: 'resolved' }
+export interface StarmapPayload {
+  mapId: string;
+  builtFrom: { commit: string | null };
+  files: StarmapFile[];
+  systems: StarmapSystem[];
+  symbols: StarmapSymbol[];
+  edges: StarmapEdge[];
+  unresolvedEdges: number;
+  cycles: string[][];
+  hotspots: { file: string; score: number }[];
+  coupling: { a: string; b: string; together: number; support: number; hidden: boolean }[];
+}

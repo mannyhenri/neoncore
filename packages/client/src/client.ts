@@ -999,6 +999,8 @@ export function createClient(config: ClientConfig = {}) {
   refreshMap: (id: string, opts?: { wait?: boolean }) =>
     request<import('./types').AtlasMap>(`/atlas/${encodeURIComponent(id)}/refresh${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({}) }),
   removeMap: (id: string) => request<void>(`/atlas/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** A ready map's starmap (read-only); 404 unknown, 409 not ready. */
+  getStarmap: (id: string) => request<import('./types').StarmapPayload>(`/atlas/${encodeURIComponent(id)}/starmap`),
 
   // Tasks (agent queue)
   getTasks: (filters?: { status?: string; agentId?: string; projectId?: string }) => {

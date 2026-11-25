@@ -36,3 +36,23 @@ Acceptance: deterministic pack (systems nested like folders, stars inside, no ov
 - Timing (scratch script, 200 folders × 25 files): `pack 5000 28 ms`, `reconcile +50 54 ms, upserts 50`, `reconcile unchanged 4 ms`.
 - `npx tsc --noEmit -p server` → exit 0. `npm test -w @neoncore/server` → tests 2012, pass 2011, fail 1 (pre-existing fleet token). Dashboard → 1 failed | 2163 passed (pre-existing AppChrome stale bundle; locked ac-8 red until T11). codeatlas → 121 passed.
 - Metric: not applicable. Verdict: DONE.
+
+### T4 — The starmap endpoint (development; start 582a1fb)
+Acceptance: GET /api/atlas/:id/starmap → contract payload, read-only; 404 unknown; 409 not ready / atlas missing; positions removed with the map; orphans swept at boot. Turns AC-2 and AC-3 green.
+- Red: `NODE_ENV=test node --import tsx --test test/atlas-starmap.test.ts` → `does not provide an export named 'sweepOrphanPositions'`, pass 0 fail 1.
+- Built: server/src/lib/atlas/starmap.ts (codeatlas store loaded lazily: src under tsx, dist under node), route in routes/atlas.ts, deletePositions in deleteMapRow, sweepOrphanPositions at boot (index.ts).
+- Green: test/atlas-starmap.test.ts → pass 3 fail 0.
+- LOCKED AC-2 `node --import tsx --test acceptance/codeatlas-starmap/ac-2-starmap-endpoint.test.ts` → exit 0, pass 1 fail 0.
+- LOCKED AC-3 `node --import tsx --test acceptance/codeatlas-starmap/ac-3-stable-layout.test.ts` → exit 1: `SyntaxError: Unterminated string in JSON at position 8184`. Cause (in the locked test, not the product): its restarted-server child does `process.stdout.write(...)` then `process.exit(0)` at once; on macOS a pipe write beyond 8,192 bytes completes asynchronously, so exit truncates it at exactly 8,192 bytes (8,184 of JSON + the 8-byte `\n@@200@@` prefix). The fixture payload is 10,808 bytes (files 4,104, edges 2,960, symbols 2,723, hotspots 523 …); the contract's own required fields exceed 8 KB, so no legitimate payload change fits.
+- Evidence the product meets AC-3: a scratch copy (scratchpad/ac3-fixed.test.mts) differing ONLY in that line — `process.stdout.write(…, () => process.exit(0))` (diff shown, 1 line) — → pass 1 fail 0: same positions on reopen and from a restarted process; add/edit/delete move nothing; new star inside src without overlap.
+- `npx tsc --noEmit -p server` → exit 0. `npm test -w @neoncore/server` → tests 2015, pass 2014, fail 1 (pre-existing fleet token).
+- STOPPED FOR DISCUSSION: the locked AC-3 cannot pass on this Mac as written. T4 left uncommitted (not marked DONE). Options: (A) the person unlocks AC-3 for the one-line flush fix above [recommended]; (B) the person accepts AC-3 on this evidence / switches it to checklist; (C) make stdout blocking from product modules the child imports — rejected: it changes the live server's logging behaviour to satisfy a test.
+
+### T5 — Client and Playwright (development; start b08b6c2; T4 waiting on the person, T5 independent of it)
+Acceptance: client getStarmap(id) → GET /api/atlas/:id/starmap with the StarmapPayload type; @playwright/test pinned in the dashboard and resolvable as `npx playwright` from the root; browser specs fail on the missing UI, not on the missing tool.
+- Red: extended dashboard/src/__tests__/client.atlas.test.ts (row + method set + typed starmap / 409 ApiError) → `× covers every atlas method of the client`.
+- Green: `npx vitest run --root dashboard src/__tests__/client.atlas.test.ts` → `Tests 12 passed (12)`.
+- `npm i -D -w @neoncore/dashboard --save-exact @playwright/test@1.49.1`; `npx playwright --version` (root) → `Version 1.49.1`; `npx playwright install chromium` → cached chromium_headless_shell-1148 present.
+- `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-4-drawn` → `TimeoutError: page.waitForFunction … __neoncoreAtlas` (1 failed): Vite started, the real payload was built, the Atlas does not exist yet — as expected until T7.
+- Suites: dashboard `Tests 1 failed | 2165 passed (2166)` (pre-existing AppChrome stale bundle; locked ac-8 red until T11); codeatlas 121 passed; server tests 2015 pass 2014 fail 1 (fleet token). `tsc --noEmit -p dashboard` errors only in the locked ac-8 file (AtlasPanel / atlasIdFromHash arrive in T11).
+- Metric: not applicable (no renderer yet). Verdict: DONE.
