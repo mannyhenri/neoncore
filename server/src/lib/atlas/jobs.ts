@@ -110,7 +110,7 @@ export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: nu
       if (!out.ok) return updateMap(id, { status: 'failed', error: out.error })!;
       return updateMap(id, {
         status: 'ready', error: '', fingerprint: out.fingerprint, builtFrom: out.builtFrom?.commit ?? '',
-        summary: { summary: out.summary, cycles: out.cycles, hotspots: out.hotspots, hiddenCoupling: out.hiddenCoupling, singleAuthor: out.singleAuthor },
+        summary: { summary: out.summary, cycles: out.cycles, hotspots: out.hotspots, hiddenCoupling: out.hiddenCoupling, singleAuthor: out.singleAuthor, warnings: out.warnings ?? [] },
       })!;
     })
     .finally(() => { jobs.delete(id); mapSlots.give(); });

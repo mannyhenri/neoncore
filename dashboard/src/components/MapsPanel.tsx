@@ -81,6 +81,11 @@ function MapCard({ map, machines, focused, onRefresh, onRemove }: {
       </header>
 
       {map.status === 'failed' && map.error && <p className="text-[13px] text-red-200 break-words">{map.error}</p>}
+      {(map.warnings?.length ?? 0) > 0 && (
+        <ul data-map-warnings className="space-y-1 rounded-[12px] border border-ember-500/40 bg-ember-500/[0.08] px-3 py-2 text-[13px] text-ember-300">
+          {map.warnings!.map((w) => <li key={w} className="break-words">{w}</li>)}
+        </ul>
+      )}
       {busy && <p className="text-[13px] text-gray-400">Mapping — only what changed since the last map is read again.</p>}
 
       {map.summary && (

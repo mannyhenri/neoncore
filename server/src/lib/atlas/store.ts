@@ -29,6 +29,8 @@ export interface AtlasSummary {
   hotspots: { file: string; score: number }[];
   hiddenCoupling: { a: string; b: string; support: number }[];
   singleAuthor: string[];
+  /** What the mapper could not do fully: a shallow clone, not a git repository, files it skipped. */
+  warnings?: string[];
 }
 
 export interface AtlasMap {
@@ -45,6 +47,7 @@ export interface AtlasMap {
   hotspots?: AtlasSummary['hotspots'];
   hiddenCoupling?: AtlasSummary['hiddenCoupling'];
   singleAuthor?: AtlasSummary['singleAuthor'];
+  warnings?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -99,6 +102,7 @@ function toMap(r: Record<string, unknown>): AtlasMap {
   if (sum.hotspots) m.hotspots = sum.hotspots;
   if (sum.hiddenCoupling) m.hiddenCoupling = sum.hiddenCoupling;
   if (sum.singleAuthor) m.singleAuthor = sum.singleAuthor;
+  if (sum.warnings) m.warnings = sum.warnings;
   return m;
 }
 

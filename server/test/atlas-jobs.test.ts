@@ -137,3 +137,15 @@ test('map jobs over the limit wait as queued, then run; fingerprint checks never
     setJobLimits({});
   }
 });
+
+// ── review P2: the worker's warnings reach the map (the scope's "clear warning" on a shallow clone etc.) ─
+test('warnings from mapping are kept on the map (a folder that is not a git repo says so)', async () => {
+  const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-jobs-plain-')));
+  fs.writeFileSync(path.join(plain, 'a.ts'), 'export const a = 1;\n');
+  const m = createMap({ kind: 'path', path: plain });
+  const done = await startMapJob(m.id, { repoPath: plain });
+  assert.equal(done.status, 'ready', done.error);
+  assert.ok(Array.isArray(done.warnings), 'the map has no warnings list');
+  assert.ok(done.warnings!.some((w) => /not a git repository/.test(w)), JSON.stringify(done.warnings));
+  assert.deepEqual(getMap(m.id)!.warnings, done.warnings);
+});

@@ -95,6 +95,14 @@ describe('Maps panel', () => {
     expect(screen.queryAllByText(/failed/i).length).toBeGreaterThan(0);
   });
 
+  it("a map's warnings are shown on its card", async () => {
+    maps = [{ id: 'w1', status: 'ready', source: { kind: 'path', path: '/r/w' }, atlasFile: '/w.db', summary: { files: 1, symbols: 0, connections: 0 }, cycles: [], hotspots: [], hiddenCoupling: [], singleAuthor: [],
+      warnings: ['shallow clone: history is incomplete — churn, coupling, ownership and age only cover the commits that were fetched'] }];
+    onGet = () => maps[0];
+    await panel();
+    await waitFor(() => expect(screen.queryAllByText(/shallow clone: history is incomplete/).length).toBeGreaterThan(0));
+  });
+
   it('a map still mapping is polled until ready, then shows its lists', async () => {
     let n = 0;
     const mapping = { id: 'p1', status: 'mapping', source: { kind: 'path', path: '/r/slow' }, atlasFile: '/p.db' };

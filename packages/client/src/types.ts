@@ -1748,6 +1748,8 @@ export interface AtlasMap {
   hotspots?: { file: string; score: number }[];
   hiddenCoupling?: { a: string; b: string; support: number }[];
   singleAuthor?: string[];
+  /** What the mapper could not do fully: a shallow clone, not a git repository, files it skipped. */
+  warnings?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
