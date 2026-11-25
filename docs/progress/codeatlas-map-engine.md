@@ -1,0 +1,25 @@
+# Progress — CodeAtlas 1, Part A: the mapping engine (packages/codeatlas)
+
+Epic: docs/codeatlas-map/plan.md, Part A (steps 1–12). One commit per task.
+Tests: `npm test -w packages/codeatlas`, plus the locked acceptance tests for this part:
+`node --import tsx --test acceptance/codeatlas-map/ac-{1,2,3,7,9}-*.test.ts` (AC-4 runs through the
+server route, which comes in Part B; this part keeps the engine read-only, which AC-4 also needs).
+
+| ID | Title | Status | Commit | Notes |
+|---|---|---|---|---|
+| A1 | Commit the locked contract + plan; scaffold packages/codeatlas (pinned deps, vitest, build) | DONE | (this commit) | Package + pinned deps; test/scaffold.test.ts 6/6; tsc build emits dist |
+| A2 | Fixture generator fixtures/generate.mjs (deterministic TS + Python repos, planted problems) | TODO | | AC-1, AC-2, AC-3 |
+| A3 | Plugin interface, file walker (git ls-files, GIT_OPTIONAL_LOCKS=0), parser bootstrap, content hashes | TODO | | AC-1, AC-2, AC-4 |
+| A4 | TS/JS plugin: tree-sitter extract + one ts.Program resolve; resolved / external / unresolved | TODO | | AC-1 |
+| A5 | Python plugin: extract + static import table + call resolution | TODO | | AC-2 |
+| A6 | Graph and metrics: fan-in/out per file and symbol, SCC cycles over import edges | TODO | | AC-3 |
+| A7 | History miner: churn, coupling (3 / 50%), hidden pairs, hotspots, ownership, age, shallow warning | TODO | | AC-3 |
+| A8 | fixtures/README.md with the `json codeatlas-expected` block, checked by hand | TODO | | AC-1, AC-2, AC-3 |
+| A9 | Store (SQLite, WAL, one transaction, checkpoint, readonly reads) + readAtlas | TODO | | AC-1, AC-4, AC-8 |
+| A10 | Fingerprint + incremental indexRepo ('up-to-date', parsed = changed files only) | TODO | | AC-7 |
+| A11 | Worker entry (src/worker.ts) + package build (dist) | TODO | | Part B |
+| A12 | AC-9 speed check on NeonCore@acaf16a (--shared clone); print both times | TODO | | AC-9 |
+
+## Log
+- 2026-11-24 — Progress doc created from docs/codeatlas-map/plan.md Part A. 12 tasks, all TODO.
+- 2026-11-24 — A1 DONE. Locked acceptance files (acceptance/codeatlas-map/*, AC-10 test) and docs/codeatlas-map/plan.md committed unchanged. packages/codeatlas scaffolded: web-tree-sitter 0.25.10, tree-sitter-wasms 0.1.13, typescript 5.9.3, better-sqlite3 ^11.7.0, vitest. `npm test -w packages/codeatlas` → 6 passed. The locked AC-1/2/3/7 still fail on the missing generator (A2).
