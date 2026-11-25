@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
-    "build": "tsc",
+    "build": "npm run build -w @neoncore/codeatlas && tsc",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "test": "NODE_ENV=test node --import tsx --test test/*.test.ts"
   },

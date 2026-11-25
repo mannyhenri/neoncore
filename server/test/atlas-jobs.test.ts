@@ -1,0 +1,111 @@
+/**
+ * CODEATLAS JOBS (docs/codeatlas-map/plan.md step 14) — a map is built by the packages/codeatlas worker
+ * in a child process, ONE job per map id at a time, killed on a timeout, its summary kept in the row.
+ *   entry    under tsx the server spawns src/worker.ts through tsx; built, it spawns dist/worker.js
+ *   ready    a repo path → status ready, counts/cycles/hotspots/hidden coupling/single authors, the commit
+ *            and fingerprint in the row; the atlas file under the atlas dir
+ *   records  a runner's records → written, ready, no repo read
+ *   once     a second start while one runs gets the SAME promise (one worker, not two)
+ *   mapping  the row says 'mapping' while the worker runs
+ *   errors   a missing repo, a timeout (SIGKILL) and an unknown map all end 'failed' with a reason
+ */
+import './helpers/isolated-db.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createMap, getMap } from '../src/lib/atlas/store.ts';
+import { startMapJob, jobFor, workerCommand, WORKER_MODES, REPO_ROOT } from '../src/lib/atlas/jobs.ts';
+
+const ATLAS = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-jobs-')));
+process.env.NEONCORE_ATLAS_DIR = ATLAS;
+const ENV = { ...process.env, GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@t', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@t' };
+function gitRepo(files: Record<string, string>): string {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-jobs-repo-')));
+  for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), text); }
+  const git = (args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: d, env: ENV, encoding: 'utf8' }).trim();
+  git(['-c', 'init.defaultBranch=main', 'init', '-q']); git(['add', '-A']); git(['commit', '-qm', 'init']);
+  return d;
+}
+const A = `import { helper } from './b';\nexport function main(): number { return helper(); }\n`;
+const B = `import { main } from './a';\nexport function helper(): number { return main ? 1 : 0; }\n`;
+
+test('worker entry, every mode: src → tsx + src/worker.ts; dist → dist/worker.js', () => {
+  assert.deepEqual([...WORKER_MODES].sort(), ['dist', 'src']);
+  for (const mode of WORKER_MODES) {
+    const args = workerCommand(mode);
+    if (mode === 'src') assert.deepEqual(args, ['--import', 'tsx', path.join(REPO_ROOT, 'packages', 'codeatlas', 'src', 'worker.ts')]);
+    else assert.deepEqual(args, [path.join(REPO_ROOT, 'packages', 'codeatlas', 'dist', 'worker.js')]);
+  }
+  assert.ok(fs.existsSync(workerCommand('src').at(-1)!), 'the src worker exists');
+});
+
+test('a repo path maps to ready, with the summary, commit and fingerprint in the row', async () => {
+  const repo = gitRepo({ 'a.ts': A, 'b.ts': B });
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const map = createMap({ kind: 'path', path: repo });
+  const done = await startMapJob(map.id, { repoPath: repo });
+  assert.equal(done.status, 'ready', done.error);
+  assert.equal(done.error, undefined);
+  assert.deepEqual(done.summary, { files: 2, symbols: 2, connections: 4 });
+  assert.deepEqual(done.cycles, [['a.ts', 'b.ts']]);
+  assert.ok(done.hotspots!.length > 0);
+  assert.ok(Array.isArray(done.hiddenCoupling));
+  assert.deepEqual(done.singleAuthor, ['a.ts', 'b.ts']);
+  assert.deepEqual(done.builtFrom, { commit: head });
+  assert.match(done.fingerprint ?? '', /^[0-9a-f]{64}$/);
+  assert.ok(fs.existsSync(done.atlasFile) && done.atlasFile.startsWith(ATLAS + path.sep));
+  assert.deepEqual(getMap(map.id), done);
+});
+
+test('one job per map: a second start while it runs gets the same promise; the row says mapping meanwhile', async () => {
+  const repo = gitRepo({ 'a.ts': A, 'b.ts': B });
+  const map = createMap({ kind: 'path', path: repo });
+  const p1 = startMapJob(map.id, { repoPath: repo });
+  const p2 = startMapJob(map.id, { repoPath: repo });
+  assert.equal(p1, p2);
+  assert.equal(jobFor(map.id), p1);
+  assert.equal(getMap(map.id)!.status, 'mapping');
+  assert.equal((await p1).status, 'ready');
+  assert.equal(jobFor(map.id), undefined, 'a finished job is forgotten');
+  const again = startMapJob(map.id, { repoPath: repo });
+  assert.notEqual(again, p1, 'after it finished, a new start is a new job');
+  assert.equal((await again).status, 'ready');
+});
+
+test('records from a runner are written without reading any repo', async () => {
+  const map = createMap({ kind: 'machine', machineId: 'box', path: '/far/away' });
+  const records = {
+    schemaVersion: 1,
+    meta: { builtFromCommit: 'c'.repeat(40), fingerprint: 'fp-remote', warnings: [], isGit: true, shallow: false },
+    files: [{ path: 'x.py', language: 'py', hash: 'h', loc: 1, complexity: 2, fanIn: 0, fanOut: 0, externalCalls: 0, commits: 3, authors: 1, mainAuthorShare: 1, firstSeen: 1, lastChanged: 2 }],
+    symbols: [], edges: [], commits: [], changes: [], coupling: [],
+  };
+  const done = await startMapJob(map.id, { records });
+  assert.equal(done.status, 'ready', done.error);
+  assert.deepEqual(done.summary, { files: 1, symbols: 0, connections: 0 });
+  assert.equal(done.fingerprint, 'fp-remote');
+  assert.deepEqual(done.builtFrom, { commit: 'c'.repeat(40) });
+});
+
+test('errors end failed with a reason: missing repo, timeout (killed), unknown map', async () => {
+  const missing = createMap({ kind: 'path', path: '/no/such/repo/anywhere' });
+  const m = await startMapJob(missing.id, { repoPath: '/no/such/repo/anywhere' });
+  assert.equal(m.status, 'failed');
+  assert.match(m.error ?? '', /does not exist/);
+
+  const repo = gitRepo({ 'a.ts': A });
+  const slow = createMap({ kind: 'path', path: repo });
+  const t = await startMapJob(slow.id, { repoPath: repo }, { timeoutMs: 50 });
+  assert.equal(t.status, 'failed');
+  assert.match(t.error ?? '', /timed out/);
+
+  await assert.rejects(startMapJob('no-such-map', { repoPath: repo }), /no map/);
+});
+
+test('the server build also builds the worker, so a server running from dist can spawn dist/worker.js', () => {
+  const build = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server', 'package.json'), 'utf8')).scripts.build as string;
+  assert.match(build, /codeatlas/, `server's build script does not build packages/codeatlas: "${build}"`);
+});
