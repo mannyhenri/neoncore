@@ -1,0 +1,26 @@
+# CodeAtlas 2: the starmap — progress
+
+Plan: `docs/codeatlas-starmap/plan.md`. Experiment journal: `docs/codeatlas-starmap/runlog.md`.
+Locked contract: `acceptance/codeatlas-starmap/*` and `dashboard/src/components/__tests__/ac-8-atlas-nav.test.tsx` (never edited).
+Metric: AC-1 p95 frame time (ms, lower is better), target ≤ 33 ms and max frame ≤ 100 ms, on the synthetic 5,000-file map.
+
+| ID | Title | Status | Commit | Notes |
+|---|---|---|---|---|
+| T1 | Commit the contract and the plan | DONE | (this commit, `[T1]`) | Red baseline: AC-2/AC-3 404 on /starmap, AC-8 no AtlasPanel, Playwright not installed |
+| T2 | Main author per file (readOwnership) | TODO | | AC-2 |
+| T3 | Positions table and layout | TODO | | AC-3, AC-4 |
+| T4 | The starmap endpoint | TODO | | AC-2, AC-3 |
+| T5 | Client and Playwright | TODO | | tooling |
+| T6 | Scene, camera, hit-test, labels, search (pure) | TODO | | AC-4, AC-7 |
+| T7 | Renderer, probe, AtlasPanel shell | TODO | | AC-1 (metric) |
+| T8 | Lenses | TODO | | AC-5 |
+| T9 | Inspector and selection | TODO | | AC-6, AC-4 |
+| T10 | Search and cycles | TODO | | AC-7 |
+| T11 | The Atlas view wiring | TODO | | AC-8 |
+| T12 | Sci-fi style and docs | TODO | | AC-9 (sci-fi) |
+| T13 | Full verification | TODO | | all |
+| T14 | Fantasy realm atlas (waits for the person's sheet) | TODO | | AC-9 (fantasy) |
+
+## Log
+- 2026-11-25 — Stage 3 set up. 14 tasks TODO. Baseline: 9/9 locked tests failing (before any work). Dashboard bundle before: `App-*.js` 1,454,716 bytes (server/public, last built bundle).
+- 2026-11-25 — T1 DONE. Locked files committed unchanged (sha256 prefixes in runlog). 13 tasks remain (T14 waits for the sheet).
