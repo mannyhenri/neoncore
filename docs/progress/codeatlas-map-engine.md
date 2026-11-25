@@ -8,7 +8,7 @@ server route, which comes in Part B; this part keeps the engine read-only, which
 | ID | Title | Status | Commit | Notes |
 |---|---|---|---|---|
 | A1 | Commit the locked contract + plan; scaffold packages/codeatlas (pinned deps, vitest, build) | DONE | (this commit) | Package + pinned deps; test/scaffold.test.ts 6/6; tsc build emits dist |
-| A2 | Fixture generator fixtures/generate.mjs (deterministic TS + Python repos, planted problems) | TODO | | AC-1, AC-2, AC-3 |
+| A2 | Fixture generator fixtures/generate.mjs (deterministic TS + Python repos, planted problems) | DONE | (this commit) | git fast-import, 0.3 s/run; TS 14 files/39 commits, Py 15/40; test/fixtures.test.ts 15/15 |
 | A3 | Plugin interface, file walker (git ls-files, GIT_OPTIONAL_LOCKS=0), parser bootstrap, content hashes | TODO | | AC-1, AC-2, AC-4 |
 | A4 | TS/JS plugin: tree-sitter extract + one ts.Program resolve; resolved / external / unresolved | TODO | | AC-1 |
 | A5 | Python plugin: extract + static import table + call resolution | TODO | | AC-2 |
@@ -23,3 +23,4 @@ server route, which comes in Part B; this part keeps the engine read-only, which
 ## Log
 - 2026-11-24 — Progress doc created from docs/codeatlas-map/plan.md Part A. 12 tasks, all TODO.
 - 2026-11-24 — A1 DONE. Locked acceptance files (acceptance/codeatlas-map/*, AC-10 test) and docs/codeatlas-map/plan.md committed unchanged. packages/codeatlas scaffolded: web-tree-sitter 0.25.10, tree-sitter-wasms 0.1.13, typescript 5.9.3, better-sqlite3 ^11.7.0, vitest. `npm test -w packages/codeatlas` → 6 passed. The locked AC-1/2/3/7 still fail on the missing generator (A2).
+- 2026-11-24 — A2 DONE. fixtures/generate.mjs writes both repos with one `git fast-import` stream each (fixed authors Alice/Bob, fixed hourly dates, global/system git config ignored). Planted: orders↔customers cycle; engine hotspot (21 commits, most branches); pricing + invoice-template co-change 7/7 with no import; legacy-export Bob-only (the only single-author file); dispatch() table[name]() unresolved; console.log/print external. A first version made ~160 git calls (6.7 s/run) and timed out the suite, so it was switched to fast-import (0.3 s). Locked AC-3 'identical on every run' now passes; the rest of AC-3 waits on the README (A8).
