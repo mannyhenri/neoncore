@@ -84,6 +84,20 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
       expect(readAtlas(atlasPath).symbols.map((s) => s.id)).toEqual(['a.py#f']);
     }, 60_000);
 
+    it('a fingerprint job answers the current fingerprint key of the repo, maps nothing', () => {
+      const repo = path.join(fixtures, 'py');
+      const d = dir('fp');
+      const r = run(entry, JSON.stringify({ fingerprint: repo }));
+      expect(r.code, r.stderr).toBe(0);
+      expect(r.lines).toHaveLength(1);
+      expect(r.out.ok).toBe(true);
+      expect(r.out.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+      // the same key the atlas stores after mapping the same, unchanged repo
+      const atlasPath = path.join(d, 'py.db');
+      expect(run(entry, JSON.stringify({ repoPath: repo, atlasPath })).out.fingerprint).toBe(r.out.fingerprint);
+      expect(run(entry, JSON.stringify({ fingerprint: path.join(d, 'nope') })).out).toMatchObject({ ok: false, error: expect.stringMatching(/does not exist/) });
+    }, 120_000);
+
     it('every bad job is { ok: false, error } with a non-zero exit, and writes no atlas', () => {
       const d = dir('atlas');
       const atlasPath = path.join(d, 'bad.db');

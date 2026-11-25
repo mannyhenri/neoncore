@@ -41,6 +41,7 @@ import { startGoalPilotRunner } from './lib/goal-pilot-runner.js';
 import projectsRouter from './routes/projects.js';
 import roadmapRouter from './routes/roadmap.js';
 import qaRouter, { recorderRouter as qaRecorderRouter } from './routes/qa.js';
+import atlasRouter from './routes/atlas.js';
 import { startQaEngine } from './lib/qa/engine.js';
 import triageRouter, { triageWebhook } from './routes/triage.js';
 import { startTriageEngine } from './lib/triage/engine.js';
@@ -128,6 +129,7 @@ app.use('/api/projects', projectsRouter);
 app.use('/api/roadmap', roadmapRouter);
 // The QA section (docs/plans/qa-section.md): tests, runs, findings, repairs, the recorder.
 app.use('/api/qa', qaRouter);
+app.use('/api/atlas', atlasRouter);
 app.use('/qa', qaRecorderRouter);
 // Bug Triage (docs/plans/bug-triage.md): Jira bugs worked through triage → fix → PR.
 app.use('/api/triage', triageRouter);

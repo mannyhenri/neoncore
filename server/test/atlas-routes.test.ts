@@ -1,0 +1,132 @@
+/**
+ * CODEATLAS API (docs/codeatlas-map/plan.md step 15) — /api/atlas, behind the fleet token.
+ *   body     {path} | {machineId, path} | {gitUrl} → the right source, for EVERY source kind
+ *   POST     maps; ?wait=1 answers once ready/failed (200), otherwise at once (202, mapping);
+ *            the same source again is the same map
+ *   GET /    lists rows only: never maps, never touches an atlas
+ *   GET /:id an unchanged repo → answered from the row, atlas untouched; a moved-on repo → re-mapped first
+ *   refresh  re-maps; DELETE removes the atlas file and the row (204)
+ *   errors   a body with no source or a relative path → 400; an unknown id → 404 on every :id route
+ *   mounted  in index.ts at /api/atlas, after fleetAuth()
+ */
+import './helpers/isolated-db.ts';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { installStubIO } from './helpers/stub-io.ts';
+import { SOURCE_KINDS } from '../src/lib/atlas/store.ts';
+
+installStubIO();
+const ATLAS = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-routes-')));
+process.env.NEONCORE_ATLAS_DIR = ATLAS;
+const { default: router, bodyToSource } = await import('../src/routes/atlas.ts');
+
+const app = express();
+app.use(express.json());
+app.use('/api/atlas', router);
+const server = await new Promise<import('node:http').Server>((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+after(() => new Promise<void>((r) => server.close(() => r())));
+after(() => { setTimeout(() => process.exit(), 1000).unref(); });
+
+async function call(method: string, url: string, body?: unknown) {
+  const res = await fetch(base + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : null };
+}
+const ENV = { ...process.env, GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@t', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@t' };
+function gitRepo(): string {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-routes-repo-')));
+  fs.writeFileSync(path.join(d, 'a.ts'), `export function one(): number { return 1; }\n`);
+  execFileSync('git', ['-c', 'init.defaultBranch=main', 'init', '-q'], { cwd: d });
+  execFileSync('git', ['add', '-A'], { cwd: d });
+  execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-qm', 'init'], { cwd: d, env: ENV });
+  return d;
+}
+
+test('every source kind: the body becomes that source', () => {
+  const bodies: Record<(typeof SOURCE_KINDS)[number], Record<string, string>> = {
+    path: { path: '/r' }, machine: { machineId: 'm1', path: '/r' }, git: { gitUrl: 'https://x/y.git' },
+  };
+  assert.deepEqual(Object.keys(bodies).sort(), [...SOURCE_KINDS].sort());
+  for (const kind of SOURCE_KINDS) assert.equal(bodyToSource(bodies[kind]).kind, kind, kind);
+});
+
+test('POST ?wait=1 maps to ready; the same path again is the same map; GET / lists it', async () => {
+  const repo = gitRepo();
+  const r = await call('POST', '/api/atlas?wait=1', { path: repo });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.status, 'ready', r.json.error);
+  assert.deepEqual(r.json.summary, { files: 1, symbols: 1, connections: 0 });
+  assert.ok(r.json.atlasFile.startsWith(ATLAS + path.sep));
+  const again = await call('POST', '/api/atlas?wait=1', { path: repo + '/' });
+  assert.equal(again.json.id, r.json.id);
+  const list = await call('GET', '/api/atlas');
+  assert.equal(list.status, 200);
+  assert.ok(list.json.some((m: { id: string }) => m.id === r.json.id));
+});
+
+test('POST without wait answers at once (202, mapping); GET ?wait=1 then gives the ready map', async () => {
+  const repo = gitRepo();
+  const r = await call('POST', '/api/atlas', { path: repo });
+  assert.equal(r.status, 202);
+  assert.equal(r.json.status, 'mapping');
+  const g = await call('GET', `/api/atlas/${r.json.id}?wait=1`);
+  assert.equal(g.status, 200);
+  assert.equal(g.json.status, 'ready', g.json.error);
+});
+
+test('open: unchanged → from the row, atlas untouched; edited → re-mapped first; listing never maps', async () => {
+  const repo = gitRepo();
+  const { json: m } = await call('POST', '/api/atlas?wait=1', { path: repo });
+  const old = new Date('2026-01-01T00:00:00Z');
+  fs.utimesSync(m.atlasFile, old, old);
+  const same = await call('GET', `/api/atlas/${m.id}`);
+  assert.equal(same.status, 200);
+  assert.equal(same.json.status, 'ready');
+  assert.equal(fs.statSync(m.atlasFile).mtimeMs, old.getTime(), 'an unchanged map was rebuilt on open');
+
+  fs.appendFileSync(path.join(repo, 'a.ts'), `export function two(): number { return 2; }\n`);
+  await call('GET', '/api/atlas');
+  assert.equal(fs.statSync(m.atlasFile).mtimeMs, old.getTime(), 'listing mapped');
+  const opened = await call('GET', `/api/atlas/${m.id}?wait=1`);
+  assert.equal(opened.json.status, 'ready');
+  assert.equal(opened.json.summary.symbols, 2, 'the edit was not mapped on open');
+});
+
+test('refresh re-maps; DELETE removes the atlas and the row', async () => {
+  const repo = gitRepo();
+  const { json: m } = await call('POST', '/api/atlas?wait=1', { path: repo });
+  fs.appendFileSync(path.join(repo, 'a.ts'), `export function three(): number { return 3; }\n`);
+  const r = await call('POST', `/api/atlas/${m.id}/refresh?wait=1`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.summary.symbols, 2);
+  const d = await call('DELETE', `/api/atlas/${m.id}`);
+  assert.equal(d.status, 204);
+  assert.equal(fs.existsSync(m.atlasFile), false);
+  assert.equal((await call('GET', '/api/atlas')).json.some((x: { id: string }) => x.id === m.id), false);
+  assert.ok(fs.existsSync(path.join(repo, 'a.ts')), 'Remove touched the repo');
+});
+
+test('errors: no source or a relative path → 400; unknown id → 404 everywhere', async () => {
+  for (const body of [{}, { path: 'relative/dir' }, { path: '' }, { machineId: 'm1' }]) {
+    const r = await call('POST', '/api/atlas', body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+    assert.ok(r.json.error, JSON.stringify(body));
+  }
+  for (const [method, url] of [['GET', '/api/atlas/nope'], ['POST', '/api/atlas/nope/refresh'], ['DELETE', '/api/atlas/nope']] as const) {
+    assert.equal((await call(method, url)).status, 404, `${method} ${url}`);
+  }
+});
+
+test('mounted in index.ts at /api/atlas, behind fleetAuth()', () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'index.ts'), 'utf8');
+  const auth = src.indexOf('app.use(fleetAuth())');
+  const mount = src.indexOf("app.use('/api/atlas', atlasRouter)");
+  assert.ok(auth > 0, 'fleetAuth is not applied');
+  assert.ok(mount > auth, 'the atlas router is not mounted after fleetAuth');
+});

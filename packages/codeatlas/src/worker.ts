@@ -2,15 +2,17 @@
  * THE WORKER — the child process the NeonCore server spawns, one per map job, so a huge or hostile repo
  * can be timed out and killed without taking the server with it.
  *   in   ONE JSON object on stdin: { repoPath, atlasPath } maps that folder (incrementally, indexRepo);
- *        { records, atlasPath } writes records a runner collected on another machine (no repo is read)
+ *        { records, atlasPath } writes records a runner collected on another machine (no repo is read);
+ *        { fingerprint: repoPath } answers that repo's current fingerprint key and maps nothing (the
+ *        server compares it with the map's row before deciding to re-map on open)
  *   out  ONE JSON line on stdout — { ok: true, status, parsed, ...the summary the server keeps in its
  *        row } or { ok: false, error } with exit code 1. Nothing else ever goes to stdout.
  * Run as `node dist/worker.js`, or `node --import tsx src/worker.ts` in development.
  */
 import { pathToFileURL } from 'node:url';
-import { indexRepo, readAtlas, writeRecords, SCHEMA_VERSION, type AtlasRecords } from './index.ts';
+import { fingerprint, fingerprintKey, indexRepo, readAtlas, writeRecords, SCHEMA_VERSION, type AtlasRecords } from './index.ts';
 
-export interface WorkerJob { repoPath?: string; records?: AtlasRecords; atlasPath: string }
+export interface WorkerJob { repoPath?: string; records?: AtlasRecords; atlasPath: string; fingerprint?: string }
 export interface WorkerResult {
   ok: true; status: 'ready' | 'up-to-date'; parsed: string[];
   summary: { files: number; symbols: number; connections: number };
@@ -52,11 +54,13 @@ export async function runJob(job: WorkerJob): Promise<WorkerResult> {
 async function main(): Promise<void> {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
-  let out: WorkerResult | { ok: false; error: string };
+  let out: WorkerResult | { ok: true; fingerprint: string } | { ok: false; error: string };
   try {
     let job: WorkerJob;
     try { job = JSON.parse(input); } catch { throw new Error('the job on stdin is not valid JSON'); }
-    out = await runJob(job);
+    out = typeof job?.fingerprint === 'string'
+      ? { ok: true, fingerprint: fingerprintKey(await fingerprint(job.fingerprint)) }
+      : await runJob(job);
   } catch (err) {
     out = { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

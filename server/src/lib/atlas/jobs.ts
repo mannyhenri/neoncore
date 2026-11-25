@@ -30,6 +30,9 @@ export function workerCommand(mode: WorkerMode = CURRENT_MODE): string[] {
 
 export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 export type JobInput = { repoPath: string } | { records: unknown };
+/** What a job maps: given directly, or prepared inside the job (a clone, a runner call) so its time
+ *  counts as 'mapping' and its failure becomes the map's reason. */
+export type JobSource = JobInput | (() => Promise<JobInput>);
 interface WorkerOk extends AtlasSummary { ok: true; status: string; parsed: string[]; builtFrom: { commit: string | null }; fingerprint: string }
 type WorkerOut = WorkerOk | { ok: false; error: string };
 
@@ -64,14 +67,16 @@ export function jobFor(id: string): Promise<AtlasMap> | undefined {
 }
 
 /** Build (or bring up to date) a map's atlas. Resolves with the row once it is ready or failed. */
-export function startMapJob(id: string, input: JobInput, opts: { timeoutMs?: number } = {}): Promise<AtlasMap> {
+export function startMapJob(id: string, input: JobSource, opts: { timeoutMs?: number } = {}): Promise<AtlasMap> {
   const running = jobs.get(id);
   if (running) return running;
   const map = getMap(id);
   if (!map) return Promise.reject(new Error(`no map ${id}`));
   updateMap(id, { status: 'mapping', error: '' });
   const label = map.source.kind === 'git' ? map.source.gitUrl : map.source.path;
-  const job = runWorker({ ...input, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label)
+  const job = (typeof input === 'function' ? input() : Promise.resolve(input))
+    .then((prepared) => runWorker({ ...prepared, atlasPath: map.atlasFile }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, label))
+    .catch((err): WorkerOut => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
     .then((out) => {
       if (!out.ok) return updateMap(id, { status: 'failed', error: out.error })!;
       return updateMap(id, {
@@ -82,4 +87,11 @@ export function startMapJob(id: string, input: JobInput, opts: { timeoutMs?: num
     .finally(() => { jobs.delete(id); });
   jobs.set(id, job);
   return job;
+}
+
+/** A folder's current state key (the worker's fingerprint job): equal to the row's → nothing to re-map. */
+export async function repoFingerprint(repoPath: string, timeoutMs = 60_000): Promise<string> {
+  const out = await runWorker({ fingerprint: repoPath }, timeoutMs, repoPath) as { ok: true; fingerprint: string } | { ok: false; error: string };
+  if (!out.ok) throw new Error(out.error);
+  return out.fingerprint;
 }

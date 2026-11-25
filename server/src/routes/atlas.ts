@@ -1,0 +1,84 @@
+/**
+ * CODEATLAS API — docs/codeatlas-map/plan.md, mounted at /api/atlas behind the fleet token.
+ *   GET    /               the maps (rows only: listing never maps and never opens an atlas)
+ *   POST   /               {path} | {machineId, path} | {gitUrl} → map it (the same source is the same map)
+ *   GET    /:id            open: re-maps first when the repo moved on since the map was built
+ *   POST   /:id/refresh    map it again (only what changed is re-read)
+ *   DELETE /:id            remove the atlas file, any git-URL clone and the row
+ * `?wait=1` on POST, GET /:id and refresh answers once the map is ready or failed; without it the
+ * answer is immediate (202 while mapping). Nothing maps in the background.
+ */
+import fs from 'fs';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { asyncRoute } from '../lib/async-route.js';
+import { AtlasError, checkSource, createMap, deleteMapRow, getMap, listMaps, type AtlasMap, type AtlasSource } from '../lib/atlas/store.js';
+import { jobFor, startMapJob } from '../lib/atlas/jobs.js';
+import { SOURCE_HANDLERS, type Why } from '../lib/atlas/sources.js';
+
+const router = Router();
+
+/** A request body as a source: gitUrl → git, machineId → machine, else a folder path. */
+export function bodyToSource(body: Record<string, unknown>): AtlasSource {
+  const b = body ?? {};
+  if (b.gitUrl !== undefined) return checkSource({ kind: 'git', gitUrl: String(b.gitUrl ?? '') });
+  if (b.machineId !== undefined) return checkSource({ kind: 'machine', machineId: String(b.machineId ?? ''), path: String(b.path ?? '') });
+  return checkSource({ kind: 'path', path: typeof b.path === 'string' ? b.path : '' });
+}
+
+const wants = (req: Request) => req.query.wait === '1' || req.query.wait === 'true';
+
+function start(map: AtlasMap, why: Why): Promise<AtlasMap> {
+  return jobFor(map.id) ?? startMapJob(map.id, () => SOURCE_HANDLERS[map.source.kind].prepare(map, why));
+}
+
+/** Answer with the finished map (wait) or the current row (202 while a job runs). */
+async function answer(req: Request, res: Response, id: string, job: Promise<AtlasMap> | undefined): Promise<void> {
+  if (job && wants(req)) { res.status(200).json(await job); return; }
+  const now = getMap(id);
+  if (!now) { res.status(404).json({ error: 'no such map' }); return; }
+  res.status(jobFor(id) ? 202 : 200).json(now);
+}
+
+router.get('/', (_req, res) => { res.json(listMaps()); });
+
+router.post('/', asyncRoute(async (req, res) => {
+  const map = createMap(bodyToSource(req.body));
+  await answer(req, res, map.id, start(map, 'map'));
+}));
+
+router.get('/:id', asyncRoute(async (req, res) => {
+  const map = getMap(String(req.params.id));
+  if (!map) { res.status(404).json({ error: 'no such map' }); return; }
+  let job = jobFor(map.id);
+  if (!job && map.status === 'ready') {
+    // Re-map only when the repo moved on; a fingerprint that cannot be read means it may have.
+    let current: string | null;
+    try { current = await SOURCE_HANDLERS[map.source.kind].fingerprint(map); } catch { current = ''; }
+    if (current !== null && current !== map.fingerprint) job = start(map, 'open');
+  }
+  await answer(req, res, map.id, job);
+}));
+
+router.post('/:id/refresh', asyncRoute(async (req, res) => {
+  const map = getMap(String(req.params.id));
+  if (!map) { res.status(404).json({ error: 'no such map' }); return; }
+  await answer(req, res, map.id, start(map, 'refresh'));
+}));
+
+router.delete('/:id', asyncRoute(async (req, res) => {
+  const map = getMap(String(req.params.id));
+  if (!map) { res.status(404).json({ error: 'no such map' }); return; }
+  await jobFor(map.id)?.catch(() => undefined); // never delete under a running worker
+  await SOURCE_HANDLERS[map.source.kind].remove(map);
+  for (const f of [map.atlasFile, `${map.atlasFile}-journal`]) fs.rmSync(f, { force: true });
+  deleteMapRow(map.id);
+  res.status(204).end();
+}));
+
+// A bad source is the caller's mistake: 400 with the reason, as JSON, wherever this router is mounted.
+router.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof AtlasError && !res.headersSent) { res.status(400).json({ error: err.message }); return; }
+  next(err);
+});
+
+export default router;
