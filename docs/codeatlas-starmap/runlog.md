@@ -205,3 +205,10 @@ Acceptance (AC-8 contract + plan §T11): the picker lists READY maps only; `#atl
 - Asked (AskUserQuestion) after T11: AC-1 → "Unlock AC-1 too (Recommended)". It joins the AC-3/AC-7 amendment, which the person opens with the dashboard Unlock. The route is person-only (server/src/routes/goal-pilots.ts:375), so it is not called from here.
 - When the amendment arrives: ac-1-smooth-5000.spec.ts samples the zoom inside the drive loop (after each wheel, not only at chunk ends, :55) so a zoom-in/zoom-out pair is seen; ac-3-stable-layout.test.ts:37 `write(…, () => process.exit(0))`; ac-7-search-cycles.spec.ts:19 adds 'src/hotel.ts#HotelRoom.rate'. Then commit T4 and T10 and run T13.
 - Contract right now: `locked|1|` (no amendment).
+
+### AC-3 amendment — tests request b4b588ab (the person unlocked AC-3)
+- Edited ONLY acceptance/codeatlas-starmap/ac-3-stable-layout.test.ts:37–38 → `process.stdout.write(…, () => process.exit(0))` plus a one-line comment. contract.ts and package.json are untouched.
+- `node --import tsx --test acceptance/codeatlas-starmap/ac-3-stable-layout.test.ts` (working tree, uncommitted T4) → tests 1 pass 1 fail 0.
+- Same test in a temporary worktree at committed HEAD → pass 0 fail 1, `Cannot GET /api/atlas/<id>/starmap` (red without T4). Worktree removed.
+- Submitted via neoncore_submit_goal_pilot; it now waits for the person's approval. The test file is left uncommitted until the approval locks v2.
+- Dispatch #9a8685aa (HEAD 0a63547): contract `review|1|{"criterionIds":["AC-3"]}`, so the AC-3 rewrite waits for the person's approval. Open tasks: T4 (commit after v2 locks), T10 (AC-7 unlock comes after AC-3 is approved; one amendment at a time, acceptance-runner.ts:448), T13 (after T4 and T10; AC-1 unlock chosen), T14 (sheet). T11 is already DONE (4471b5a); the dispatch's open list predates it. No product edit.
