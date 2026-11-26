@@ -306,20 +306,35 @@ test('P2 Ask staleness: a summary of code that changed reaches the Ask prompt ma
 });
 
 
-test('P2 delete while an Ask cartridge starts: the Ask ends, sends nothing, and its cartridge is stopped', async () => {
-  fake.reset();
-  const m = await mapped();
-  let release!: () => void;
-  fake.gate = new Promise<void>((r) => { release = r; });
-  const pending = call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'still starting?' });
-  while (fake.started === 0) await new Promise((r) => setTimeout(r, 5));
-  const removing = call('DELETE', `/api/atlas/${m.id}`);
-  await new Promise((r) => setTimeout(r, 30)); // the delete is now waiting on the Ask
-  release();
-  assert.equal((await removing).status, 204);
-  const a = (await pending).json;
-  assert.equal(a.status, 'failed');
-  assert.match(a.error, /removed/i);
-  assert.equal(fake.prompts.length, 0, 'the Ask prompt was sent after its map was removed');
-  assert.equal(fake.live.size, 0, 'the Ask cartridge was left running');
+test('P2 delete mid-flight, over the whole set: {meaning run, Ask} × {cartridge starting, waiting for an answer} — it ends "removed", sends nothing more, its cartridge stops, no sidecar is left', async () => {
+  const { setAskTimeout, setMeaningTimeouts } = { ...(await import('../src/lib/atlas/ask.ts')), ...(await import('../src/lib/atlas/meaning.ts')) };
+  setAskTimeout(10_000); setMeaningTimeouts({ batchMs: 10_000 }); // never the timeout: only the removal may end it
+  for (const kind of ['meaning', 'ask'] as const) {
+    for (const phase of ['starting', 'waiting'] as const) {
+      const name = `${kind} while ${phase}`;
+      fake.reset();
+      fake.answer = false;
+      const m = await mapped();
+      const atlasFile = (await call('GET', '/api/atlas')).json.find((x: { id: string }) => x.id === m.id).atlasFile as string;
+      let release: () => void = () => {};
+      if (phase === 'starting') fake.gate = new Promise<void>((r) => { release = r; });
+      const pending = kind === 'meaning'
+        ? (async () => { const e = (await call('POST', `/api/atlas/${m.id}/meaning/estimate`)).json; return (await call('POST', `/api/atlas/${m.id}/meaning/run?wait=1`, { estimateId: e.id })).json; })()
+        : call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'still there?' }).then((r) => r.json);
+      if (phase === 'starting') while (fake.started === 0) await new Promise((r) => setTimeout(r, 5));
+      else while (fake.prompts.length === 0) await new Promise((r) => setTimeout(r, 5));
+      const promptsAtRemoval = fake.prompts.length;
+      const removing = call('DELETE', `/api/atlas/${m.id}`);
+      await new Promise((r) => setTimeout(r, 30)); // the delete is now waiting on it
+      release();
+      assert.equal((await removing).status, 204, name);
+      const ended = await pending;
+      assert.equal(ended.status, 'failed', `${name}: ${JSON.stringify(ended)}`);
+      assert.match(ended.message ?? ended.error, /removed/i, name);
+      assert.equal(fake.prompts.length, promptsAtRemoval, `${name}: a prompt was sent after the map was removed`);
+      assert.equal(fake.live.size, 0, `${name}: the cartridge was left running`);
+      assert.equal(fs.existsSync(atlasFile.replace(/\.db$/, '.meaning.db')), false, `${name}: a sidecar was left or recreated`);
+    }
+  }
+  setAskTimeout(null); setMeaningTimeouts(null);
 });
