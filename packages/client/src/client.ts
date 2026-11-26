@@ -1002,6 +1002,22 @@ export function createClient(config: ClientConfig = {}) {
   /** A ready map's starmap (read-only); 404 unknown, 409 not ready. */
   getStarmap: (id: string) => request<import('./types').StarmapPayload>(`/atlas/${encodeURIComponent(id)}/starmap`),
 
+  // CodeAtlas meaning (docs/codeatlas-meaning). An estimate starts nothing; a run starts only with
+  // its estimateId. `wait` answers once the run or question has ended.
+  estimateMeaning: (id: string) =>
+    request<import('./types').MeaningEstimate>(`/atlas/${encodeURIComponent(id)}/meaning/estimate`, { method: 'POST', body: JSON.stringify({}) }),
+  cancelMeaningEstimate: (id: string, estimateId: string) =>
+    request<{ ok: true }>(`/atlas/${encodeURIComponent(id)}/meaning/estimate/${encodeURIComponent(estimateId)}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
+  runMeaning: (id: string, estimateId: string, opts?: { wait?: boolean }) =>
+    request<import('./types').MeaningRun>(`/atlas/${encodeURIComponent(id)}/meaning/run${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({ estimateId }) }),
+  getMeaningRun: (id: string, runId: string) =>
+    request<import('./types').MeaningRun>(`/atlas/${encodeURIComponent(id)}/meaning/runs/${encodeURIComponent(runId)}`),
+  getMeaning: (id: string) => request<import('./types').MeaningState>(`/atlas/${encodeURIComponent(id)}/meaning`),
+  askAtlas: (id: string, question: string, opts?: { wait?: boolean }) =>
+    request<import('./types').AtlasAsk>(`/atlas/${encodeURIComponent(id)}/ask${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({ question }) }),
+  getAtlasAsk: (id: string, askId: string) =>
+    request<import('./types').AtlasAsk>(`/atlas/${encodeURIComponent(id)}/ask/${encodeURIComponent(askId)}`),
+
   // Tasks (agent queue)
   getTasks: (filters?: { status?: string; agentId?: string; projectId?: string }) => {
     const qs = filters

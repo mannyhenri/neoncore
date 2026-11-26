@@ -15,8 +15,8 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 | T5 | prompt.ts (repoData escaping, preamble, blocks), batch planner, estimate | DONE | 0d6598f | AC-1, AC-5, AC-8. chars/4 from stats; atlas-prompt + atlas-meaning-batches tests |
 | T6 | Run: estimate/cancel/run/runs routes, cap, timeouts, meaning submit route + MCP tool, GET /meaning, socket event | DONE | a3cc554 | AC-1, AC-2, AC-3, AC-4, AC-5. atlas-meaning-cap test |
 | T7 | Ask: routes, citation check, answer submit route + MCP tool, timeout | DONE | 70e8b1c | AC-6, AC-8. atlas-ask test |
-| T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | DONE | (this commit) | AC-2..AC-6 + invariants. atlas-meaning-submit test |
-| T9 | Client types and calls; `atlas_meaning_token_cap` validation | TODO | | AC-1, AC-5 (supports the UI) |
+| T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | DONE | 9d91bb3 | AC-2..AC-6 + invariants. atlas-meaning-submit test |
+| T9 | Client types and calls; `atlas_meaning_token_cap` validation | DONE | (this commit) | AC-1, AC-5 (supports the UI) |
 | T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | TODO | | AC-1, AC-2, AC-4 (Playwright halves) |
 | T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | TODO | | AC-6, AC-7 |
 | T12 | Full verification + DESIGN.md note | TODO | | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
@@ -31,3 +31,4 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 - 2026-11-26 — T6 DONE. meaning.ts + routes + MCP tool; AC-1..AC-5 server halves green. server 2032/2033 (fleet token only), AC-1 p95 16.7 ms. 6 tasks remain.
 - 2026-11-26 — T7 DONE. ask.ts + routes + MCP tool; AC-6 and AC-8 server tests green (all 7 node acceptance tests now pass). server 2036/2038 (fleet token + one load flake, green alone), AC-1 p95 16.7 ms. 5 tasks remain.
 - 2026-11-26 — T8 DONE. Concept limits, concepts only on the repository batch, endMeaningFor/endAsksFor on DELETE, post-await re-check. server atlas 83/83, full 2042/2043 (fleet token only), AC-1 p95 16.8 ms. 4 tasks remain.
+- 2026-11-26 — T9 DONE. 7 client calls + types; meaning-settings.ts cap validation. server 2043/2044 (fleet token only), dashboard 2240/2240, AC-1 p95 16.7 ms. 3 tasks remain.

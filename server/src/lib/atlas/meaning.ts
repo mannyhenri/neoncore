@@ -21,7 +21,7 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import db from '../../db.js';
+import { tokenCap } from './meaning-settings.js';
 import { getIO } from '../../ws.js';
 import { getMap, type AtlasMap } from './store.js';
 import { REPO_ROOT } from './jobs.js';
@@ -58,12 +58,7 @@ export function meaningEngine(): Promise<EngineMeaning> {
 }
 
 // ── settings and timeouts ────────────────────────────────────────────────────────────────────
-export const DEFAULT_TOKEN_CAP = 1_000_000;
-export function tokenCap(): number {
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'atlas_meaning_token_cap'").get() as { value: string } | undefined;
-  const n = Number(row?.value);
-  return row && Number.isInteger(n) && n >= 0 ? n : DEFAULT_TOKEN_CAP;
-}
+export { DEFAULT_TOKEN_CAP, tokenCap } from './meaning-settings.js';
 const DEFAULT_TIMEOUTS = { batchMs: 10 * 60_000 };
 let timeouts = { ...DEFAULT_TIMEOUTS };
 /** Tests shorten the wait for a batch; null restores the default (10 minutes). */

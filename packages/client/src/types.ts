@@ -1782,3 +1782,26 @@ export interface StarmapPayload {
   hotspots: { file: string; score: number }[];
   coupling: { a: string; b: string; together: number; support: number; hidden: boolean }[];
 }
+
+// ── CodeAtlas meaning (docs/codeatlas-meaning; contract: acceptance/codeatlas-meaning/helpers.ts) ──
+/** 'function' = a symbol of kind function or method; 'repository' has id '.'. */
+export type MeaningLevel = 'function' | 'file' | 'folder' | 'repository';
+export interface MeaningItem { level: MeaningLevel; id: string }
+export interface MeaningEstimate {
+  id: string; mapId: string;
+  items: { functions: number; files: number; folders: number; repository: number };
+  pending: MeaningItem[]; estimatedTokens: number; estimatedMinutes: number; tokenCap: number;
+}
+export interface MeaningRun {
+  id: string; mapId: string; status: 'running' | 'done' | 'stopped' | 'failed';
+  stopReason: 'cap' | 'timeout' | 'failed' | null;
+  itemsTotal: number; itemsDone: number; itemsLeft: number; tokensUsed: number; tokenCap: number; message: string;
+}
+export interface MeaningSummary extends MeaningItem { purpose: string; inputsOutputs: string; sideEffects: string; surprises: string; stale: boolean }
+export interface MeaningConcept { name: string; meaning: string; links: string[] }
+export interface MeaningState { mapId: string; summaries: MeaningSummary[]; concepts: MeaningConcept[]; stale: number; staleItems: MeaningItem[] }
+export interface AtlasAsk {
+  id: string; mapId: string; question: string; status: 'pending' | 'answered' | 'failed';
+  evidence: 'cited' | 'insufficient' | null; text: string | null; citations: string[]; dropped: string[];
+  summariesMissing: boolean; error?: string;
+}

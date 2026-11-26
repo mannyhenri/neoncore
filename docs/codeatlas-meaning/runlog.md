@@ -112,3 +112,15 @@ Acceptance: concepts refused whole and nothing stored for {51 concepts, name > 8
 - `npm test -w @neoncore/server` → `tests 2043 · pass 2042 · fail 1` (pre-existing fleet token only).
 - Measure: `ac-1-smooth-5000` → `p95 frame time 16.8 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T9 — Client types and calls; atlas_meaning_token_cap validation (development; start 9d91bb3)
+Acceptance: the shared client has one call per meaning route — estimateMeaning, cancelMeaningEstimate, runMeaning (body exactly {estimateId}, optional wait), getMeaningRun, getMeaning, askAtlas (optional wait), getAtlasAsk — each sending the right method, path (ids encoded) and body, typed answers, refusals as ApiError; PUT /api/settings accepts the cap as a whole number ≥ 0 or blank (default 1,000,000) and refuses {-1, 1.5, abc, 1e6, 0x10, a 20-digit number} writing nothing. Supports AC-1, AC-5 (UI).
+- Red: `npx vitest run src/__tests__/client.atlas-meaning.test.ts` (dashboard) → `Failed Tests 11`; server `test/atlas-meaning-settings.test.ts` → `Cannot find module …/meaning-settings.ts`.
+- Change: packages/client client.ts (7 calls) + types.ts (MeaningLevel, MeaningItem, MeaningEstimate, MeaningRun, MeaningSummary, MeaningConcept, MeaningState, AtlasAsk); server/src/lib/atlas/meaning-settings.ts (parseTokenCap, validateTokenCap, tokenCap — kept apart so the settings route does not load the meaning engine); settings.ts validates it beside the budget keys; meaning.ts re-exports tokenCap from it.
+- Green: dashboard `client.atlas-meaning.test.ts` + `client.atlas.test.ts` → `Tests 23 passed (23)`; server atlas-meaning-settings → `pass 1`.
+- Mutation check: validateTokenCap removed from the settings route → `pass 0 · fail 1`; restored.
+- Typecheck: server and dashboard `npx tsc --noEmit -p tsconfig.json` → 0 errors each.
+- `npm test -w @neoncore/server` → `tests 2044 · pass 2043 · fail 1` (pre-existing fleet token only). `npm test -w @neoncore/dashboard` → `Test Files 148 passed (148) · Tests 2240 passed (2240)`.
+- Acceptance: ac-1-estimate, ac-5-cap (node) → exit 0.
+- Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
+- Verdict: DONE.

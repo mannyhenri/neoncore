@@ -2,6 +2,7 @@ import { Router } from 'express';
 import db from '../db.js';
 import { SECRET_SETTING_KEYS } from '../lib/auth.js';
 import { validateBudgetValue } from '../lib/budget.js';
+import { validateTokenCap } from '../lib/atlas/meaning-settings.js';
 
 const router = Router();
 
@@ -42,7 +43,7 @@ router.put('/', (req, res) => {
   const errors: string[] = [];
   for (const [key, value] of Object.entries(req.body)) {
     if (typeof value !== 'string') continue;
-    const err = validateBudgetValue(key, value);
+    const err = validateBudgetValue(key, value) ?? validateTokenCap(key, value);
     if (err) errors.push(err);
   }
   if (errors.length) return res.status(400).json({ error: errors.join('; ') });
