@@ -7,7 +7,7 @@
  * holds what the panels around it show. Text from the mapped repo is rendered as text.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AtlasAsk, AtlasMap, MeaningConcept, MeaningEstimate, MeaningRun, MeaningState, StarmapPayload } from '@neoncore/client';
+import type { AtlasAsk, AtlasMap, MeaningConcept, StarmapPayload } from '@neoncore/client';
 import { api } from '../lib/api';
 import { useSocket } from '../hooks/useSocket';
 import { atlasIdFromHash } from '../lib/mapLink';
@@ -17,7 +17,9 @@ import { installProbe } from '../atlas/probe';
 import { panBy, zoomAt } from '../atlas/camera';
 import { pick } from '../atlas/hitTest';
 import { searchMap, type SearchResult } from '../atlas/search';
-import { DWELL_MS, FLIGHT_MS, flightPlan, flightTarget, flyThroughIds } from '../atlas/flight';
+import { flightTarget } from '../atlas/flight';
+import { useMeaning } from '../atlas/useMeaning';
+import { useFlyThrough } from '../atlas/useFlyThrough';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { SectionTitle } from './SectionTitle';
@@ -28,14 +30,6 @@ import { AskBox } from './atlas/AskBox';
 import { ConceptsTab } from './atlas/ConceptsTab';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-/**
- * A meaning reply only when it has the shape the Atlas reads; anything else (an older server, a proxy
- * page, a stub) means "no meaning to show" — never a crash of the whole Atlas.
- */
-const asMeaning = (m: unknown): MeaningState | null => {
-  const x = m as Partial<MeaningState> | null;
-  return x && typeof x === 'object' && Array.isArray(x.summaries) && Array.isArray(x.concepts) && typeof x.stale === 'number' ? (x as MeaningState) : null;
-};
 
 /** The map last opened in this browser — what the Atlas opens when no #atlas/<id> asks for one. */
 const LAST_MAP_KEY = 'neoncore:atlas:lastMap';
@@ -56,20 +50,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const [query, setQuery] = useState('');
   const [cycles, setCycles] = useState(false);
   selectedRef.current = selected;
-  // Meaning (docs/codeatlas-meaning): the open map's summaries and concepts, an estimate on show, the run.
-  const [meaning, setMeaning] = useState<MeaningState | null>(null);
-  const [estimate, setEstimate] = useState<MeaningEstimate | null>(null);
-  const [explainBusy, setExplainBusy] = useState(false);
-  const [run, setRun] = useState<MeaningRun | null>(null);
-  const loadIdRef = useRef<string | null>(null);
-  const estimateRef = useRef<MeaningEstimate | null>(null);
-  estimateRef.current = estimate;
-  // Stars lit by an Ask answer or a concept, and the camera's timed fly-through of them.
-  const [lit, setLit] = useState<string[]>([]);
+  // Meaning (docs/codeatlas-meaning) lives in useMeaning; its socket push is forwarded through this ref.
+  const meaningUpdated = useRef<(d: { mapId: string } & Record<string, unknown>) => void>(() => {});
   const [sideTab, setSideTab] = useState<'ask' | 'concepts'>('ask');
-  const flights = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const stopFlights = () => { for (const t of flights.current) clearTimeout(t); flights.current = []; };
-  useEffect(() => stopFlights, []);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -92,12 +75,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
       setMaps((all) => { const list = all ?? []; return list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? m : x)) : [m, ...list]; });
     }, []),
     // A meaning run ended, or the map was re-mapped: its summaries and stale count may have changed.
-    onAtlasMeaningUpdated: useCallback((d: { mapId: string } & Record<string, unknown>) => {
-      if (d.mapId !== loadIdRef.current) return;
-      if (d.run) setRun(d.run as MeaningRun);
-      reloadMeaning(d.mapId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []),
+    onAtlasMeaningUpdated: useCallback((d: { mapId: string } & Record<string, unknown>) => meaningUpdated.current(d), []),
   });
 
   // Follow #atlas/<id> while the screen is open.
@@ -118,49 +96,8 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const chosen = maps && mapId ? maps.find((m) => m.id === mapId) ?? null : null;
   const notFound = !!maps && !!mapId && !chosen;
   const loadId = chosen?.status === 'ready' ? chosen.id : null;
-  loadIdRef.current = loadId;
-
-  function reloadMeaning(id: string) {
-    api.getMeaning(id).then((m) => {
-      if (loadIdRef.current !== id) return;
-      const ok = asMeaning(m);
-      setMeaning(ok);
-      // A run already going (after a reload, or started elsewhere): show its progress.
-      if (ok?.run?.status === 'running') setRun((cur) => cur ?? ok.run!);
-    }, () => { /* the map has no meaning to show */ });
-  }
-  useEffect(() => {
-    // An estimate still on show belongs to the map being left: cancel it, so it can never run.
-    const shown = estimateRef.current;
-    if (shown) api.cancelMeaningEstimate(shown.mapId, shown.id).catch(() => { /* harmless */ });
-    setMeaning(null); setEstimate(null); setRun(null); setLit([]); stopFlights();
-    if (loadId) reloadMeaning(loadId);
-  }, [loadId]);
-
-  // A run in progress: follow it until it ends (the socket push is the fast path; this is the backstop).
-  useEffect(() => {
-    if (!loadId || !run || run.status !== 'running') return;
-    const t = setInterval(() => {
-      api.getMeaningRun(loadId, run.id).then((r) => { setRun(r); if (r.status !== 'running') reloadMeaning(loadId); }, () => { /* keep the last state */ });
-    }, 3000);
-    return () => clearInterval(t);
-  }, [loadId, run]);
-
-  const explain = () => {
-    if (!loadId) return;
-    setExplainBusy(true); setError(null);
-    api.estimateMeaning(loadId).then((e) => setEstimate(e), (e) => setError(errorText(e))).finally(() => setExplainBusy(false));
-  };
-  const cancelExplain = () => {
-    const e = estimate; setEstimate(null);
-    if (e && loadId) api.cancelMeaningEstimate(loadId, e.id).catch(() => { /* an estimate nobody runs is harmless */ });
-  };
-  const confirmExplain = () => {
-    const e = estimate;
-    if (!e || !loadId) return;
-    setExplainBusy(true);
-    api.runMeaning(loadId, e.id).then((r) => { setRun(r); setEstimate(null); }, (err) => { setError(errorText(err)); setEstimate(null); }).finally(() => setExplainBusy(false));
-  };
+  const { meaning, estimate, explainBusy, run, explain, cancelExplain, confirmExplain, onMeaningUpdated } = useMeaning(loadId, setError);
+  meaningUpdated.current = onMeaningUpdated;
 
   // A different map (or none to load): the last starmap goes at once, whatever happens next.
   useEffect(() => {
@@ -173,6 +110,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   }, [loadId]);
 
   const scene: Scene | null = useMemo(() => (payload ? buildScene(payload) : null), [payload]);
+  // Stars lit by an Ask answer or a concept, and the camera's timed fly-through of them.
+  const fly = useFlyThrough(renderer, scene);
+  const lit = fly.lit;
 
   // The renderer lives as long as the canvas; a new scene is handed to it.
   useEffect(() => {
@@ -262,19 +202,8 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted, selected });
   }, [lens, scene, payload, selected, cycles, lit]);
 
-  /** Light the stars of these files / symbols and fly the camera to each in turn, in their order. */
-  const lightAndFly = (ids: string[]) => {
-    stopFlights();
-    if (!scene) { setLit([]); return; }
-    setLit(flyThroughIds(scene, ids));
-    const r = renderer.current;
-    if (!r) return;
-    flightPlan(scene, r.viewport, r.camera, ids).forEach((stop, i) => {
-      flights.current.push(setTimeout(() => r.flyTo(stop.camera), i * (FLIGHT_MS + DWELL_MS)));
-    });
-  };
-  const onAnswer = (a: AtlasAsk) => { if (a.evidence === 'cited') lightAndFly(a.citations); else { stopFlights(); setLit([]); } };
-  const onConcept = (c: MeaningConcept) => lightAndFly(c.links);
+  const onAnswer = (a: AtlasAsk) => { if (a.evidence === 'cited') fly.lightAndFly(a.citations); else fly.clear(); };
+  const onConcept = (c: MeaningConcept) => fly.lightAndFly(c.links);
 
   const results = useMemo(() => (payload ? searchMap(payload, query) : []), [payload, query]);
   /** Select an item and fly the camera to it (a search result, a citation). */
@@ -282,7 +211,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     setSelected(id);
     const r = renderer.current;
     if (!r || !scene) return;
-    stopFlights();
+    fly.stop();
     const to = flightTarget(scene, r.viewport, r.camera, id);
     if (to) r.flyTo(to);
   };
