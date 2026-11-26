@@ -3,7 +3,7 @@
  * eased path there. Pure; the camera moves, stars never do.
  */
 import { fitCamera, PLANET_ZOOM, type Camera, type Viewport } from './camera';
-import type { Scene } from './scene';
+import { fileOf, type Scene } from './scene';
 
 /** A chosen file is shown at least this big (its star's radius on screen, CSS px). */
 const FILE_RADIUS_PX = 24;
@@ -34,3 +34,33 @@ export function flightAt(from: Camera, to: Camera, t: number): Camera {
   const e = ease(t);
   return { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, zoom: from.zoom * (to.zoom / from.zoom) ** e };
 }
+
+/**
+ * Flying through cited code (docs/codeatlas-meaning/plan.md T11): an Ask answer or a concept names
+ * files and symbols; the camera visits their stars in that order. A symbol is visited as its file's
+ * star, each star once, and ids the map does not draw as a star (folders, unknown ids) are skipped.
+ */
+export function flyThroughIds(scene: Scene, ids: string[]): string[] {
+  const out: string[] = [];
+  for (const id of ids) {
+    const file = fileOf(id);
+    if (scene.starIndex.has(file) && !out.includes(file)) out.push(file);
+  }
+  return out;
+}
+
+/** Where the camera stops, in order: each stop centred on its star, never zooming out of the start. */
+export function flightPlan(scene: Scene, vp: Viewport, current: Camera, ids: string[]): { id: string; camera: Camera }[] {
+  const out: { id: string; camera: Camera }[] = [];
+  let at = current;
+  for (const id of flyThroughIds(scene, ids)) {
+    const to = flightTarget(scene, vp, at, id);
+    if (!to) continue;
+    out.push({ id, camera: to });
+    at = to;
+  }
+  return out;
+}
+
+/** How long the camera rests on each stop of a fly-through before going on (ms). */
+export const DWELL_MS = 650;

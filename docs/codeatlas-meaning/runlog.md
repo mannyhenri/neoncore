@@ -137,3 +137,16 @@ Acceptance: inspector summary over {file, function, folder with a summary (four 
 - Earlier locked starmap browser tests: ac-1, ac-4, ac-5, ac-6, ac-7 pass; ac-9 fails only on `fantasy: style` (CodeAtlas 2 T14, deferred by the person — unchanged).
 - Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms` (with the new header button and chip rendered).
 - Verdict: DONE.
+
+### T11 — Dashboard: Ask box, Concepts tab, highlight + flyThrough (development; start 0eb531f)
+Acceptance: flyThroughIds/flightPlan over {files in order, the other order, a symbol → its file, repeats once, unknown ids and folders skipped, nothing} — each stop centred on its star, never zooming out; Ask: Enter sends {question}, an answered reply shows at once with its text and [data-citation] in order, a pending reply is followed, "Not enough evidence" with no text, only the latest answer, cited stars lit (a symbol lights its file), the camera stops on each in citation order, a citation click selects it; Concepts tab: [data-concept] with meaning and links, a pick lights its stars and flies through them in link order, "No concepts yet" when none. Moves AC-6 (browser) and AC-7.
+- Red: `npx vitest run src/atlas/__tests__/flight-plan.test.ts` → `Failed Tests 6`; `src/components/__tests__/AtlasAsk.test.tsx` → `Tests 4 failed (4)`.
+- Change: atlas/flight.ts (flyThroughIds using scene.fileOf, flightPlan, DWELL_MS 650), components/atlas/AskBox.tsx (latest answer only, poll a pending one every 1.5 s, sequence-guarded), components/atlas/ConceptsTab.tsx, AtlasPanel.tsx (Ask / Concepts tabs in the side panel — both kept mounted so a tab switch never loses the answer; `lit` stars merged into setLinks.highlighted with the Cycles files; timed fly-through FLIGHT_MS + DWELL_MS per stop, cancelled on a new one or a map change; goTo shared by search results and citations).
+- A real defect found by the existing tests: AtlasPanel.switch/clearScene/live and the locked CodeAtlas 2 ac-8-atlas-nav stub every unknown path with `[]`, so GET /meaning returned an array and `meaning.concepts.length` threw — the whole Atlas crashed (`TypeError: Cannot read properties of undefined (reading 'length')`). Fixed in the product: `asMeaning()` accepts only a well-formed reply, anything else is "no meaning". Regression test over 6 malformed replies; mutation (guard removed) → `1 failed | 4 passed`; restored → `5 passed`.
+- Green: flight-plan + flight → `Tests 11 passed (11)`; AtlasAsk → `Tests 5 passed (5)`; the four older Atlas panel files + AtlasMeaning + AtlasAsk → `22 passed`.
+- Acceptance (browser): `npx playwright test -c acceptance/codeatlas-meaning/playwright.config.ts` → `5 passed` (ac-1, ac-2, ac-4, ac-6, ac-7). With the node halves, ALL 8 criteria pass.
+- Typecheck: dashboard → 0 errors.
+- `npm test -w @neoncore/dashboard` → `Tests 1 failed | 2256 passed (2257)` — only `AppChrome.placement … served bundle is not older than the source` (rebuilt at T12).
+- Earlier locked starmap browser tests: ac-1, 4, 5, 6, 7 pass; ac-9 only `fantasy: style` (deferred by the person).
+- Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms`.
+- Verdict: DONE.

@@ -7,7 +7,7 @@
  * holds what the panels around it show. Text from the mapped repo is rendered as text.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AtlasMap, MeaningEstimate, MeaningRun, MeaningState, StarmapPayload } from '@neoncore/client';
+import type { AtlasAsk, AtlasMap, MeaningConcept, MeaningEstimate, MeaningRun, MeaningState, StarmapPayload } from '@neoncore/client';
 import { api } from '../lib/api';
 import { useSocket } from '../hooks/useSocket';
 import { atlasIdFromHash } from '../lib/mapLink';
@@ -17,15 +17,25 @@ import { installProbe } from '../atlas/probe';
 import { panBy, zoomAt } from '../atlas/camera';
 import { pick } from '../atlas/hitTest';
 import { searchMap, type SearchResult } from '../atlas/search';
-import { flightTarget } from '../atlas/flight';
+import { DWELL_MS, FLIGHT_MS, flightPlan, flightTarget, flyThroughIds } from '../atlas/flight';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { SectionTitle } from './SectionTitle';
 import { BTN_GHOST, ErrorNote } from './qa/ui';
 import { AtlasInspector } from './AtlasInspector';
 import { ExplainDialog } from './atlas/ExplainDialog';
+import { AskBox } from './atlas/AskBox';
+import { ConceptsTab } from './atlas/ConceptsTab';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/**
+ * A meaning reply only when it has the shape the Atlas reads; anything else (an older server, a proxy
+ * page, a stub) means "no meaning to show" — never a crash of the whole Atlas.
+ */
+const asMeaning = (m: unknown): MeaningState | null => {
+  const x = m as Partial<MeaningState> | null;
+  return x && typeof x === 'object' && Array.isArray(x.summaries) && Array.isArray(x.concepts) && typeof x.stale === 'number' ? (x as MeaningState) : null;
+};
 
 /** The map last opened in this browser — what the Atlas opens when no #atlas/<id> asks for one. */
 const LAST_MAP_KEY = 'neoncore:atlas:lastMap';
@@ -52,6 +62,12 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const [explainBusy, setExplainBusy] = useState(false);
   const [run, setRun] = useState<MeaningRun | null>(null);
   const loadIdRef = useRef<string | null>(null);
+  // Stars lit by an Ask answer or a concept, and the camera's timed fly-through of them.
+  const [lit, setLit] = useState<string[]>([]);
+  const [sideTab, setSideTab] = useState<'ask' | 'concepts'>('ask');
+  const flights = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const stopFlights = () => { for (const t of flights.current) clearTimeout(t); flights.current = []; };
+  useEffect(() => stopFlights, []);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -103,10 +119,10 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   loadIdRef.current = loadId;
 
   function reloadMeaning(id: string) {
-    api.getMeaning(id).then((m) => { if (loadIdRef.current === id) setMeaning(m); }, () => { /* the map has no meaning to show */ });
+    api.getMeaning(id).then((m) => { if (loadIdRef.current === id) setMeaning(asMeaning(m)); }, () => { /* the map has no meaning to show */ });
   }
   useEffect(() => {
-    setMeaning(null); setEstimate(null); setRun(null);
+    setMeaning(null); setEstimate(null); setRun(null); setLit([]); stopFlights();
     if (loadId) reloadMeaning(loadId);
   }, [loadId]);
 
@@ -231,18 +247,35 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     // The Cycles toggle adds the cycle's files (highlighted) and the lanes inside it.
     const seen = new Set(lanes.map((l) => `${l.from}\n${l.to}`));
     if (cycles) for (const l of scene.cycleLanes) if (!seen.has(`${l.from}\n${l.to}`)) lanes.push(l);
-    r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted: cycles ? [...scene.cycleFiles] : [], selected });
-  }, [lens, scene, payload, selected, cycles]);
+    const highlighted = [...new Set([...(cycles ? scene.cycleFiles : []), ...lit])];
+    r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted, selected });
+  }, [lens, scene, payload, selected, cycles, lit]);
+
+  /** Light the stars of these files / symbols and fly the camera to each in turn, in their order. */
+  const lightAndFly = (ids: string[]) => {
+    stopFlights();
+    if (!scene) { setLit([]); return; }
+    setLit(flyThroughIds(scene, ids));
+    const r = renderer.current;
+    if (!r) return;
+    flightPlan(scene, r.viewport, r.camera, ids).forEach((stop, i) => {
+      flights.current.push(setTimeout(() => r.flyTo(stop.camera), i * (FLIGHT_MS + DWELL_MS)));
+    });
+  };
+  const onAnswer = (a: AtlasAsk) => { if (a.evidence === 'cited') lightAndFly(a.citations); else { stopFlights(); setLit([]); } };
+  const onConcept = (c: MeaningConcept) => lightAndFly(c.links);
 
   const results = useMemo(() => (payload ? searchMap(payload, query) : []), [payload, query]);
-  /** Choose a search result: select it and fly the camera to it. */
-  const choose = (res: SearchResult) => {
-    setSelected(res.id);
+  /** Select an item and fly the camera to it (a search result, a citation). */
+  const goTo = (id: string) => {
+    setSelected(id);
     const r = renderer.current;
     if (!r || !scene) return;
-    const to = flightTarget(scene, r.viewport, r.camera, res.id);
+    stopFlights();
+    const to = flightTarget(scene, r.viewport, r.camera, id);
     if (to) r.flyTo(to);
   };
+  const choose = (res: SearchResult) => goTo(res.id);
   const ranked = useMemo(() => (payload ? lens.ranked(payload) : []), [lens, payload]);
 
   return (
@@ -332,6 +365,27 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
         )}
       </div>
       <aside className="space-y-3 min-w-0" aria-label="Legend and ranking">
+        {loadId && payload && (
+          <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-3 space-y-3">
+            <div role="tablist" aria-label="Meaning" className="flex gap-1">
+              {(['ask', 'concepts'] as const).map((t) => (
+                <button
+                  key={t} type="button" role="tab" aria-selected={sideTab === t} onClick={() => setSideTab(t)}
+                  className={`px-3 h-8 rounded-[8px] text-[13px] font-semibold ${sideTab === t ? 'bg-white/[0.08] text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}
+                >
+                  {t === 'ask' ? 'Ask' : `Concepts${meaning?.concepts.length ? ` · ${meaning.concepts.length}` : ''}`}
+                </button>
+              ))}
+            </div>
+            {/* Both stay mounted: switching tabs never loses the latest answer. */}
+            <div role="tabpanel" aria-label="Ask" hidden={sideTab !== 'ask'}>
+              <AskBox mapId={loadId} onAnswer={onAnswer} onCite={goTo} />
+            </div>
+            <div role="tabpanel" aria-label="Concepts" hidden={sideTab !== 'concepts'}>
+              <ConceptsTab concepts={meaning?.concepts ?? []} onPick={onConcept} />
+            </div>
+          </div>
+        )}
         {query.trim() && (
           <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-3">
             <div className="text-[12px] uppercase tracking-wide text-gray-500 mb-1.5">{results.length} match{results.length === 1 ? '' : 'es'}</div>

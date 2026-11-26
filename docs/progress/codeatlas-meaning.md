@@ -17,8 +17,8 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 | T7 | Ask: routes, citation check, answer submit route + MCP tool, timeout | DONE | 70e8b1c | AC-6, AC-8. atlas-ask test |
 | T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | DONE | 9d91bb3 | AC-2..AC-6 + invariants. atlas-meaning-submit test |
 | T9 | Client types and calls; `atlas_meaning_token_cap` validation | DONE | 4a3627a | AC-1, AC-5 (supports the UI) |
-| T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | DONE | (this commit) | AC-1, AC-2, AC-4 (Playwright halves) |
-| T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | TODO | | AC-6, AC-7 |
+| T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | DONE | 0eb531f | AC-1, AC-2, AC-4 (Playwright halves) |
+| T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | DONE | (this commit) | AC-6, AC-7 |
 | T12 | Full verification + DESIGN.md note | TODO | | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
 
 ## Log
@@ -33,3 +33,4 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 - 2026-11-26 — T8 DONE. Concept limits, concepts only on the repository batch, endMeaningFor/endAsksFor on DELETE, post-await re-check. server atlas 83/83, full 2042/2043 (fleet token only), AC-1 p95 16.8 ms. 4 tasks remain.
 - 2026-11-26 — T9 DONE. 7 client calls + types; meaning-settings.ts cap validation. server 2043/2044 (fleet token only), dashboard 2240/2240, AC-1 p95 16.7 ms. 3 tasks remain.
 - 2026-11-26 — T10 DONE. Explain dialog, N stale, inspector summary, probe.select, live updates; AC-1, AC-2, AC-4 fully green. dashboard 2245/2246 (stale built bundle only, rebuilt at T12), AC-1 p95 16.7 ms. 2 tasks remain.
+- 2026-11-26 — T11 DONE. Ask box, Concepts tab, lit stars + timed fly-through; malformed meaning replies no longer crash the Atlas. All 8 locked criteria green. dashboard 2256/2257 (stale built bundle only), AC-1 p95 16.7 ms. 1 task remains.
