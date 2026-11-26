@@ -27,10 +27,10 @@ import { atlasSpec, withCartridge } from './cartridges.js';
 import { meaningBatchPrompt, type ChildSummary } from './prompt.js';
 import { planBatches, estimateRun } from './meaning-plan.js';
 import { itemKey, type Item, type SummaryText } from './meaning-types.js';
-import { idsInMap, meaningEngine, MeaningError, meaningMap, type Concept, type StoredSummary } from './meaning-access.js';
+import { idsInMap, meaningEngine, MeaningError, meaningMap, meaningRetention, registerSweep, sweepMeaningMemory, type Concept, type StoredSummary } from './meaning-access.js';
 
 // Re-exported: routes and tests reach the shared access through the run module as before.
-export { idsInMap, meaningEngine, MeaningError, meaningMap } from './meaning-access.js';
+export { idsInMap, meaningEngine, MeaningError, meaningMap, setMeaningRetention } from './meaning-access.js';
 
 // ── settings and timeouts ────────────────────────────────────────────────────────────────────
 export { DEFAULT_TOKEN_CAP, tokenCap } from './meaning-settings.js';
@@ -45,7 +45,16 @@ export interface Estimate {
   items: { functions: number; files: number; folders: number; repository: number };
   pending: Item[]; estimatedTokens: number; estimatedMinutes: number; tokenCap: number;
 }
-const estimates = new Map<string, { mapId: string; state: 'open' | 'cancelled' | 'used' }>();
+const estimates = new Map<string, { mapId: string; state: 'open' | 'cancelled'; at: number }>();
+
+/** Drop old estimates and ended runs (review P2: nothing is kept in memory forever). */
+registerSweep((now) => {
+  const keep = meaningRetention();
+  for (const [id, e] of estimates) if (now - e.at >= keep) estimates.delete(id);
+  for (const [id, r] of runs) if (r.endedAt !== undefined && now - r.endedAt >= keep) runs.delete(id);
+});
+/** What the meaning layer holds in memory right now (for tests and diagnostics). */
+export function meaningMemory(): { estimates: number; runs: number } { return { estimates: estimates.size, runs: runs.size }; }
 
 const fileChars = (repo: string, files: string[]) =>
   new Map(files.map((f) => { let n = 0; try { n = fs.statSync(path.join(repo, f)).size; } catch { /* gone: 0 */ } return [f, n]; }));
@@ -59,7 +68,8 @@ export async function estimate(mapId: string): Promise<Estimate> {
   const pending = state.pending.map((p) => ({ level: p.level, id: p.id }));
   const e = estimateRun({ all, pending, fileChars: fileChars(repo, filesOf(pending)) });
   const id = randomUUID();
-  estimates.set(id, { mapId, state: 'open' });
+  sweepMeaningMemory();
+  estimates.set(id, { mapId, state: 'open', at: Date.now() });
   return { id, mapId, items: e.items, pending, estimatedTokens: e.estimatedTokens, estimatedMinutes: e.estimatedMinutes, tokenCap: tokenCap() };
 }
 
@@ -76,7 +86,7 @@ export interface MeaningRun {
   itemsTotal: number; itemsDone: number; itemsLeft: number; tokensUsed: number; tokenCap: number; message: string;
 }
 interface Waiting { batchId: string; items: (Item & { hash: string })[]; withConcepts: boolean; resolve: () => void; reject: (err: Error) => void }
-interface LiveRun { run: MeaningRun; map: AtlasMap; waiting: Waiting | null; done: Promise<MeaningRun>; removed: boolean }
+interface LiveRun { run: MeaningRun; map: AtlasMap; waiting: Waiting | null; done: Promise<MeaningRun>; removed: boolean; endedAt?: number }
 const runs = new Map<string, LiveRun>();
 const runningByMap = new Map<string, string>();
 
@@ -93,10 +103,11 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
   if (typeof estimateId !== 'string' || !estimateId) throw new MeaningError(400, 'estimateId is required: ask for an estimate first');
   const { map, repo } = meaningMap(mapId);
   const e = estimates.get(estimateId);
-  if (!e || e.mapId !== mapId) throw new MeaningError(409, 'that estimate is not for this map');
-  if (e.state !== 'open') throw new MeaningError(409, e.state === 'cancelled' ? 'that estimate was cancelled' : 'that estimate already ran');
+  if (!e || e.mapId !== mapId) throw new MeaningError(409, 'that estimate is not for this map, already ran or has expired — ask for a new one');
+  if (e.state !== 'open') throw new MeaningError(409, 'that estimate was cancelled');
   if (runningByMap.has(mapId)) throw new MeaningError(409, 'a meaning run is already going for this map');
-  e.state = 'used';
+  estimates.delete(estimateId); // an estimate runs once: drop it now
+  sweepMeaningMemory();
 
   const engine = await meaningEngine();
   const meaningFile = engine.meaningFileOf(map.atlasFile);
@@ -176,6 +187,7 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     live.waiting = null;
     run.itemsLeft = run.itemsTotal - run.itemsDone;
     runningByMap.delete(mapId);
+    live.endedAt = Date.now();
     await announce(map, run);
     return { ...run };
   });

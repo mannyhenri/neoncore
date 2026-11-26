@@ -133,3 +133,44 @@ test('P1 concepts: the repository batch must carry a concepts list (empty is fin
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   assert.equal((await running).json.status, 'done');
 });
+
+test('P2 memory: ended runs, ended Asks and old estimates are evicted after the retention; a running run never is', async () => {
+  const { setMeaningRetention, meaningMemory, setMeaningTimeouts } = await import('../src/lib/atlas/meaning.ts');
+  const { setAskTimeout } = await import('../src/lib/atlas/ask.ts');
+  fake.reset();
+  const m = await mapped();
+  // A used estimate is dropped at once.
+  const before = meaningMemory().estimates;
+  const done = await explain(m.id);
+  assert.equal(done.status, 'done');
+  assert.equal(meaningMemory().estimates, before, 'a used estimate stayed in memory');
+  // Old estimates (open or cancelled), the ended run and an ended Ask go after the retention.
+  const open = (await call('POST', `/api/atlas/${m.id}/meaning/estimate`)).json;
+  const cancelled = (await call('POST', `/api/atlas/${m.id}/meaning/estimate`)).json;
+  await call('POST', `/api/atlas/${m.id}/meaning/estimate/${cancelled.id}/cancel`);
+  setAskTimeout(30);
+  const ask = (await call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'anyone?' })).json;
+  assert.equal(ask.status, 'failed');
+  setMeaningRetention(0);
+  // A run that is still going, on another map, must survive the sweep.
+  const other = await mapped();
+  fake.answer = false;
+  setMeaningTimeouts({ batchMs: 3000 });
+  const e2 = (await call('POST', `/api/atlas/${other.id}/meaning/estimate`)).json;
+  const sentBefore = fake.batches.length;
+  const going = call('POST', `/api/atlas/${other.id}/meaning/run?wait=1`, { estimateId: e2.id });
+  while (fake.batches.length === sentBefore) await new Promise((r) => setTimeout(r, 5));
+  const runningId = fake.batches[sentBefore].runId;
+  await call('POST', `/api/atlas/${m.id}/meaning/estimate`); // any new estimate sweeps
+  assert.equal((await call('GET', `/api/atlas/${m.id}/meaning/runs/${done.id}`)).status, 404, 'the ended run is still kept');
+  assert.equal((await call('GET', `/api/atlas/${m.id}/ask/${ask.id}`)).status, 404, 'the ended Ask is still kept');
+  assert.equal((await call('POST', `/api/atlas/${m.id}/meaning/run?wait=1`, { estimateId: open.id })).status, 409, 'an expired estimate ran');
+  assert.equal((await call('POST', `/api/atlas/${m.id}/meaning/estimate/${cancelled.id}/cancel`)).status, 404, 'the old cancelled estimate is still kept');
+  const r = await call('GET', `/api/atlas/${other.id}/meaning/runs/${runningId}`);
+  assert.equal(r.status, 200, 'a running run was evicted');
+  assert.equal(r.json.status, 'running');
+  fake.answer = true;
+  setMeaningTimeouts({ batchMs: 50 });
+  await going;
+  setMeaningTimeouts(null); setMeaningRetention(null); setAskTimeout(null);
+});

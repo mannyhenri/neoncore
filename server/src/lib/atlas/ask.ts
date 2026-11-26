@@ -16,7 +16,7 @@
 import { randomUUID } from 'crypto';
 import { atlasSpec, withCartridge } from './cartridges.js';
 import { askPrompt, type ChildSummary } from './prompt.js';
-import { idsInMap, meaningEngine, meaningMap, MeaningError } from './meaning-access.js';
+import { idsInMap, meaningEngine, meaningMap, MeaningError, meaningRetention, registerSweep, sweepMeaningMemory } from './meaning-access.js';
 
 export interface Ask {
   id: string; mapId: string; question: string; status: 'pending' | 'answered' | 'failed';
@@ -34,8 +34,12 @@ export const MAX_ANSWER = 8000;
 /** Summaries quoted into an Ask prompt, at most (chars): the repository, folders and files first. */
 const ASK_SUMMARY_CHARS = 120_000;
 
-interface AskEntry { ask: Ask; atlasFile: string; resolve: (() => void) | null; reject: ((err: Error) => void) | null; done: Promise<Ask> }
+interface AskEntry { ask: Ask; atlasFile: string; resolve: (() => void) | null; reject: ((err: Error) => void) | null; done: Promise<Ask>; endedAt?: number }
 const asks = new Map<string, AskEntry>();
+/** Drop Asks that ended longer ago than the retention (review P2); an open question is kept. */
+registerSweep((now) => {
+  for (const [id, e] of asks) if (e.endedAt !== undefined && now - e.endedAt >= meaningRetention()) asks.delete(id);
+});
 
 export function getAsk(mapId: string, askId: string): Ask {
   const a = asks.get(askId);
@@ -46,6 +50,7 @@ export function getAsk(mapId: string, askId: string): Ask {
 const ORDER = { repository: 0, folder: 1, file: 2, function: 3 } as const;
 
 export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<{ ask: Ask; done: Promise<Ask> }> {
+  sweepMeaningMemory();
   const question = typeof rawQuestion === 'string' ? rawQuestion.trim() : '';
   if (!question) throw new MeaningError(400, 'ask a question');
   if (question.length > MAX_QUESTION) throw new MeaningError(400, `a question is at most ${MAX_QUESTION} characters`);
@@ -85,9 +90,10 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
     }
   });
   const done = work.then(
-    () => ({ ...ask }),
+    () => { entry.endedAt = Date.now(); return { ...ask }; },
     (err) => {
       if (ask.status === 'pending') { ask.status = 'failed'; ask.error = err instanceof Error ? err.message : String(err); }
+      entry.endedAt = Date.now();
       return { ...ask };
     },
   );

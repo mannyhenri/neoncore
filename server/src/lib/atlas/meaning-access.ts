@@ -63,3 +63,20 @@ export async function idsInMap(atlasFile: string): Promise<Set<string>> {
   return new Set([...h.files.map((f) => f.path), ...h.symbols.map((s) => s.id)]);
 }
 
+
+/**
+ * How long an estimate, an ended run or an ended Ask is kept in memory (review P2): they are only
+ * looked up while someone is looking at them, so after this they are dropped. A run that is still
+ * going is never dropped. Swept whenever a new estimate, run or question starts.
+ */
+const DEFAULT_RETENTION_MS = 60 * 60_000;
+let retentionMs = DEFAULT_RETENTION_MS;
+/** Tests shorten the retention; null restores the default (1 hour). */
+export function setMeaningRetention(ms: number | null): void { retentionMs = ms ?? DEFAULT_RETENTION_MS; }
+export const meaningRetention = () => retentionMs;
+
+/** Each in-memory registry (estimates and runs in meaning.ts, Asks in ask.ts) registers its sweep here. */
+const sweeps: ((now: number) => void)[] = [];
+export function registerSweep(fn: (now: number) => void): void { sweeps.push(fn); }
+/** Run every registered sweep: called whenever a new estimate, run or question starts. */
+export function sweepMeaningMemory(now = Date.now()): void { for (const s of sweeps) s(now); }
