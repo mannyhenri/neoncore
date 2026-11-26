@@ -62,6 +62,8 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const [explainBusy, setExplainBusy] = useState(false);
   const [run, setRun] = useState<MeaningRun | null>(null);
   const loadIdRef = useRef<string | null>(null);
+  const estimateRef = useRef<MeaningEstimate | null>(null);
+  estimateRef.current = estimate;
   // Stars lit by an Ask answer or a concept, and the camera's timed fly-through of them.
   const [lit, setLit] = useState<string[]>([]);
   const [sideTab, setSideTab] = useState<'ask' | 'concepts'>('ask');
@@ -122,6 +124,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     api.getMeaning(id).then((m) => { if (loadIdRef.current === id) setMeaning(asMeaning(m)); }, () => { /* the map has no meaning to show */ });
   }
   useEffect(() => {
+    // An estimate still on show belongs to the map being left: cancel it, so it can never run.
+    const shown = estimateRef.current;
+    if (shown) api.cancelMeaningEstimate(shown.mapId, shown.id).catch(() => { /* harmless */ });
     setMeaning(null); setEstimate(null); setRun(null); setLit([]); stopFlights();
     if (loadId) reloadMeaning(loadId);
   }, [loadId]);

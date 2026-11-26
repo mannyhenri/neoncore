@@ -133,3 +133,32 @@ describe('the Atlas: Explain', () => {
     expect((within(dialog).getByRole('button', { name: /^confirm$/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('Explain: closing and wording (review P3)', () => {
+  it('lists only the levels that have something to do', async () => {
+    const { levelsText } = await import('../atlas/ExplainDialog');
+    const cases: [Record<string, number>, string][] = [
+      [{ functions: 4, files: 3, folders: 3, repository: 1 }, '4 functions, 3 files, 3 folders and 1 repository'],
+      [{ functions: 1, files: 1, folders: 0, repository: 0 }, '1 function and 1 file'],
+      [{ functions: 0, files: 0, folders: 2, repository: 1 }, '2 folders and 1 repository'],
+      [{ functions: 0, files: 0, folders: 0, repository: 1 }, '1 repository'],
+      [{ functions: 0, files: 0, folders: 0, repository: 0 }, 'nothing'],
+    ];
+    for (const [items, want] of cases) expect(levelsText(items as never)).toBe(want);
+  });
+
+  for (const how of ['Escape', 'a click outside', 'switching maps'] as const) {
+    it(`${how} closes the dialog and cancels the estimate, sending no run`, async () => {
+      const seen = serve({ meanings: [meaning()], estimate: ESTIMATE });
+      await openPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /explain/i }, { timeout: 5000 }));
+      const dialog = await screen.findByRole('dialog');
+      if (how === 'Escape') fireEvent.keyDown(window, { key: 'Escape' });
+      if (how === 'a click outside') fireEvent.click(dialog);
+      if (how === 'switching maps') act(() => { window.location.hash = '#atlas/other'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(seen.filter((s) => s.path.endsWith('/meaning/estimate/est-1/cancel'))).toHaveLength(1));
+      expect(seen.filter((s) => s.path.endsWith('/meaning/run'))).toHaveLength(0);
+    });
+  }
+});

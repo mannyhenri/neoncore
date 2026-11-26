@@ -16,7 +16,7 @@
 import { randomUUID } from 'crypto';
 import { atlasSpec, withCartridge } from './cartridges.js';
 import { askPrompt, type ChildSummary } from './prompt.js';
-import { idsInMap, meaningEngine, meaningMap, MeaningError } from './meaning.js';
+import { idsInMap, meaningEngine, meaningMap, MeaningError } from './meaning-access.js';
 
 export interface Ask {
   id: string; mapId: string; question: string; status: 'pending' | 'answered' | 'failed';

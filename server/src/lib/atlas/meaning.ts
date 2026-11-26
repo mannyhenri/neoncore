@@ -20,42 +20,17 @@
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
 import { tokenCap } from './meaning-settings.js';
 import { getIO } from '../../ws.js';
 import { getMap, type AtlasMap } from './store.js';
-import { REPO_ROOT } from './jobs.js';
-import { localRepoOf } from './sources.js';
 import { atlasSpec, withCartridge } from './cartridges.js';
 import { meaningBatchPrompt, type ChildSummary } from './prompt.js';
 import { planBatches, estimateRun } from './meaning-plan.js';
 import { itemKey, type Item, type SummaryText } from './meaning-types.js';
+import { idsInMap, meaningEngine, MeaningError, meaningMap, type Concept, type StoredSummary } from './meaning-access.js';
 
-// ── the codeatlas meaning store, reached like starmap.ts reaches the atlas store ─────────────
-interface StoredSummary extends Item, SummaryText { hash: string }
-interface Concept { name: string; meaning: string; links: string[] }
-interface EngineMeaning {
-  meaningFileOf(atlasFile: string): string;
-  currentItems(atlasFile: string): { item: Item; hash: string }[];
-  meaningState(atlasFile: string, meaningFile: string): {
-    summaries: (Item & SummaryText & { stale: boolean })[]; concepts: Concept[]; stale: number; staleItems: Item[]; pending: (Item & { hash: string })[];
-  };
-  openMeaning(meaningFile: string): {
-    summaries(): StoredSummary[];
-    upsert(rows: (Item & SummaryText & { hash: string; runId: string })[]): void;
-    setConcepts(c: Concept[], runId: string): void;
-    close(): void;
-  };
-  readHashes(atlasFile: string): { files: { path: string }[]; symbols: { id: string }[] };
-}
-let engineP: Promise<EngineMeaning> | null = null;
-export function meaningEngine(): Promise<EngineMeaning> {
-  const pkg = path.join(REPO_ROOT, 'packages', 'codeatlas');
-  const fromSource = fileURLToPath(import.meta.url).endsWith('.ts');
-  const file = (name: string) => (fromSource ? path.join(pkg, 'src', `${name}.ts`) : path.join(pkg, 'dist', `${name}.js`));
-  return (engineP ??= Promise.all([import(pathToFileURL(file('meaning-store')).href), import(pathToFileURL(file('store')).href)])
-    .then(([m, s]) => ({ ...m, readHashes: s.readHashes }) as EngineMeaning));
-}
+// Re-exported: routes and tests reach the shared access through the run module as before.
+export { idsInMap, meaningEngine, MeaningError, meaningMap } from './meaning-access.js';
 
 // ── settings and timeouts ────────────────────────────────────────────────────────────────────
 export { DEFAULT_TOKEN_CAP, tokenCap } from './meaning-settings.js';
@@ -63,20 +38,6 @@ const DEFAULT_TIMEOUTS = { batchMs: 10 * 60_000 };
 let timeouts = { ...DEFAULT_TIMEOUTS };
 /** Tests shorten the wait for a batch; null restores the default (10 minutes). */
 export function setMeaningTimeouts(t: Partial<typeof DEFAULT_TIMEOUTS> | null): void { timeouts = { ...DEFAULT_TIMEOUTS, ...(t ?? {}) }; }
-
-// ── errors the routes turn into statuses ─────────────────────────────────────────────────────
-export class MeaningError extends Error { constructor(public status: number, message: string) { super(message); } }
-
-/** The map, ready and on this machine — or why not. */
-export function meaningMap(mapId: string): { map: AtlasMap; repo: string } {
-  const map = getMap(mapId);
-  if (!map) throw new MeaningError(404, 'no such map');
-  if (map.status !== 'ready') throw new MeaningError(409, `the map is ${map.status}, not ready`);
-  const repo = localRepoOf(map);
-  if (!repo) throw new MeaningError(409, 'this map\'s repo is on another machine: explaining it needs the code here');
-  if (!fs.existsSync(map.atlasFile)) throw new MeaningError(409, 'the atlas file is missing — Refresh to map it again');
-  return { map, repo };
-}
 
 // ── estimates ────────────────────────────────────────────────────────────────────────────────
 export interface Estimate {
@@ -94,7 +55,7 @@ export async function estimate(mapId: string): Promise<Estimate> {
   const { map, repo } = meaningMap(mapId);
   const engine = await meaningEngine();
   const state = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile));
-  const all = engine.currentItems(map.atlasFile).map((c) => c.item);
+  const all = state.current.map((c) => c.item);
   const pending = state.pending.map((p) => ({ level: p.level, id: p.id }));
   const e = estimateRun({ all, pending, fileChars: fileChars(repo, filesOf(pending)) });
   const id = randomUUID();
@@ -139,8 +100,8 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
 
   const engine = await meaningEngine();
   const meaningFile = engine.meaningFileOf(map.atlasFile);
-  const pending = engine.meaningState(map.atlasFile, meaningFile).pending;
-  const all = engine.currentItems(map.atlasFile).map((c) => c.item);
+  const { pending, current } = engine.meaningState(map.atlasFile, meaningFile);
+  const all = current.map((c) => c.item);
   const batches = planBatches({ all, pending, fileChars: fileChars(repo, filesOf(pending)) });
   const hashOf = new Map(pending.map((p) => [itemKey(p), p.hash]));
 
@@ -273,15 +234,6 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
   } finally { store.close(); }
   w.resolve();
   return { accepted: rows.length, concepts: concepts?.length ?? 0 };
-}
-
-/**
- * The ids a cartridge may point at: every file id and symbol id of the map. ONE check for both Ask
- * citations (ask.ts) and concept links — a folder, the repository or anything invented is not one.
- */
-export async function idsInMap(atlasFile: string): Promise<Set<string>> {
-  const h = (await meaningEngine()).readHashes(atlasFile);
-  return new Set([...h.files.map((f) => f.path), ...h.symbols.map((s) => s.id)]);
 }
 
 export const CONCEPT_LIMITS = { count: 50, name: 80, meaning: 300, links: 30 };

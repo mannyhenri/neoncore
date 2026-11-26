@@ -41,6 +41,8 @@ export interface MeaningState {
   staleItems: Item[];
   /** What a run would send: items with no summary or a stale one, each with its current hash. */
   pending: (Item & { hash: string })[];
+  /** Every item of the map with its current hash (currentItems), so callers need not compute it again. */
+  current: CurrentItem[];
 }
 
 export const REPOSITORY_ID = '.';
@@ -146,5 +148,5 @@ export function meaningState(atlasFile: string, meaningFile: string): MeaningSta
     summaries.push({ level: s.level, id: s.id, purpose: s.purpose, inputsOutputs: s.inputsOutputs, sideEffects: s.sideEffects, surprises: s.surprises, stale });
     if (stale) { staleItems.push(c.item); pending.push({ ...c.item, hash: c.hash }); }
   }
-  return { summaries, concepts, stale: staleItems.length, staleItems, pending };
+  return { summaries, concepts, stale: staleItems.length, staleItems, pending, current };
 }
