@@ -101,3 +101,14 @@ Acceptance: citations over every kind {file, function, method, missing file, mis
 - `npm test -w @neoncore/server` → `tests 2038 · pass 2036 · fail 2`: the pre-existing fleet token test, and `every HTTP producer carries runningAgentIds` (step-summary.test.ts: `fetch failed … other side closed`, a socket drop under load; not touched by this task). Rerun alone twice → `pass 4 · fail 0` both times.
 - Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T8 — Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask (development; start 70e8b1c)
+Acceptance: concepts refused whole and nothing stored for {51 concepts, name > 80, meaning > 300, > 30 links, the same name twice (any case), not a list} and on a batch that is not the repository's; a valid set keeps only map links, once; a summary text > 2,000 chars refused; a second run on a busy map 409; a map removed mid-run → run 'failed' ("the map was removed"), cartridge stopped, late submit refused, sidecar not recreated; removed mid-Ask → Ask 'failed', cartridge stopped, late answer 409.
+- Red: `node --import tsx --test test/atlas-meaning-submit.test.ts` → `✖ concepts and fields…`, `✖ concepts on a batch that is not the repository's…`, then the mid-run removal hung (DELETE did not end the run; killed by the 120 s timeout).
+- Change: meaning.ts — CONCEPT_LIMITS {50, 80, 300, 30} and duplicate-name check in checkConcepts; concepts outside the repository batch → 400; `endMeaningFor(mapId)` (marks the run removed, fails the waiting batch, waits for withCartridge to stop it); submitBatch re-checks the run is still waiting on this batch AFTER its awaits, so a submit racing a removal cannot recreate the sidecar. ask.ts — entries keep reject + done; `endAsksFor(mapId)`. DELETE /:id ends both before deleting the map's files.
+- Green: atlas-meaning-submit → `pass 5 · fail 0`; `node --import tsx --test test/atlas-*.test.ts` → `tests 83 · pass 83`.
+- Acceptance (node): ac-1, ac-2, ac-3, ac-4, ac-5, ac-6, ac-8 → all exit 0.
+- `npx tsc --noEmit -p tsconfig.json` (server) → 0 errors.
+- `npm test -w @neoncore/server` → `tests 2043 · pass 2042 · fail 1` (pre-existing fleet token only).
+- Measure: `ac-1-smooth-5000` → `p95 frame time 16.8 ms, max 16.8 ms`.
+- Verdict: DONE.

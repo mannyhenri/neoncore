@@ -25,8 +25,8 @@ import { cancelJob, jobFor, startMapJob } from '../lib/atlas/jobs.js';
 import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
 import { atlasFilesOf } from '../lib/atlas/paths.js';
 import { buildStarmap, StarmapUnavailable } from '../lib/atlas/starmap.js';
-import { announceMeaning, cancelEstimate, estimate, getRun, meaningOf, MeaningError, startRun, submitBatch } from '../lib/atlas/meaning.js';
-import { askQuestion, getAsk, submitAnswer } from '../lib/atlas/ask.js';
+import { announceMeaning, cancelEstimate, endMeaningFor, estimate, getRun, meaningOf, MeaningError, startRun, submitBatch } from '../lib/atlas/meaning.js';
+import { askQuestion, endAsksFor, getAsk, submitAnswer } from '../lib/atlas/ask.js';
 
 const router = Router();
 
@@ -127,6 +127,8 @@ router.delete('/:id', asyncRoute(async (req, res) => {
   if (!map) { res.status(404).json({ error: 'no such map' }); return; }
   cancelJob(map.id); // a running map is stopped, not waited out
   await jobFor(map.id)?.catch(() => undefined); // never delete under a running worker
+  // Its meaning run and questions end, and their cartridges stop, before its files go.
+  await Promise.all([endMeaningFor(map.id), endAsksFor(map.id)]);
   await SOURCE_HANDLERS[map.source.kind].remove(map);
   for (const f of atlasFilesOf(map.atlasFile)) await fs.promises.rm(f, { force: true });
   deleteMapRow(map.id);

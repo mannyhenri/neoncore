@@ -119,8 +119,8 @@ export interface MeaningRun {
   stopReason: 'cap' | 'timeout' | 'failed' | null;
   itemsTotal: number; itemsDone: number; itemsLeft: number; tokensUsed: number; tokenCap: number; message: string;
 }
-interface Waiting { batchId: string; items: (Item & { hash: string })[]; withConcepts: boolean; resolve: () => void }
-interface LiveRun { run: MeaningRun; map: AtlasMap; waiting: Waiting | null; done: Promise<MeaningRun> }
+interface Waiting { batchId: string; items: (Item & { hash: string })[]; withConcepts: boolean; resolve: () => void; reject: (err: Error) => void }
+interface LiveRun { run: MeaningRun; map: AtlasMap; waiting: Waiting | null; done: Promise<MeaningRun>; removed: boolean }
 const runs = new Map<string, LiveRun>();
 const runningByMap = new Map<string, string>();
 
@@ -153,7 +153,7 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     id: randomUUID(), mapId, status: 'running', stopReason: null,
     itemsTotal: pending.length, itemsDone: 0, itemsLeft: pending.length, tokensUsed: 0, tokenCap: tokenCap(), message: '',
   };
-  const live: LiveRun = { run, map, waiting: null, done: Promise.resolve(run) };
+  const live: LiveRun = { run, map, waiting: null, done: Promise.resolve(run), removed: false };
   runs.set(run.id, live);
   runningByMap.set(mapId, run.id);
 
@@ -182,11 +182,12 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     if (!fits(next.tokens)) stopForCap();
     await withCartridge(atlasSpec('meaning', mapId, repo), async (send) => {
       for (let n = 0; n < batches.length; n++) {
+        if (live.removed) throw new Error(MAP_REMOVED);
         if (n > 0) { next = prompt(n); if (!fits(next.tokens)) stopForCap(); }
         const current = next;
         let timer: NodeJS.Timeout | undefined;
         const answered = new Promise<void>((resolve, reject) => {
-          live.waiting = { batchId: current.batchId, items: current.items, withConcepts: current.withConcepts, resolve };
+          live.waiting = { batchId: current.batchId, items: current.items, withConcepts: current.withConcepts, resolve, reject };
           timer = setTimeout(() => reject(new Stop('timeout', `the cartridge did not answer a batch within ${Math.round(timeouts.batchMs / 1000)} s — ${run.itemsLeft} items left`)), timeouts.batchMs);
         });
         answered.catch(() => undefined); // observed below; never an unhandled rejection
@@ -264,9 +265,12 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
   const missing = [...want.keys()].filter((k) => !seen.has(k));
   if (missing.length) throw new MeaningError(400, `summaries missing for: ${missing.join(', ')}`);
 
+  if (body.concepts !== undefined && !w.withConcepts) throw new MeaningError(400, 'concepts come with the repository batch only');
   const engine = await meaningEngine();
   let concepts: Concept[] | null = null;
-  if (w.withConcepts && body.concepts !== undefined) concepts = checkConcepts(body.concepts, await idsInMap(live.map.atlasFile));
+  if (body.concepts !== undefined) concepts = checkConcepts(body.concepts, await idsInMap(live.map.atlasFile));
+  // Checked again after the awaits: a map removed meanwhile must not get its sidecar back.
+  if (live.removed || live.waiting !== w) throw new MeaningError(409, 'that run ended while the batch was being checked');
   const store = engine.openMeaning(engine.meaningFileOf(live.map.atlasFile));
   try {
     store.upsert(rows);
@@ -285,15 +289,47 @@ export async function idsInMap(atlasFile: string): Promise<Set<string>> {
   return new Set([...h.files.map((f) => f.path), ...h.symbols.map((s) => s.id)]);
 }
 
-/** Concepts as submitted, each link kept only when it is a file or symbol id of the map. */
+export const CONCEPT_LIMITS = { count: 50, name: 80, meaning: 300, links: 30 };
+
+/**
+ * Concepts as submitted (repository batch only). Over a limit, unnamed or named twice (any case) →
+ * refused whole; each link is kept only when it is a file or symbol id of the map, once.
+ */
 function checkConcepts(raw: unknown, inMap: Set<string>): Concept[] {
   if (!Array.isArray(raw)) throw new MeaningError(400, 'concepts must be a list');
+  if (raw.length > CONCEPT_LIMITS.count) throw new MeaningError(400, `at most ${CONCEPT_LIMITS.count} concepts`);
+  const names = new Set<string>();
   return raw.map((c: Record<string, unknown>, i) => {
-    if (typeof c?.name !== 'string' || !c.name.trim()) throw new MeaningError(400, `concept ${i + 1}: name must be a non-empty text`);
-    if (typeof c.meaning !== 'string') throw new MeaningError(400, `concept ${i + 1}: meaning must be a text`);
-    const links = Array.isArray(c.links) ? c.links.filter((l): l is string => typeof l === 'string' && inMap.has(l)) : [];
-    return { name: c.name.trim(), meaning: c.meaning, links: [...new Set(links)] };
+    const at = `concept ${i + 1}`;
+    if (typeof c?.name !== 'string' || !c.name.trim()) throw new MeaningError(400, `${at}: name must be a non-empty text`);
+    const name = c.name.trim();
+    if (name.length > CONCEPT_LIMITS.name) throw new MeaningError(400, `${at}: a name is at most ${CONCEPT_LIMITS.name} characters`);
+    if (names.has(name.toLowerCase())) throw new MeaningError(400, `${at}: "${name}" is named twice`);
+    names.add(name.toLowerCase());
+    if (typeof c.meaning !== 'string') throw new MeaningError(400, `${at}: meaning must be a text`);
+    if (c.meaning.length > CONCEPT_LIMITS.meaning) throw new MeaningError(400, `${at}: a meaning is at most ${CONCEPT_LIMITS.meaning} characters`);
+    if (c.links !== undefined && !Array.isArray(c.links)) throw new MeaningError(400, `${at}: links must be a list`);
+    const raw = (c.links ?? []) as unknown[];
+    if (raw.length > CONCEPT_LIMITS.links) throw new MeaningError(400, `${at}: at most ${CONCEPT_LIMITS.links} links`);
+    const links = raw.filter((l): l is string => typeof l === 'string' && inMap.has(l));
+    return { name, meaning: c.meaning, links: [...new Set(links)] };
   });
+}
+
+const MAP_REMOVED = 'the map was removed';
+
+/**
+ * The map is being removed: its run (if any) ends now — the batch it waits for is failed, no further
+ * batch is sent, the cartridge is stopped — and this settles once it has, so the caller can delete
+ * the map's files with nothing left that could write them again.
+ */
+export async function endMeaningFor(mapId: string): Promise<void> {
+  const runId = runningByMap.get(mapId);
+  const live = runId ? runs.get(runId) : undefined;
+  if (!live) return;
+  live.removed = true;
+  live.waiting?.reject(new Error(MAP_REMOVED));
+  await live.done.catch(() => undefined);
 }
 
 // ── what the Atlas shows ─────────────────────────────────────────────────────────────────────

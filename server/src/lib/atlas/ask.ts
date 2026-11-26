@@ -34,7 +34,8 @@ export const MAX_ANSWER = 8000;
 /** Summaries quoted into an Ask prompt, at most (chars): the repository, folders and files first. */
 const ASK_SUMMARY_CHARS = 120_000;
 
-const asks = new Map<string, { ask: Ask; atlasFile: string; resolve: (() => void) | null }>();
+interface AskEntry { ask: Ask; atlasFile: string; resolve: (() => void) | null; reject: ((err: Error) => void) | null; done: Promise<Ask> }
+const asks = new Map<string, AskEntry>();
 
 export function getAsk(mapId: string, askId: string): Ask {
   const a = asks.get(askId);
@@ -63,13 +64,14 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
   }
 
   const ask: Ask = { id: randomUUID(), mapId, question, status: 'pending', evidence: null, text: null, citations: [], dropped: [], summariesMissing: state.summaries.length === 0 };
-  const entry: { ask: Ask; atlasFile: string; resolve: (() => void) | null } = { ask, atlasFile: map.atlasFile, resolve: null };
+  const entry: AskEntry = { ask, atlasFile: map.atlasFile, resolve: null, reject: null, done: Promise.resolve(ask) };
   asks.set(ask.id, entry);
 
   const work = withCartridge(atlasSpec('ask', mapId, repo), async (send) => {
     let timer: NodeJS.Timeout | undefined;
     const answered = new Promise<void>((resolve, reject) => {
       entry.resolve = resolve;
+      entry.reject = reject;
       timer = setTimeout(() => reject(new Error(`the cartridge did not answer within ${Math.round(askMs / 1000)} s`)), askMs);
     });
     answered.catch(() => undefined); // observed below; never an unhandled rejection
@@ -79,6 +81,7 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
     } finally {
       clearTimeout(timer);
       entry.resolve = null;
+      entry.reject = null;
     }
   });
   const done = work.then(
@@ -88,6 +91,7 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
       return { ...ask };
     },
   );
+  entry.done = done;
   return { ask: { ...ask }, done };
 }
 
@@ -117,4 +121,11 @@ export async function submitAnswer(body: Record<string, unknown>): Promise<Ask> 
   entry.resolve = null;
   resolve();
   return { ...a };
+}
+
+/** The map is being removed: every open question about it fails now and its cartridge is stopped. */
+export async function endAsksFor(mapId: string): Promise<void> {
+  const open = [...asks.values()].filter((e) => e.ask.mapId === mapId && e.ask.status === 'pending');
+  for (const e of open) e.reject?.(new Error('the map was removed'));
+  await Promise.all(open.map((e) => e.done.catch(() => undefined)));
 }
