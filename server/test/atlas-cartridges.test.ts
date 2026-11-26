@@ -95,14 +95,14 @@ class FakeChild extends EventEmitter {
 
 function launcherWith(o: { agentAfter?: number; ready?: boolean; dies?: boolean; startTimeoutMs?: number } = {}) {
   const child = new FakeChild();
-  const calls: { spawn?: { cmd: string; args: string[]; cwd: string; env: Record<string, string | undefined> }; trusted: string[]; offline: string[]; sent: [string, string][] } = { trusted: [], offline: [], sent: [] };
+  const calls: { spawn?: { cmd: string; args: string[]; cwd: string; env: Record<string, string | undefined> }; trusted: string[]; restored: string[]; offline: string[]; sent: [string, string][] } = { trusted: [], restored: [], offline: [], sent: [] };
   let polls = 0;
   const l = relayLauncher({
     relayEntry: '/neoncore/agent/relay/index.js',
     spawn: (cmd, args, options) => { calls.spawn = { cmd, args, cwd: options.cwd, env: options.env }; if (o.dies) setTimeout(() => child.emit('exit', 1), 5); return child; },
     findAgent: (pid) => (pid === child.pid && ++polls >= (o.agentAfter ?? 1) ? 'agent-9' : null),
     isReady: () => o.ready ?? true,
-    trust: (dir) => { calls.trusted.push(dir); },
+    trust: (dir) => { calls.trusted.push(dir); return () => { calls.restored.push(dir); }; },
     send: async (id, prompt) => { calls.sent.push([id, prompt]); },
     markOffline: (id) => { calls.offline.push(id); },
     pollMs: 1,
@@ -156,7 +156,7 @@ test('a real spawned relay process is gone after stop', async () => {
     relayEntry: fakeRelay,
     spawn: (cmd, args, options) => { const c = spawn(cmd, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'ignore', 'ignore'] }); pid = c.pid!; return c; },
     findAgent: (p) => (p === pid ? 'agent-real' : null),
-    isReady: () => true, trust: () => {}, send: async () => {}, markOffline: () => {},
+    isReady: () => true, trust: () => () => {}, send: async () => {}, markOffline: () => {},
     pollMs: 5, startTimeoutMs: 5000, killGraceMs: 200,
   });
   const id = await l.start(atlasSpec('meaning', 'm', dir));
@@ -196,4 +196,44 @@ test('review P1: a real relay that ignores SIGTERM is gone when stop() returns',
   await new Promise((r) => setTimeout(r, 100)); // let it install its SIGTERM handler
   await l.stop(id);
   assert.throws(() => process.kill(pid, 0), 'the relay outlived stop()');
+});
+
+
+test('review P1: an atlas launch never leaves a folder trusted that was not trusted before', async () => {
+  // @ts-expect-error — untyped ESM shared with the agent side.
+  const { ensureFolderTrusted, withdrawFolderTrust } = await import('../../agent/lib/folder-trust.mjs');
+  const repo = '/repos/third-party-clone';
+  const trusted = (file: string) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).projects?.[repo]?.hasTrustDialogAccepted === true; } catch { return false; } };
+  const starts: [string, unknown][] = [
+    ['no claude.json', undefined],
+    ['no entry for the repo', { projects: { '/other': { hasTrustDialogAccepted: true } }, keep: 1 }],
+    ['entry not trusted', { projects: { [repo]: { hasTrustDialogAccepted: false, history: ['x'] } } }],
+    ['already trusted', { projects: { [repo]: { hasTrustDialogAccepted: true, history: ['y'] } } }],
+  ];
+  for (const [name, start] of starts) {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'trust-')), 'claude.json');
+    if (start !== undefined) fs.writeFileSync(file, JSON.stringify(start));
+    const before = trusted(file);
+    const granted = ensureFolderTrusted(repo, file);
+    assert.equal(trusted(file), true, `${name}: not trusted during the launch`);
+    assert.equal(granted, !before, `${name}: granted`);
+    if (granted) withdrawFolderTrust(repo, file);
+    assert.equal(trusted(file), before, `${name}: trust after the stop differs from before`);
+    if (start && typeof start === 'object') {
+      const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if ((start as { keep?: number }).keep) assert.equal(after.keep, 1, `${name}: other keys lost`);
+      if ((start as { projects: Record<string, { history?: string[] }> }).projects[repo]?.history) assert.ok(Array.isArray(after.projects[repo].history), `${name}: the project's own state was lost`);
+    }
+  }
+});
+
+test('review P1: the launcher withdraws the trust it granted, on stop and on a failed start', async () => {
+  const { l, calls } = launcherWith({});
+  const id = await l.start(atlasSpec('ask', 'm', '/repos/r'));
+  assert.deepEqual(calls.restored, []);
+  await l.stop(id);
+  assert.deepEqual(calls.restored, ['/repos/r'], 'stop did not withdraw the trust');
+  const failed = launcherWith({ agentAfter: 1e9, startTimeoutMs: 20 });
+  await assert.rejects(failed.l.start(atlasSpec('meaning', 'm', '/repos/f')));
+  assert.deepEqual(failed.calls.restored, ['/repos/f'], 'a failed start did not withdraw the trust');
 });

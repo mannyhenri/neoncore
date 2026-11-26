@@ -38,7 +38,7 @@ import { sendCommandToAgent, noChannel } from '../send-command.js';
 import { relayEntryPath, relayLaunchEnv } from '../open-directory.js';
 import { getServerBaseUrl } from '../server-url.js';
 // @ts-expect-error — untyped ESM shared with the agent side (as open-directory.ts imports it).
-import { ensureFolderTrusted } from '../../../../agent/lib/folder-trust.mjs';
+import { ensureFolderTrusted, withdrawFolderTrust } from '../../../../agent/lib/folder-trust.mjs';
 import { REPO_ROOT } from './jobs.js';
 
 export interface AtlasCartridgeSpec { purpose: 'meaning' | 'ask'; mapId: string; repoPath: string; allowedTools: string[] }
@@ -91,7 +91,8 @@ export interface RelayDeps {
   findAgent(pid: number): string | null;
   /** Its inbox is up: a prompt sent now is delivered. */
   isReady(agentId: string): boolean;
-  trust(dir: string): void;
+  /** Pre-trust the folder for this launch; returns the undo (a no-op when it was already trusted). */
+  trust(dir: string): () => void;
   send(agentId: string, prompt: string): Promise<void>;
   markOffline(agentId: string): void;
   pollMs: number;
@@ -104,7 +105,7 @@ const realDeps = (): RelayDeps => ({
   spawn: (cmd, args, options) => spawnChild(cmd, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'ignore', 'ignore'] }) as ChildProcess,
   findAgent: (pid) => (db.prepare('SELECT id FROM agents WHERE session_id = ? ORDER BY rowid DESC LIMIT 1').get(`relay-${pid}`) as { id: string } | undefined)?.id ?? null,
   isReady: (id) => Number((db.prepare('SELECT inbox_pid FROM agents WHERE id = ?').get(id) as { inbox_pid?: number } | undefined)?.inbox_pid ?? 0) > 0,
-  trust: (dir) => ensureFolderTrusted(dir),
+  trust: (dir) => (ensureFolderTrusted(dir) ? () => withdrawFolderTrust(dir) : () => {}),
   send: async (id, prompt) => {
     const cmd = sendCommandToAgent(id, prompt, false, undefined, { standard: false });
     if (!cmd) throw new Error('the atlas cartridge no longer exists');
@@ -118,7 +119,7 @@ const realDeps = (): RelayDeps => ({
 
 export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridges {
   const deps = { ...realDeps(), ...overrides };
-  const live = new Map<string, { child: Spawned; exit: Promise<void>; mcpFile: string }>();
+  const live = new Map<string, { child: Spawned; exit: Promise<void>; mcpFile: string; untrust: () => void }>();
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   /**
    * End the relay and wait until it HAS exited (review P1): SIGTERM — the unprotected relay then ends
@@ -140,7 +141,8 @@ export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridg
 
   return {
     async start(spec) {
-      deps.trust(spec.repoPath);
+      // Trusted for this launch only (review P1): the trust it grants is withdrawn when it ends.
+      const untrust = deps.trust(spec.repoPath);
       const mcpFile = path.join(os.tmpdir(), `neoncore-atlas-mcp-${randomUUID()}.json`);
       fs.writeFileSync(mcpFile, JSON.stringify(mcpConfig()), { mode: 0o600 });
       let exited = false;
@@ -152,6 +154,7 @@ export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridg
         child = deps.spawn(process.execPath, [deps.relayEntry, '--', ...claudeArgs(spec, mcpFile)], { cwd: spec.repoPath, env });
       } catch (err) {
         fs.rmSync(mcpFile, { force: true });
+        untrust();
         throw new Error(`could not start the atlas cartridge's relay: ${err instanceof Error ? err.message : err}`);
       }
       const exit = new Promise<void>((r) => child.once('exit', () => { exited = true; r(); }));
@@ -159,11 +162,12 @@ export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridg
       let agentId: string | null = null;
       while (Date.now() < deadline && !exited) {
         agentId ??= child.pid ? deps.findAgent(child.pid) : null;
-        if (agentId && deps.isReady(agentId)) { live.set(agentId, { child, exit, mcpFile }); return agentId; }
+        if (agentId && deps.isReady(agentId)) { live.set(agentId, { child, exit, mcpFile, untrust }); return agentId; }
         await sleep(deps.pollMs);
       }
       await kill(child, exit);
       fs.rmSync(mcpFile, { force: true });
+      untrust();
       if (agentId) deps.markOffline(agentId);
       throw new Error(exited
         ? 'the atlas cartridge\'s relay exited before it could start'
@@ -179,6 +183,7 @@ export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridg
       live.delete(id);
       await kill(c.child, c.exit);
       fs.rmSync(c.mcpFile, { force: true });
+      c.untrust();
       deps.markOffline(id);
     },
   };

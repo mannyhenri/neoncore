@@ -25,6 +25,8 @@ import path from 'path';
  *
  * @param {string} repoPath Absolute path of the cartridge directory being launched.
  * @param {string} [claudeJsonPath] Override for ~/.claude.json (tests only).
+ * @returns {boolean} true when THIS call granted the trust (it was not trusted before) — the caller
+ *   can then take it back with withdrawFolderTrust; false when it was already trusted or untouched.
  */
 export function ensureFolderTrusted(repoPath, claudeJsonPath) {
   const target = claudeJsonPath || path.join(os.homedir(), '.claude.json');
@@ -34,9 +36,9 @@ export function ensureFolderTrusted(repoPath, claudeJsonPath) {
       try {
         data = JSON.parse(fs.readFileSync(target, 'utf-8'));
       } catch {
-        return; // unparseable — leave it alone rather than clobber it
+        return false; // unparseable — leave it alone rather than clobber it
       }
-      if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
     }
 
     const projects = data.projects && typeof data.projects === 'object' && !Array.isArray(data.projects)
@@ -48,7 +50,7 @@ export function ensureFolderTrusted(repoPath, claudeJsonPath) {
 
     // Already trusted: do not rewrite. Claude Code writes this file constantly, and a pointless
     // read-modify-write is a chance to lose whatever it wrote between our read and our write.
-    if (existing.hasTrustDialogAccepted === true) return;
+    if (existing.hasTrustDialogAccepted === true) return false;
 
     projects[repoPath] = { ...existing, hasTrustDialogAccepted: true };
     data.projects = projects;
@@ -56,5 +58,31 @@ export function ensureFolderTrusted(repoPath, claudeJsonPath) {
     const tmp = `${target}.neoncore-tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
     fs.renameSync(tmp, target);
-  } catch { /* best-effort: never block a launch */ }
+    return true;
+  } catch { return false; /* best-effort: never block a launch */ }
+}
+
+/**
+ * Take back trust that ensureFolderTrusted granted (CodeAtlas's read-only cartridges, which must not
+ * leave a mapped repo — possibly a clone of someone else's code — trusted for later normal sessions).
+ * Sets hasTrustDialogAccepted back to false and keeps everything else Claude Code wrote there. Same
+ * rules: best-effort, atomic, and an unparseable file is left exactly as found.
+ *
+ * @param {string} repoPath Absolute path of the folder.
+ * @param {string} [claudeJsonPath] Override for ~/.claude.json (tests only).
+ */
+export function withdrawFolderTrust(repoPath, claudeJsonPath) {
+  const target = claudeJsonPath || path.join(os.homedir(), '.claude.json');
+  try {
+    if (!fs.existsSync(target)) return;
+    let data;
+    try { data = JSON.parse(fs.readFileSync(target, 'utf-8')); } catch { return; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const existing = data.projects?.[repoPath];
+    if (!existing || typeof existing !== 'object' || existing.hasTrustDialogAccepted !== true) return;
+    data.projects[repoPath] = { ...existing, hasTrustDialogAccepted: false };
+    const tmp = `${target}.neoncore-tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
+    fs.renameSync(tmp, target);
+  } catch { /* best-effort */ }
 }
