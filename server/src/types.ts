@@ -612,6 +612,8 @@ export type ServerToClientEvents = {
   qa_run_updated: (data: unknown) => void;
   // CodeAtlas (lib/atlas/store.ts): a map row changed — the row, or { id, removed: true }.
   atlas_map_updated: (data: unknown) => void;
+  // CodeAtlas meaning (lib/atlas/meaning.ts): a run ended or a map was re-mapped — { mapId, stale, run? }.
+  atlas_meaning_updated: (data: unknown) => void;
   qa_finding_added: (data: unknown) => void;
   qa_repair_added: (data: unknown) => void;
   // Bug Triage (lib/triage/): an issue moved; a step went into its audit log.

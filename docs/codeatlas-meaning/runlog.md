@@ -78,3 +78,15 @@ Acceptance: repo text (source and summaries) only inside <repo-data>, never able
 - `npm test -w @neoncore/server` → `tests 2029 · pass 2028 · fail 1` (pre-existing fleet token only). codeatlas and dashboard untouched.
 - Measure: `ac-1-smooth-5000` → `p95 frame time 16.8 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T6 — Run: estimate/cancel/run/runs routes, cap, timeouts, meaning submit + MCP tool, GET /meaning, socket event (development; start 0d6598f)
+Acceptance: the sets in server/test/atlas-meaning-run.test.ts — stop reasons {done, cap, timeout, send failure, start failure} each end the run, keep what was submitted and leave no cartridge running (one that never started is never stopped); cap {0, below batch 1, exactly batch 1, unlimited} → {0, 0, 1, all} batches with no cartridge when nothing fits; submissions {unknown run, not the current batch, a missing item, an extra item, an empty field} refused with nothing stored; estimates {unknown map, another map's estimate, unknown estimate, a map on another machine}. Moves AC-1..AC-5 (server halves).
+- Red: `node --import tsx --test test/atlas-meaning-run.test.ts` → `Cannot find module …/meaning.ts`.
+- Change: server/src/lib/atlas/meaning.ts (estimate, cancelEstimate, startRun with lazy cartridge start, per-batch timeout, cap check per prompt, submitBatch with exact-item validation and concept-link filtering, meaningOf, announceMeaning; the codeatlas meaning store reached by dynamic import like starmap.ts), sources.ts `localRepoOf`, routes in atlas.ts (+ MeaningError → status; a finished map job announces the stale count), types.ts `atlas_meaning_updated`, mcp-server.ts `neoncore_submit_atlas_meaning` (thin POST like submit_design), docs/local-model-routing.md row (T2).
+- Correction while going green: my own test expected the manual-submit run to stop early, but the fake answers later batches once switched to 'answer' → the run finishes; test now expects 'done' with every item.
+- Green: atlas-meaning-run → `pass 4 · fail 0`; function-registry-coverage → `pass 4`.
+- Acceptance (server halves): ac-1-estimate, ac-2-run, ac-3-cache, ac-4-stale, ac-5-cap → all exit 0. (Playwright halves wait on the dashboard: T10/T11.)
+- `npx tsc --noEmit -p tsconfig.json` (server) → 0 errors (after declaring atlas_meaning_updated in types.ts).
+- `npm test -w @neoncore/server` → `tests 2033 · pass 2032 · fail 1` (pre-existing fleet token only). Earlier locked: codeatlas-map ac-4, ac-8 and codeatlas-starmap ac-2 exit 0.
+- Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
+- Verdict: DONE.

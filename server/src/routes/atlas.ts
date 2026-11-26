@@ -6,6 +6,12 @@
  *   POST   /:id/refresh    map it again (only what changed is re-read)
  *   DELETE /:id            remove the atlas file, any git-URL clone and the row
  *   GET    /:id/starmap    the starmap of a ready map (docs/codeatlas-starmap): read-only; 404 unknown, 409 not ready
+ * Meaning (docs/codeatlas-meaning; contract: acceptance/codeatlas-meaning/helpers.ts):
+ *   POST   /:id/meaning/estimate               → 201 estimate; starts nothing
+ *   POST   /:id/meaning/estimate/:eid/cancel   → that estimate can never run
+ *   POST   /:id/meaning/run {estimateId}       → 202 run (?wait=1: 200 once it ended)
+ *   GET    /:id/meaning/runs/:runId · GET /:id/meaning (summaries, concepts, stale)
+ *   POST   /meaning/submit                     what the cartridge's neoncore_submit_atlas_meaning calls
  * `?wait=1` on POST, GET /:id and refresh answers once the map is ready or failed; without it the
  * answer is immediate (202 while mapping). Nothing maps in the background.
  */
@@ -17,6 +23,7 @@ import { cancelJob, jobFor, startMapJob } from '../lib/atlas/jobs.js';
 import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
 import { atlasFilesOf } from '../lib/atlas/paths.js';
 import { buildStarmap, StarmapUnavailable } from '../lib/atlas/starmap.js';
+import { announceMeaning, cancelEstimate, estimate, getRun, meaningOf, MeaningError, startRun, submitBatch } from '../lib/atlas/meaning.js';
 
 const router = Router();
 
@@ -31,7 +38,11 @@ export function bodyToSource(body: Record<string, unknown>): AtlasSource {
 const wants = (req: Request) => req.query.wait === '1' || req.query.wait === 'true';
 
 function start(map: AtlasMap): Promise<AtlasMap> {
-  return jobFor(map.id) ?? startMapJob(map.id, () => SOURCE_HANDLERS[map.source.kind].prepare(map));
+  const running = jobFor(map.id);
+  if (running) return running;
+  // A new map may change which summaries are stale: the Atlas hears the new count. Nothing runs.
+  return startMapJob(map.id, () => SOURCE_HANDLERS[map.source.kind].prepare(map))
+    .then((m) => { void announceMeaning(m.id).catch(() => undefined); return m; });
 }
 
 /** Answer with the finished map (wait) or the current row (202 while a job runs). */
@@ -43,6 +54,26 @@ async function answer(req: Request, res: Response, id: string, job: Promise<Atla
 }
 
 router.get('/', (_req, res) => { res.json(listMaps()); });
+
+// ── meaning ──────────────────────────────────────────────────────────────────────────────────
+router.post('/meaning/submit', asyncRoute(async (req, res) => { res.json(await submitBatch(req.body ?? {})); }));
+
+router.post('/:id/meaning/estimate', asyncRoute(async (req, res) => { res.status(201).json(await estimate(String(req.params.id))); }));
+
+router.post('/:id/meaning/estimate/:eid/cancel', (req, res) => {
+  cancelEstimate(String(req.params.id), String(req.params.eid));
+  res.json({ ok: true });
+});
+
+router.post('/:id/meaning/run', asyncRoute(async (req, res) => {
+  const { run, done } = await startRun(String(req.params.id), req.body?.estimateId);
+  if (wants(req)) { res.status(200).json(await done); return; }
+  res.status(202).json(run);
+}));
+
+router.get('/:id/meaning/runs/:runId', (req, res) => { res.json(getRun(String(req.params.id), String(req.params.runId))); });
+
+router.get('/:id/meaning', asyncRoute(async (req, res) => { res.json(await meaningOf(String(req.params.id))); }));
 
 router.post('/', asyncRoute(async (req, res) => {
   const map = createMap(bodyToSource(req.body));
@@ -93,6 +124,7 @@ router.delete('/:id', asyncRoute(async (req, res) => {
 // A bad source is the caller's mistake: 400 with the reason, as JSON, wherever this router is mounted.
 router.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
   if (err instanceof AtlasError && !res.headersSent) { res.status(400).json({ error: err.message }); return; }
+  if (err instanceof MeaningError && !res.headersSent) { res.status(err.status).json({ error: err.message }); return; }
   next(err);
 });
 

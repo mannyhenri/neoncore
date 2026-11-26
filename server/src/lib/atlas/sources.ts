@@ -25,6 +25,13 @@ const urlOf = (map: AtlasMap) => (map.source as Extract<AtlasSource, { kind: 'gi
 const cloneOf = (map: AtlasMap) => map.clonePath || cloneDirFor(map.id);
 const onMachine = (map: AtlasMap) => map.source as Extract<AtlasSource, { kind: 'machine' }>;
 
+/** Where a map's code is on THIS machine — a folder, or a git URL's clone; null for another machine's repo. */
+export function localRepoOf(map: AtlasMap): string | null {
+  if (map.source.kind === 'path') return pathOf(map);
+  if (map.source.kind === 'git') return cloneOf(map);
+  return null;
+}
+
 export const SOURCE_HANDLERS: Record<AtlasSource['kind'], SourceHandler> = {
   path: {
     prepare: async (map) => ({ repoPath: pathOf(map) }),
