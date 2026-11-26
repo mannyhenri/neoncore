@@ -19,7 +19,7 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 | T9 | Client types and calls; `atlas_meaning_token_cap` validation | DONE | 4a3627a | AC-1, AC-5 (supports the UI) |
 | T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | DONE | 0eb531f | AC-1, AC-2, AC-4 (Playwright halves) |
 | T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | DONE | 8139815 | AC-6, AC-7 |
-| T12 | Full verification + DESIGN.md note | DONE | (this commit) | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
+| T12 | Full verification + DESIGN.md note | DONE | abbece8 | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
 
 ## Log
 - 2026-11-26 — Plan written (Phase 2). 12 tasks TODO. Baseline: 8/8 locked tests failing before any work.

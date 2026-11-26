@@ -167,3 +167,24 @@ Acceptance: the 8 locked commands exactly as the contract lists them; codeatlas,
 
 ## Final
 DONE 12/12 (T1–T12), blocked 0, skipped 0. Locked acceptance 8/8 green on contract v1 (unchanged). codeatlas 130/130, server 2043/2044 (fleet token, pre-existing), dashboard 2257/2257. AC-1 p95 16.7 → 16.8 ms (noise), max 16.8 ms; target MET.
+
+## Audit (Phase 3 run audit, 2026-11-26, at HEAD after abbece8)
+- Tasks: 12/12 DONE (T1–T12), 0 skipped, 0 blocked, 0 outstanding. One scoped commit per task, all by manny@algofields.com, none with a co-author line: 867114a, 8f7287e, 864661d, ddfdef2, 0d6598f, a3cc554, 70e8b1c, 9d91bb3, 4a3627a, 0eb531f, 8139815, abbece8. Every file each one touches is under docs/, acceptance/codeatlas-meaning/, packages/codeatlas/, packages/client/, server/src/, server/test/, dashboard/src/ or agent/runner/codeatlas/ (checked with `git show --name-only`). The worklog heartbeat commits in between come from another process, not this run.
+- Retained tree: no uncommitted changes to any task file. The reported values below come from HEAD, not from an experiment, since there were no optimisation experiments.
+- TESTS at HEAD:
+  - `npm test -w @neoncore/codeatlas` → `Test Files 20 passed (20) · Tests 130 passed (130)`.
+  - `npm test -w @neoncore/server` → `tests 2044 · pass 2043 · fail 1`: the pre-existing fleet token test.
+  - `npm test -w @neoncore/dashboard` at load average 204 → `Tests 1 failed | 2256 passed (2257)`: AtlasAsk › "sends the question… lights and flies through them" `Test timed out in 5000ms`. Rerun alone three times → `Tests 5 passed (5)` each time.
+- The 8 contract commands at HEAD, each run exactly as locked → AC-1:0 AC-2:0 AC-3:0 AC-4:0 AC-5:0 AC-6:0 AC-7:0 AC-8:0. A first attempt returned 127 for all of them; that was a zsh word-splitting slip in my own loop, not a test result.
+- Metric: METRIC is a no-regression guard on every product task (T2–T12, 11 tasks); T1 changed no product code (marked not applicable).
+  - All 11 readings use the same MEASURE command on the same fixed workload (synthetic 5,000 files, 1 s warm-up, 5 s scripted pan and zoom), with readings of 16.7–16.8 ms p95 and 16.8 ms max.
+  - This audit at HEAD: `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms` (load 10).
+  - Baseline 16.7 ms (CodeAtlas 2 T13) → final 16.7 ms. Target p95 ≤ 33 ms and max ≤ 100 ms: MET.
+  - No optimisation experiments: no TASK_TARGET was missed, so there are no keep/revert decisions.
+- Evidence gaps (minor):
+  1. Each reading records the summary line (frames, p95, max), not the raw per-frame samples.
+  2. The machine and browser are not restated per entry; it is the same Mac as the CodeAtlas 2 runlog header (Chromium headless, ANGLE Metal), and only T12 notes the load.
+  3. The progress row for T12 said "(this commit)"; it now reads abbece8.
+- Issues for review:
+  1. AtlasAsk.test.tsx "sends the question… lights and flies through them" waits on real flight timers (2 × (FLIGHT_MS + DWELL_MS)) inside the default 5 s test budget, so it times out under heavy machine load. It is a test-robustness gap, not a product failure: it passes alone 3 of 3.
+  2. acceptance/codeatlas-meaning/test-results/ (untracked Playwright output) was left in place. A removal was refused by a safety check in this session, and it is left for the person.
