@@ -93,13 +93,13 @@ class FakeChild extends EventEmitter {
   }
 }
 
-function launcherWith(o: { agentAfter?: number; ready?: boolean; dies?: boolean; startTimeoutMs?: number } = {}) {
+function launcherWith(o: { agentAfter?: number; ready?: boolean; dies?: boolean; spawnThrows?: boolean; startTimeoutMs?: number } = {}) {
   const child = new FakeChild();
   const calls: { spawn?: { cmd: string; args: string[]; cwd: string; env: Record<string, string | undefined> }; trusted: string[]; restored: string[]; offline: string[]; sent: [string, string][] } = { trusted: [], restored: [], offline: [], sent: [] };
   let polls = 0;
   const l = relayLauncher({
     relayEntry: '/neoncore/agent/relay/index.js',
-    spawn: (cmd, args, options) => { calls.spawn = { cmd, args, cwd: options.cwd, env: options.env }; if (o.dies) setTimeout(() => child.emit('exit', 1), 5); return child; },
+    spawn: (cmd, args, options) => { calls.spawn = { cmd, args, cwd: options.cwd, env: options.env }; if (o.spawnThrows) throw new Error('spawn EACCES'); if (o.dies) setTimeout(() => child.emit('exit', 1), 5); return child; },
     findAgent: (pid) => (pid === child.pid && ++polls >= (o.agentAfter ?? 1) ? 'agent-9' : null),
     isReady: () => o.ready ?? true,
     trust: (dir) => { calls.trusted.push(dir); return () => { calls.restored.push(dir); }; },
@@ -236,4 +236,29 @@ test('review P1: the launcher withdraws the trust it granted, on stop and on a f
   const failed = launcherWith({ agentAfter: 1e9, startTimeoutMs: 20 });
   await assert.rejects(failed.l.start(atlasSpec('meaning', 'm', '/repos/f')));
   assert.deepEqual(failed.calls.restored, ['/repos/f'], 'a failed start did not withdraw the trust');
+});
+
+
+test('review P1 (gate): the trust a launch granted is withdrawn exactly once on EVERY way the launch ends', async () => {
+  const exits: [string, Parameters<typeof launcherWith>[0], boolean][] = [
+    ['spawn throws', { spawnThrows: true }, false],
+    ['the relay exits before registering', { dies: true, agentAfter: 1e9 }, false],
+    ['it never registers', { agentAfter: 1e9, startTimeoutMs: 20 }, false],
+    ['it never opens its inbox', { ready: false, startTimeoutMs: 20 }, false],
+    ['it starts and is stopped', {}, true],
+  ];
+  for (const [name, o, starts] of exits) {
+    const { l, calls } = launcherWith(o);
+    const dir = `/repos/${name.replace(/\W+/g, '-')}`;
+    if (starts) {
+      const id = await l.start(atlasSpec('meaning', 'm', dir));
+      assert.deepEqual(calls.restored, [], `${name}: trust withdrawn while running`);
+      await l.stop(id);
+      await l.stop(id);
+    } else {
+      await assert.rejects(l.start(atlasSpec('meaning', 'm', dir)), undefined, name);
+    }
+    assert.deepEqual(calls.trusted, [dir], `${name}: trusted`);
+    assert.deepEqual(calls.restored, [dir], `${name}: the trust it granted was not withdrawn exactly once`);
+  }
 });
