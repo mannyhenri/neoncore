@@ -9,6 +9,7 @@
  *   kept         the stored edges and external-call counts of every other file
  *   history      always mined again (one git log pass), so a new commit always reaches it
  */
+import { hashSpan } from './files.ts';
 import { computeGraph } from './graph.ts';
 import { mineHistory } from './history.ts';
 import { fingerprint as fingerprintOf, fingerprintKey, type Fingerprint } from './fingerprint.ts';
@@ -86,7 +87,9 @@ export async function collect(repoPath: string, prev?: StoredFacts, fp?: Fingerp
       commits: h.commits, authors: h.authors, mainAuthorShare: h.mainAuthorShare, firstSeen: h.firstSeen, lastChanged: h.lastChanged,
     };
   });
-  const symbols: SymbolRecord[] = symbolFacts.map((s) => ({ ...s, fanIn: graph.symbols[s.id].fanIn, fanOut: graph.symbols[s.id].fanOut }));
+  const symbols: SymbolRecord[] = symbolFacts.map((s) => ({
+    ...s, fanIn: graph.symbols[s.id].fanIn, fanOut: graph.symbols[s.id].fanOut, hash: hashSpan(project.text(s.file), s.line, s.endLine),
+  }));
 
   return {
     parsed: project.parsed,

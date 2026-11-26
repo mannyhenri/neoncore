@@ -74,7 +74,7 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
         schemaVersion: SCHEMA_VERSION,
         meta: { source: { kind: 'machine' }, builtFromCommit: 'c'.repeat(40), fingerprint: 'fp-remote', warnings: [], isGit: true, shallow: false },
         files: [{ path: 'a.py', language: 'py', hash: 'h', loc: 2, complexity: 3, fanIn: 0, fanOut: 0, externalCalls: 0, commits: 4, authors: 1, mainAuthorShare: 1, firstSeen: 1, lastChanged: 2 }],
-        symbols: [{ id: 'a.py#f', file: 'a.py', name: 'f', kind: 'function', line: 1, endLine: 2, loc: 2, complexity: 3, fanIn: 0, fanOut: 0 }],
+        symbols: [{ id: 'a.py#f', file: 'a.py', name: 'f', kind: 'function', line: 1, endLine: 2, loc: 2, complexity: 3, fanIn: 0, fanOut: 0, hash: 's-f' }],
         edges: [{ from: 'a.py#f', to: null, kind: 'call', certainty: 'unresolved' }],
         commits: [], changes: [], coupling: [],
       };

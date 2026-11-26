@@ -11,7 +11,7 @@ import { machineCall } from '../repo-access.js';
 import type { RepoOpRequest, RepoOpResult } from '../../types.js';
 
 /** The atlas records version this server writes — packages/codeatlas SCHEMA_VERSION (pinned by a test). */
-export const ATLAS_SCHEMA_VERSION = 1;
+export const ATLAS_SCHEMA_VERSION = 2;
 const COLLECT_TIMEOUT_MS = 15 * 60_000;
 const OP_TIMEOUT_MS = 60_000;
 

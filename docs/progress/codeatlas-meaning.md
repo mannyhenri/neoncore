@@ -8,8 +8,8 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 
 | ID | Title | Status | Commit | Notes |
 |---|---|---|---|---|
-| T1 | Commit the contract and the plan; record the red baseline | DONE | (this commit) | AC-1..AC-8 all red (ERR_MODULE_NOT_FOUND server/src/lib/atlas/cartridges.ts) |
-| T2 | Per-symbol content hash, SCHEMA_VERSION 2 | TODO | | AC-3, AC-4. sha256 of lines line..endLine; TS + Python plugins; codeatlas symbol-hash test |
+| T1 | Commit the contract and the plan; record the red baseline | DONE | 867114a | AC-1..AC-8 all red (ERR_MODULE_NOT_FOUND server/src/lib/atlas/cartridges.ts) |
+| T2 | Per-symbol content hash, SCHEMA_VERSION 2 | DONE | (this commit) | AC-3, AC-4. sha256 of lines line..endLine; TS + Python plugins; codeatlas symbol-hash test |
 | T3 | Meaning sidecar `<id>.meaning.db`: tables, Merkle folder/repo hashes, computed stale, removed with the map | TODO | | AC-2, AC-3, AC-4. atlasFilesOf includes it; meaning-store test |
 | T4 | `setAtlasCartridges` seam + restricted relay launcher; stop on every exit | TODO | | AC-1, AC-8. Launcher args per plan D3; atlas-cartridges test (every exit path) |
 | T5 | prompt.ts (repoData escaping, preamble, blocks), batch planner, estimate | TODO | | AC-1, AC-5, AC-8. chars/4 from stats; atlas-prompt + atlas-meaning-batches tests |
@@ -24,3 +24,4 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 ## Log
 - 2026-11-26 — Plan written (Phase 2). 12 tasks TODO. Baseline: 8/8 locked tests failing before any work.
 - 2026-11-26 — T1 DONE. Locked files committed unchanged (sha256 prefixes in runlog); red baseline 7 node tests exit 1 + 5 Playwright specs failed, all on the missing cartridges.ts. 11 tasks remain.
+- 2026-11-26 — T2 DONE. symbols.hash = sha256(lines line..endLine), SCHEMA_VERSION 2, runner bundle rebuilt; codeatlas 124/124, server atlas 57/57, AC-1 p95 16.8 ms. 10 tasks remain.

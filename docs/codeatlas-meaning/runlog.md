@@ -22,3 +22,17 @@ Acceptance: the locked files and plan docs committed byte-for-byte; red baseline
 - Locked file sha256 (prefix) at commit: 8a55aefe87ce ac-1-estimate.spec.ts; bd2f2d00bbb6 ac-1-estimate.test.ts; 2cedca3d531a ac-2-inspector.spec.ts; d0a1acdb6ab0 ac-2-run.test.ts; d6cec16ac984 ac-3-cache.test.ts; 95493ea073ba ac-4-stale.spec.ts; 70b0321d41a0 ac-4-stale.test.ts; d0bde28ae263 ac-5-cap.test.ts; 5d8adaf08f1f ac-6-citations.spec.ts; 66289c4f7285 ac-6-citations.test.ts; dafb0f7fe27a ac-7-flight.spec.ts; 497225cabe09 ac-8-repo-is-data.test.ts; 367fdb681970 helpers.ts; 609158e6c5fb package.json; 3e5f12716035 playwright.config.ts; 3787b73279fa ui.ts (all under acceptance/codeatlas-meaning/)
 - Playwright's test-results/ output (not part of the contract) removed, not committed.
 - Verdict: DONE. Metric not applicable (no product code).
+
+### T2 — Per-symbol content hash, SCHEMA_VERSION 2 (development; start 867114a)
+Acceptance: every symbol carries sha256 of its own lines line..endLine; line shifts change no hash; an edit changes exactly the symbols whose span holds it; moves AC-3, AC-4 (stale keys).
+- Red: `npx vitest run test/symbol-hash.test.ts` (packages/codeatlas) → 2 failed: `src/config.ts#DEFAULT_REGION: expected undefined to be '181eaee7…'`; `editing inside src/config.ts#region: expected [] to deeply equal [ 'src/config.ts#region' ]`.
+- Change: `hashSpan()` (files.ts), `SymbolRecord.hash` + `SCHEMA_VERSION = 2` (records.ts), computed in collect.ts from the file text, `symbols.hash` column (store.ts); server `ATLAS_SCHEMA_VERSION = 2` (machine.ts); runner bundle rebuilt `node scripts/build-codeatlas-runner.mjs` → `source c1c2d793d6d3`. Hand-written test records gained a hash (store/worker tests); atlas-jobs test records use ATLAS_SCHEMA_VERSION instead of a literal 1.
+- Green: same command → `✓ test/symbol-hash.test.ts (3 tests)` (every symbol of the TS and Python practice repos; shift; every multi-line function/method edited).
+- `npm test -w @neoncore/codeatlas` → `Test Files 19 passed (19) · Tests 124 passed (124)`.
+- `node --import tsx --test test/atlas-*.test.ts` (server) → `tests 57 · pass 57`.
+- `npm test -w @neoncore/server` (run in parallel with the dashboard suite) → `tests 2017 · pass 2014 · fail 3`: the pre-existing fleet token test (needs the person), plus `1,000 new files … place quickly` and `openInTerminal launches with a hostile context` (timing under load). Rerun alone: `node --import tsx --test test/atlas-layout-review.test.ts test/no-shell-injection.test.ts` → `tests 8 · pass 8`.
+- `npm test -w @neoncore/dashboard` → under parallel load 8 failed / 2221; alone `Test Files 147 passed (147) · Tests 2229 passed (2229)` (T2 touches no dashboard code).
+- Earlier locked suites still green: acceptance/codeatlas-map ac-1…ac-9 all exit 0; codeatlas-starmap ac-2, ac-3 exit 0.
+- Measure: `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms` (reference 16.7 ms; within noise, target ≤ 33 MET).
+- Note: existing atlases of schema 1 map again from scratch on their next index (existing behaviour, incremental.test "another schema version"); runners on other machines need their setup re-run to send version 2 (the server says so: "runner out of date").
+- Verdict: DONE.

@@ -28,8 +28,8 @@ function records(overrides: Partial<AtlasRecords> = {}): AtlasRecords {
       { path: 'ünï/c.py', language: 'py', hash: 'h-c', loc: 1, complexity: 1, fanIn: 0, fanOut: 0, externalCalls: 0, commits: 1, authors: 1, mainAuthorShare: 1, firstSeen: 300, lastChanged: 300 },
     ],
     symbols: [
-      { id: 'a.ts#f', file: 'a.ts', name: 'f', kind: 'function', line: 1, endLine: 5, loc: 5, complexity: 3, fanIn: 0, fanOut: 1 },
-      { id: 'b.ts#K', file: 'b.ts', name: 'K', kind: 'class', line: 1, endLine: 3, loc: 3, complexity: 1, fanIn: 1, fanOut: 0 },
+      { id: 'a.ts#f', file: 'a.ts', name: 'f', kind: 'function', line: 1, endLine: 5, loc: 5, complexity: 3, fanIn: 0, fanOut: 1, hash: 's-f' },
+      { id: 'b.ts#K', file: 'b.ts', name: 'K', kind: 'class', line: 1, endLine: 3, loc: 3, complexity: 1, fanIn: 1, fanOut: 0, hash: 's-K' },
     ],
     edges: [
       { from: 'a.ts', to: 'b.ts', kind: 'import', certainty: 'resolved' },
@@ -52,7 +52,7 @@ describe('atlas store', () => {
     expect(a.summary).toEqual({ files: 3, symbols: 2, connections: 4 });
     expect(a.builtFrom).toEqual({ commit: sha(1) });
     expect(a.files.map((f) => [f.path, f.commits])).toEqual([['a.ts', 5], ['b.ts', 2], ['ünï/c.py', 1]]);
-    expect(a.symbols.map((s) => [s.id, s.file, s.name, s.kind])).toEqual([['a.ts#f', 'a.ts', 'f', 'function'], ['b.ts#K', 'b.ts', 'K', 'class']]);
+    expect(a.symbols.map((s) => [s.id, s.file, s.name, s.kind, s.hash])).toEqual([['a.ts#f', 'a.ts', 'f', 'function', 's-f'], ['b.ts#K', 'b.ts', 'K', 'class', 's-K']]);
     expect(a.edges).toEqual(records().edges);
     expect(a.cycles).toEqual([['a.ts', 'b.ts']]);
     expect(a.hotspots).toEqual([{ file: 'a.ts', score: 20 }, { file: 'b.ts', score: 2 }, { file: 'ünï/c.py', score: 1 }]);

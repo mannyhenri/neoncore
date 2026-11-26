@@ -78,3 +78,13 @@ export async function listSourceFiles(root: string): Promise<SourceListing> {
 export function hashText(text: string): string {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
+
+/**
+ * A symbol's content hash: the sha256 of its own source lines line..endLine (1-based, inclusive).
+ * Lines moving up or down leave it alone; an edit inside the span changes it — and the hash of every
+ * symbol whose span holds that line (a method's class), and no other. The meaning layer keys a
+ * function's summary on it (docs/codeatlas-meaning/plan.md D2).
+ */
+export function hashSpan(text: string, line: number, endLine: number): string {
+  return hashText(text.split('\n').slice(line - 1, endLine).join('\n'));
+}

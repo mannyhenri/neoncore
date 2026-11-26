@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createMap, getMap } from '../src/lib/atlas/store.ts';
 import { startMapJob, jobFor, workerCommand, WORKER_MODES, REPO_ROOT } from '../src/lib/atlas/jobs.ts';
+import { ATLAS_SCHEMA_VERSION } from '../src/lib/atlas/machine.ts';
 
 const ATLAS = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-jobs-')));
 process.env.NEONCORE_ATLAS_DIR = ATLAS;
@@ -78,7 +79,7 @@ test('one job per map: a second start while it runs gets the same promise; the r
 test('records from a runner are written without reading any repo', async () => {
   const map = createMap({ kind: 'machine', machineId: 'box', path: '/far/away' });
   const records = {
-    schemaVersion: 1,
+    schemaVersion: ATLAS_SCHEMA_VERSION,
     meta: { builtFromCommit: 'c'.repeat(40), fingerprint: 'fp-remote', warnings: [], isGit: true, shallow: false },
     files: [{ path: 'x.py', language: 'py', hash: 'h', loc: 1, complexity: 2, fanIn: 0, fanOut: 0, externalCalls: 0, commits: 3, authors: 1, mainAuthorShare: 1, firstSeen: 1, lastChanged: 2 }],
     symbols: [], edges: [], commits: [], changes: [], coupling: [],
@@ -188,7 +189,7 @@ test('every job kind writes the map source into the atlas (a folder map, and rec
 
   const remote = createMap({ kind: 'machine', machineId: 'box-src', path: '/far/repo' });
   const records = {
-    schemaVersion: 1, meta: { builtFromCommit: null, fingerprint: 'fp-src', warnings: [], isGit: false, shallow: false },
+    schemaVersion: ATLAS_SCHEMA_VERSION, meta: { builtFromCommit: null, fingerprint: 'fp-src', warnings: [], isGit: false, shallow: false },
     files: [], symbols: [], edges: [], commits: [], changes: [], coupling: [],
   };
   const r = await startMapJob(remote.id, { records });

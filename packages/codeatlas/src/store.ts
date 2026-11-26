@@ -24,7 +24,7 @@ CREATE TABLE files (path TEXT PRIMARY KEY, language TEXT NOT NULL, hash TEXT NOT
   fan_in INTEGER NOT NULL, fan_out INTEGER NOT NULL, external_calls INTEGER NOT NULL,
   commits INTEGER NOT NULL, authors INTEGER NOT NULL, main_author_share REAL NOT NULL, first_seen INTEGER, last_changed INTEGER);
 CREATE TABLE symbols (id TEXT PRIMARY KEY, file TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
-  loc INTEGER NOT NULL, complexity INTEGER NOT NULL, fan_in INTEGER NOT NULL, fan_out INTEGER NOT NULL);
+  loc INTEGER NOT NULL, complexity INTEGER NOT NULL, fan_in INTEGER NOT NULL, fan_out INTEGER NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX symbols_file ON symbols(file);
 CREATE TABLE edges (seq INTEGER PRIMARY KEY, from_id TEXT NOT NULL, to_id TEXT, kind TEXT NOT NULL, certainty TEXT NOT NULL);
 CREATE INDEX edges_from ON edges(from_id);
@@ -53,8 +53,8 @@ export function writeRecords(atlasPath: string, r: AtlasRecords): void {
       for (const [k, v] of Object.entries(r.meta)) meta.run(k, JSON.stringify(v ?? null));
       const file = db.prepare('INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
       for (const f of r.files) file.run(f.path, f.language, f.hash, f.loc, f.complexity, f.fanIn, f.fanOut, f.externalCalls, f.commits, f.authors, f.mainAuthorShare, f.firstSeen, f.lastChanged);
-      const sym = db.prepare('INSERT INTO symbols VALUES (?,?,?,?,?,?,?,?,?,?)');
-      for (const s of r.symbols) sym.run(s.id, s.file, s.name, s.kind, s.line, s.endLine, s.loc, s.complexity, s.fanIn, s.fanOut);
+      const sym = db.prepare('INSERT INTO symbols VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+      for (const s of r.symbols) sym.run(s.id, s.file, s.name, s.kind, s.line, s.endLine, s.loc, s.complexity, s.fanIn, s.fanOut, s.hash);
       const edge = db.prepare('INSERT INTO edges (from_id, to_id, kind, certainty) VALUES (?,?,?,?)');
       for (const e of r.edges) edge.run(e.from, e.to, e.kind, e.certainty);
       const commit = db.prepare('INSERT OR IGNORE INTO commits VALUES (?,?,?,?,?)');
@@ -91,7 +91,7 @@ const fileRow = (r: Record<string, unknown>): FileRecord => ({
 });
 const symbolRow = (r: Record<string, unknown>): SymbolRecord => ({
   id: r.id as string, file: r.file as string, name: r.name as string, kind: r.kind as SymbolRecord['kind'], line: r.line as number, endLine: r.end_line as number,
-  loc: r.loc as number, complexity: r.complexity as number, fanIn: r.fan_in as number, fanOut: r.fan_out as number,
+  loc: r.loc as number, complexity: r.complexity as number, fanIn: r.fan_in as number, fanOut: r.fan_out as number, hash: r.hash as string,
 });
 
 export interface AtlasData {
