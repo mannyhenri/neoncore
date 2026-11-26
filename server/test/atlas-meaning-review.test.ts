@@ -38,11 +38,13 @@ export const fake = {
   started: 0, live: new Set<string>(), batches: [] as Batch[], prompts: [] as string[], n: 0,
   onBatch: null as null | ((b: Batch, i: number) => void),
   answer: true,
-  reset() { this.started = 0; this.live.clear(); this.batches = []; this.prompts = []; this.onBatch = null; this.answer = true; },
+  /** While set, start() waits for it: a cartridge that is still starting. */
+  gate: null as Promise<void> | null,
+  reset() { this.started = 0; this.live.clear(); this.batches = []; this.prompts = []; this.onBatch = null; this.answer = true; this.gate = null; },
 };
 export const summary = (i: { level: string; id: string }) => ({ ...i, purpose: `p ${i.id}`, inputsOutputs: 'io', sideEffects: 'none', surprises: 'none' });
 setAtlasCartridges({
-  async start() { fake.started++; const id = `r${++fake.n}`; fake.live.add(id); return id; },
+  async start() { fake.started++; if (fake.gate) await fake.gate; const id = `r${++fake.n}`; fake.live.add(id); return id; },
   async send(_id, prompt) {
     fake.prompts.push(prompt);
     const m = prompt.match(/```json atlas-meaning-batch\s*\n([\s\S]*?)\n```/);
@@ -301,4 +303,23 @@ test('P2 Ask staleness: a summary of code that changed reaches the Ask prompt ma
   const p = fake.prompts.at(-1)!;
   assert.match(p, /<repo-data level="file" id="src\/a\.ts" stale="true">/, 'the stale summary is not marked');
   assert.match(p, /<repo-data level="file" id="lib\/b\.ts">/);
+});
+
+
+test('P2 delete while an Ask cartridge starts: the Ask ends, sends nothing, and its cartridge is stopped', async () => {
+  fake.reset();
+  const m = await mapped();
+  let release!: () => void;
+  fake.gate = new Promise<void>((r) => { release = r; });
+  const pending = call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'still starting?' });
+  while (fake.started === 0) await new Promise((r) => setTimeout(r, 5));
+  const removing = call('DELETE', `/api/atlas/${m.id}`);
+  await new Promise((r) => setTimeout(r, 30)); // the delete is now waiting on the Ask
+  release();
+  assert.equal((await removing).status, 204);
+  const a = (await pending).json;
+  assert.equal(a.status, 'failed');
+  assert.match(a.error, /removed/i);
+  assert.equal(fake.prompts.length, 0, 'the Ask prompt was sent after its map was removed');
+  assert.equal(fake.live.size, 0, 'the Ask cartridge was left running');
 });

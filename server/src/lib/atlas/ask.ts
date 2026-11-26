@@ -34,7 +34,7 @@ export const MAX_ANSWER = 8000;
 /** Summaries quoted into an Ask prompt, at most (chars): the repository, folders and files first. */
 const ASK_SUMMARY_CHARS = 120_000;
 
-interface AskEntry { ask: Ask; atlasFile: string; resolve: (() => void) | null; reject: ((err: Error) => void) | null; done: Promise<Ask>; endedAt?: number }
+interface AskEntry { ask: Ask; atlasFile: string; resolve: (() => void) | null; reject: ((err: Error) => void) | null; done: Promise<Ask>; endedAt?: number; removed?: boolean }
 const asks = new Map<string, AskEntry>();
 /** Drop Asks that ended longer ago than the retention (review P2); an open question is kept. */
 registerSweep((now) => {
@@ -81,6 +81,8 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
     });
     answered.catch(() => undefined); // observed below; never an unhandled rejection
     try {
+      // The map may have been removed while the cartridge was starting (review P2): send nothing.
+      if (entry.removed) throw new Error('the map was removed');
       await send(askPrompt({ askId: ask.id, question, summaries, summariesMissing: ask.summariesMissing }));
       await answered;
     } finally {
@@ -133,6 +135,6 @@ export async function submitAnswer(body: Record<string, unknown>): Promise<Ask> 
 /** The map is being removed: every open question about it fails now and its cartridge is stopped. */
 export async function endAsksFor(mapId: string): Promise<void> {
   const open = [...asks.values()].filter((e) => e.ask.mapId === mapId && e.ask.status === 'pending');
-  for (const e of open) e.reject?.(new Error('the map was removed'));
+  for (const e of open) { e.removed = true; e.reject?.(new Error('the map was removed')); }
   await Promise.all(open.map((e) => e.done.catch(() => undefined)));
 }
