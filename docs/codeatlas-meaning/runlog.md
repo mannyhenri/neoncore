@@ -124,3 +124,16 @@ Acceptance: the shared client has one call per meaning route — estimateMeaning
 - Acceptance: ac-1-estimate, ac-5-cap (node) → exit 0.
 - Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T10 — Dashboard: Explain dialog, stale count, inspector summary, probe.select (development; start 4a3627a)
+Acceptance: inspector summary over {file, function, folder with a summary (four texts); stale function ("Stale"); file / function / folder with none ("No summary yet"); a class (no section)}; "<n> stale" while n > 0, gone at 0; an atlas_meaning_updated push for the open map reloads meaning (others ignored); "Explain…" → dialog with the counts per level, tokens, time and cap, starting nothing; Cancel → one cancel POST, no run; Confirm → one run POST with exactly {estimateId}; nothing pending → "up to date", Confirm disabled; probe.select(id) selects a folder like a click. Moves AC-1, AC-2, AC-4 (Playwright halves).
+- Red: `npx vitest run src/components/__tests__/AtlasMeaning.test.tsx` → `Tests 4 failed (4)`.
+- Change: components/atlas/InspectorSummary.tsx, components/atlas/ExplainDialog.tsx (portaled to body), AtlasInspector.tsx (meaning prop; summary for file / function-or-method / folder), AtlasPanel.tsx (meaning state per map, Explain button + estimate/cancel/confirm, run line followed by socket push with a 3 s poll backstop, "N stale" chip, probe select), hooks/useSocket.ts (onAtlasMeaningUpdated), atlas/probe.ts (select).
+- Corrections on the way: (1) AC-1 browser: the dialog read "about 6 minCap per run" in textContent, so `\d+\s*min\b` had no word boundary → the line now reads "about 6 min of cartridge time". (2) overlayLayers.test: every fixed overlay must be portaled → ExplainDialog uses createPortal(…, document.body) like FinalAnswerModal.
+- Green: AtlasMeaning → `Tests 4 passed (4)`; overlayLayers + AtlasMeaning → `59 passed`.
+- Acceptance (browser): `npx playwright test -c acceptance/codeatlas-meaning/playwright.config.ts ac-1-estimate ac-2-inspector ac-4-stale` → `3 passed`. With the node halves (green since T6/T7), AC-1, AC-2 and AC-4 pass in full.
+- Typecheck: dashboard `npx tsc --noEmit` → 0 errors.
+- `npm test -w @neoncore/dashboard` → `Tests 1 failed | 2245 passed (2246)`: only `AppChrome.placement … served bundle is not older than the source` — server/public is the BUILT bundle the live server serves and is not tracked; it goes stale whenever dashboard source changes (same as CodeAtlas 2 T2–T12). Rebuilt at T12.
+- Earlier locked starmap browser tests: ac-1, ac-4, ac-5, ac-6, ac-7 pass; ac-9 fails only on `fantasy: style` (CodeAtlas 2 T14, deferred by the person — unchanged).
+- Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms` (with the new header button and chip rendered).
+- Verdict: DONE.

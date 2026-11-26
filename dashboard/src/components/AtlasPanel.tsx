@@ -7,7 +7,7 @@
  * holds what the panels around it show. Text from the mapped repo is rendered as text.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AtlasMap, StarmapPayload } from '@neoncore/client';
+import type { AtlasMap, MeaningEstimate, MeaningRun, MeaningState, StarmapPayload } from '@neoncore/client';
 import { api } from '../lib/api';
 import { useSocket } from '../hooks/useSocket';
 import { atlasIdFromHash } from '../lib/mapLink';
@@ -23,6 +23,7 @@ import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { SectionTitle } from './SectionTitle';
 import { BTN_GHOST, ErrorNote } from './qa/ui';
 import { AtlasInspector } from './AtlasInspector';
+import { ExplainDialog } from './atlas/ExplainDialog';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -45,6 +46,12 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const [query, setQuery] = useState('');
   const [cycles, setCycles] = useState(false);
   selectedRef.current = selected;
+  // Meaning (docs/codeatlas-meaning): the open map's summaries and concepts, an estimate on show, the run.
+  const [meaning, setMeaning] = useState<MeaningState | null>(null);
+  const [estimate, setEstimate] = useState<MeaningEstimate | null>(null);
+  const [explainBusy, setExplainBusy] = useState(false);
+  const [run, setRun] = useState<MeaningRun | null>(null);
+  const loadIdRef = useRef<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -66,6 +73,13 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
       const m = d as unknown as AtlasMap;
       setMaps((all) => { const list = all ?? []; return list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? m : x)) : [m, ...list]; });
     }, []),
+    // A meaning run ended, or the map was re-mapped: its summaries and stale count may have changed.
+    onAtlasMeaningUpdated: useCallback((d: { mapId: string } & Record<string, unknown>) => {
+      if (d.mapId !== loadIdRef.current) return;
+      if (d.run) setRun(d.run as MeaningRun);
+      reloadMeaning(d.mapId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
   });
 
   // Follow #atlas/<id> while the screen is open.
@@ -86,6 +100,40 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const chosen = maps && mapId ? maps.find((m) => m.id === mapId) ?? null : null;
   const notFound = !!maps && !!mapId && !chosen;
   const loadId = chosen?.status === 'ready' ? chosen.id : null;
+  loadIdRef.current = loadId;
+
+  function reloadMeaning(id: string) {
+    api.getMeaning(id).then((m) => { if (loadIdRef.current === id) setMeaning(m); }, () => { /* the map has no meaning to show */ });
+  }
+  useEffect(() => {
+    setMeaning(null); setEstimate(null); setRun(null);
+    if (loadId) reloadMeaning(loadId);
+  }, [loadId]);
+
+  // A run in progress: follow it until it ends (the socket push is the fast path; this is the backstop).
+  useEffect(() => {
+    if (!loadId || !run || run.status !== 'running') return;
+    const t = setInterval(() => {
+      api.getMeaningRun(loadId, run.id).then((r) => { setRun(r); if (r.status !== 'running') reloadMeaning(loadId); }, () => { /* keep the last state */ });
+    }, 3000);
+    return () => clearInterval(t);
+  }, [loadId, run]);
+
+  const explain = () => {
+    if (!loadId) return;
+    setExplainBusy(true); setError(null);
+    api.estimateMeaning(loadId).then((e) => setEstimate(e), (e) => setError(errorText(e))).finally(() => setExplainBusy(false));
+  };
+  const cancelExplain = () => {
+    const e = estimate; setEstimate(null);
+    if (e && loadId) api.cancelMeaningEstimate(loadId, e.id).catch(() => { /* an estimate nobody runs is harmless */ });
+  };
+  const confirmExplain = () => {
+    const e = estimate;
+    if (!e || !loadId) return;
+    setExplainBusy(true);
+    api.runMeaning(loadId, e.id).then((r) => { setRun(r); setEstimate(null); }, (err) => { setError(errorText(err)); setEstimate(null); }).finally(() => setExplainBusy(false));
+  };
 
   // A different map (or none to load): the last starmap goes at once, whatever happens next.
   useEffect(() => {
@@ -161,6 +209,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
       lens: () => lensRef.current,
       lenses: () => LENSES.map((l) => ({ id: l.id, label: l.label, kind: l.kind, scale: [...l.scale] })),
       selected: () => selectedRef.current,
+      select: (id) => setSelected(id),
     });
   }, [scene, payload]);
 
@@ -231,7 +280,23 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
           <input type="checkbox" checked={cycles} onChange={(e) => setCycles(e.target.checked)} className="accent-neon-500" />
           Cycles
         </label>
+        {loadId && payload && (
+          <button type="button" className={BTN_GHOST} onClick={explain} disabled={explainBusy || run?.status === 'running'} title="Estimate, then write plain-language summaries with a read-only cartridge">
+            Explain…
+          </button>
+        )}
+        {!!meaning?.stale && (
+          <span data-testid="atlas-stale" className="rounded-full px-2.5 py-1 text-[12px] font-semibold text-amber-200 bg-amber-400/10 border border-amber-300/30" title="Summaries whose code changed since they were written. Explain again to update them.">
+            {meaning.stale} stale
+          </span>
+        )}
       </div>
+      {run && (
+        <div data-testid="atlas-run" className="text-[13px] text-gray-300">
+          {run.status === 'running' ? `Explaining… ${run.itemsDone} of ${run.itemsTotal} items` : run.message}
+        </div>
+      )}
+      {estimate && <ExplainDialog estimate={estimate} busy={explainBusy} onCancel={cancelExplain} onConfirm={confirmExplain} />}
       <ErrorNote error={error} />
       {maps && !ready.length && (
         <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 flex flex-wrap items-center gap-3 text-[14px] text-gray-300">
@@ -282,7 +347,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
             </ul>
           </div>
         )}
-        {scene && <AtlasInspector scene={scene} selected={selected} onSelect={setSelected} onClose={() => setSelected(null)} />}
+        {scene && <AtlasInspector scene={scene} selected={selected} meaning={meaning} onSelect={setSelected} onClose={() => setSelected(null)} />}
         <Legend lens={lens} payload={payload} />
         {ranked.length > 0 && (
           <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4">

@@ -4,7 +4,9 @@
  * are its file-level import and call links, each one selecting that file. Everything shown comes from
  * the mapped repo and is rendered as React text only.
  */
+import type { MeaningState } from '@neoncore/client';
 import type { Scene } from '../atlas/scene';
+import { InspectorSummary } from './atlas/InspectorSummary';
 import { fileOf } from '../atlas/scene';
 
 const PANEL = 'rounded-[18px] bg-gl-surface border border-white/[0.08] p-4 space-y-3';
@@ -44,7 +46,7 @@ function Links({ title, testId, files, onSelect }: { title: string; testId: stri
 
 const utcDate = (unix: number | null) => (unix == null ? '—' : new Date(unix * 1000).toISOString().slice(0, 10));
 
-export function AtlasInspector({ scene, selected, onSelect, onClose }: { scene: Scene; selected: string | null; onSelect: (id: string) => void; onClose: () => void }) {
+export function AtlasInspector({ scene, selected, meaning, onSelect, onClose }: { scene: Scene; selected: string | null; meaning?: MeaningState | null; onSelect: (id: string) => void; onClose: () => void }) {
   if (!selected) return null;
   const p = scene.payload;
   const file = p.files.find((f) => f.path === selected);
@@ -76,6 +78,7 @@ export function AtlasInspector({ scene, selected, onSelect, onClose }: { scene: 
           ]} />
           <Links title="Depends on" testId="inspector-depends-on" files={[...scene.dependsOn(file.path)].sort()} onSelect={onSelect} />
           <Links title="Used by" testId="inspector-used-by" files={[...scene.usedBy(file.path)].sort()} onSelect={onSelect} />
+          <InspectorSummary level="file" id={file.path} meaning={meaning} />
         </>
       )}
       {symbol && (
@@ -88,12 +91,14 @@ export function AtlasInspector({ scene, selected, onSelect, onClose }: { scene: 
               {symbol.file}
             </button>
           </div>
+          <InspectorSummary level={symbol.kind === 'function' || symbol.kind === 'method' ? 'function' : null} id={symbol.id} meaning={meaning} />
         </>
       )}
       {system && (
         <>
           {header('Folder')}
           <Rows rows={[['Folder', system.path], ['Files', String(p.files.filter((f) => f.path.startsWith(`${system.path}/`)).length)]]} />
+          <InspectorSummary level="folder" id={system.path} meaning={meaning} />
         </>
       )}
     </aside>

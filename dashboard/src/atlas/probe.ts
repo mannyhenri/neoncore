@@ -14,6 +14,8 @@ export interface ProbeSource {
   lens: () => string;
   lenses: () => ProbeLens[];
   selected: () => string | null;
+  /** Select a file, symbol or folder exactly as a click on it would (acceptance/codeatlas-meaning). */
+  select: (id: string | null) => void;
 }
 
 declare global { interface Window { __neoncoreAtlas?: unknown } }
@@ -47,6 +49,7 @@ export function installProbe(src: ProbeSource): () => void {
     art() { return [...r.style.art]; },
     fit() { r.fit(); },
     focus(id: string, zoom?: number) { r.centreOn(id, zoom); },
+    select(id: string | null) { src.select(id); },
   };
   window.__neoncoreAtlas = probe;
   return () => { if (window.__neoncoreAtlas === probe) delete window.__neoncoreAtlas; };
