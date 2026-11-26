@@ -283,3 +283,22 @@ test('P2 logging: a run logs its start and its end (status, items, tokens), and 
     assert.ok(lines.some((l) => /\[atlas\].*Ask/.test(l) && l.includes(ask.id) && /did not answer/.test(l)), `no Ask failure line:\n${lines.join('\n')}`);
   } finally { console.log = log; console.error = err; setAskTimeout(null); }
 });
+
+test('P2 Ask staleness: a summary of code that changed reaches the Ask prompt marked stale', async () => {
+  const { meaningEngine } = await import('../src/lib/atlas/meaning.ts');
+  const { setAskTimeout } = await import('../src/lib/atlas/ask.ts');
+  fake.reset();
+  const m = await mapped();
+  const atlasFile = (await call('GET', '/api/atlas')).json.find((x: { id: string }) => x.id === m.id).atlasFile as string;
+  const engine = await meaningEngine();
+  const items = engine.currentItems(atlasFile);
+  const store = engine.openMeaning(engine.meaningFileOf(atlasFile));
+  store.upsert(items.map((c) => ({ ...c.item, purpose: `p ${c.item.id}`, inputsOutputs: 'io', sideEffects: 'none', surprises: 'none', hash: c.item.id === 'src/a.ts' ? 'an-older-hash' : c.hash, runId: 't' })));
+  store.close();
+  setAskTimeout(20);
+  await call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'q' });
+  setAskTimeout(null);
+  const p = fake.prompts.at(-1)!;
+  assert.match(p, /<repo-data level="file" id="src\/a\.ts" stale="true">/, 'the stale summary is not marked');
+  assert.match(p, /<repo-data level="file" id="lib\/b\.ts">/);
+});

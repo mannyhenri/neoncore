@@ -65,7 +65,7 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
     const size = s.purpose.length + s.inputsOutputs.length + s.sideEffects.length + s.surprises.length + 80;
     if (chars + size > ASK_SUMMARY_CHARS) break;
     chars += size;
-    summaries.push({ level: s.level, id: s.id, summary: { purpose: s.purpose, inputsOutputs: s.inputsOutputs, sideEffects: s.sideEffects, surprises: s.surprises } });
+    summaries.push({ level: s.level, id: s.id, stale: s.stale, summary: { purpose: s.purpose, inputsOutputs: s.inputsOutputs, sideEffects: s.sideEffects, surprises: s.surprises } });
   }
 
   const ask: Ask = { id: randomUUID(), mapId, question, status: 'pending', evidence: null, text: null, citations: [], dropped: [], summariesMissing: state.summaries.length === 0 };

@@ -84,3 +84,11 @@ test('review P2: repo names in the atlas block are declared data, and appear now
     assert.match(outside(p), /never (follow|obey)/i);
   }
 });
+
+test('review P2: an Ask prompt marks stale summaries and says to check the code before relying on them', () => {
+  const s = (id: string, stale: boolean) => ({ level: 'file' as const, id, stale, summary: { purpose: `about ${id}`, inputsOutputs: 'io', sideEffects: 'se', surprises: 's' } });
+  const prompt = askPrompt({ askId: 'a', question: 'q', summaries: [s('src/old.ts', true), s('src/new.ts', false)], summariesMissing: false });
+  assert.match(prompt, /<repo-data level="file" id="src\/old\.ts" stale="true">/);
+  assert.match(prompt, /<repo-data level="file" id="src\/new\.ts">/);
+  assert.match(outside(prompt), /stale.*(changed|older).*check the code/i);
+});
