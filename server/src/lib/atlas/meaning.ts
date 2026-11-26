@@ -17,7 +17,7 @@
  *   Every summary already submitted is kept, whatever stops the run. One run per map at a time.
  *   The end of a run is announced on the socket as atlas_meaning_updated {mapId, stale, run}.
  */
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { tokenCap } from './meaning-settings.js';
@@ -104,6 +104,8 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
   const all = current.map((c) => c.item);
   const batches = planBatches({ all, pending, fileChars: fileChars(repo, filesOf(pending)) });
   const hashOf = new Map(pending.map((p) => [itemKey(p), p.hash]));
+  // The content hash the map recorded for each file: what a summary is stored against.
+  const mappedHash = new Map(current.filter((c) => c.item.level === 'file').map((c) => [c.item.id, c.hash]));
 
   const run: MeaningRun = {
     id: randomUUID(), mapId, status: 'running', stopReason: null,
@@ -123,7 +125,7 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
       const s = byKey.get(k);
       return s ? [{ level: s.level, id: s.id, summary: { purpose: s.purpose, inputsOutputs: s.inputsOutputs, sideEffects: s.sideEffects, surprises: s.surprises } }] : [];
     });
-    const files = b.files.map((f) => ({ path: f, text: fs.readFileSync(path.join(repo, f), 'utf8') }));
+    const files = b.files.map((f) => ({ path: f, text: quotedSource(repo, f, mappedHash.get(f)) }));
     const batchId = randomUUID();
     const withConcepts = b.items.some((i) => i.level === 'repository');
     const built = meaningBatchPrompt({ runId: run.id, batchId, items: b.items, files, children, withConcepts });
@@ -178,6 +180,22 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     return { ...run };
   });
   return { run: { ...run }, done: live.done };
+}
+
+/**
+ * A file's source exactly as the map recorded it (review P1, provenance). Its summary is stored with
+ * the map's hash, so the quoted bytes must BE those bytes: a file edited or removed since the map was
+ * built stops the run — a summary is never written for code other than the code it is stored against.
+ */
+function quotedSource(repo: string, file: string, mapped: string | undefined): string {
+  let text: string;
+  try { text = fs.readFileSync(path.join(repo, file), 'utf8'); } catch {
+    throw new Error(`${file} is missing — it changed since the map was built. Refresh the map, then Explain again.`);
+  }
+  if (createHash('sha256').update(text).digest('hex') !== mapped) {
+    throw new Error(`${file} changed since the map was built — Refresh the map, then Explain again.`);
+  }
+  return text;
 }
 
 async function announce(map: AtlasMap, run?: MeaningRun): Promise<void> {

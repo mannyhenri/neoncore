@@ -1,0 +1,114 @@
+/**
+ * Phase 4 review fixes (todos/codeatlas-meaning/p1.md, p2.md), through the real routes with a
+ * scriptable fake cartridge.
+ *   P1 provenance   a summary is only ever stored for the code it was written from: a file edited or
+ *                   deleted after mapping — before the run, or mid-run before its batch — stops the
+ *                   run ("changed since the map was built — Refresh"), nothing of it is sent or
+ *                   stored, and the cartridge is stopped; unchanged code is summarized as usual
+ */
+import './helpers/isolated-db.ts';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { installStubIO } from './helpers/stub-io.ts';
+
+process.env.NEONCORE_ATLAS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-meaning-review-'));
+installStubIO();
+const { default: router } = await import('../src/routes/atlas.ts');
+const { setAtlasCartridges } = await import('../src/lib/atlas/cartridges.ts');
+const app = express();
+app.use(express.json({ limit: '10mb' }));
+app.use('/api/atlas', router);
+const server = await new Promise<import('node:http').Server>((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+after(() => new Promise<void>((r) => server.close(() => r())));
+
+async function call(method: string, url: string, body?: unknown) {
+  const res = await fetch(base + url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const t = await res.text();
+  return { status: res.status, json: t ? JSON.parse(t) : null };
+}
+
+type Batch = { runId: string; batchId: string; tokens: number; items: { level: string; id: string }[] };
+export const fake = {
+  started: 0, live: new Set<string>(), batches: [] as Batch[], prompts: [] as string[], n: 0,
+  onBatch: null as null | ((b: Batch, i: number) => void),
+  answer: true,
+  reset() { this.started = 0; this.live.clear(); this.batches = []; this.prompts = []; this.onBatch = null; this.answer = true; },
+};
+export const summary = (i: { level: string; id: string }) => ({ ...i, purpose: `p ${i.id}`, inputsOutputs: 'io', sideEffects: 'none', surprises: 'none' });
+setAtlasCartridges({
+  async start() { fake.started++; const id = `r${++fake.n}`; fake.live.add(id); return id; },
+  async send(_id, prompt) {
+    fake.prompts.push(prompt);
+    const m = prompt.match(/```json atlas-meaning-batch\s*\n([\s\S]*?)\n```/);
+    if (!m) return;
+    const b = JSON.parse(m[1]) as Batch;
+    fake.batches.push(b);
+    fake.onBatch?.(b, fake.batches.length - 1);
+    if (!fake.answer) return;
+    const repoBatch = b.items.some((i) => i.level === 'repository');
+    setTimeout(() => void call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: b.items.map(summary), ...(repoBatch ? { concepts: [] } : {}) }), 0);
+  },
+  async stop(id) { fake.live.delete(id); },
+});
+
+export function gitRepo(files: Record<string, string>): string {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'review-repo-')));
+  for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); }
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'init']]) execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: d, env });
+  return d;
+}
+const SMALL = { 'src/a.ts': 'export function foo(): number {\n  return 1;\n}\n', 'lib/b.ts': 'export function bar(): number {\n  return 2;\n}\n' };
+async function mapped(files: Record<string, string> = SMALL) { const repo = gitRepo(files); const r = await call('POST', '/api/atlas?wait=1', { path: repo }); assert.equal(r.json.status, 'ready', r.json.error); return { id: r.json.id as string, repo }; }
+async function explain(id: string) {
+  const e = await call('POST', `/api/atlas/${id}/meaning/estimate`);
+  assert.equal(e.status, 201, JSON.stringify(e.json));
+  return (await call('POST', `/api/atlas/${id}/meaning/run?wait=1`, { estimateId: e.json.id })).json;
+}
+const stored = async (id: string) => (await call('GET', `/api/atlas/${id}/meaning`)).json;
+// One function per file, each file over the 24k-token batch budget, so every file is its own batch.
+const big = (name: string) => `export function ${name}(): number {\n${'  // filler line for size\n'.repeat(4000)}  return 1;\n}\n`;
+
+test('P1 provenance: summaries only ever describe the code they were written from', async () => {
+  // Unchanged: done, every item stored.
+  fake.reset();
+  const ok = await mapped();
+  const done = await explain(ok.id);
+  assert.equal(done.status, 'done', done.message);
+  assert.equal((await stored(ok.id)).summaries.length, done.itemsTotal);
+
+  // Edited, or deleted, after mapping and before the run: nothing is sent, nothing stored.
+  for (const how of ['edited', 'deleted'] as const) {
+    fake.reset();
+    const m = await mapped();
+    if (how === 'edited') fs.writeFileSync(path.join(m.repo, 'src/a.ts'), 'export function foo(): number {\n  return 42;\n}\n');
+    else fs.rmSync(path.join(m.repo, 'src/a.ts'));
+    const run = await explain(m.id);
+    assert.equal(run.status, 'failed', `${how}: ${run.message}`);
+    assert.match(run.message, /src\/a\.ts/);
+    assert.match(run.message, /changed since the map was built|missing/i);
+    assert.match(run.message, /refresh/i);
+    assert.equal(fake.started, 0, `${how}: a cartridge started`);
+    assert.equal(fake.prompts.length, 0);
+    assert.equal((await stored(m.id)).summaries.length, 0, `${how}: something was stored`);
+  }
+
+  // Edited mid-run, after batch 1 was sent and before its own batch: the run stops there.
+  fake.reset();
+  const m = await mapped({ 'a/one.ts': big('one'), 'b/two.ts': big('two') });
+  fake.onBatch = (_b, i) => { if (i === 0) fs.writeFileSync(path.join(m.repo, 'b/two.ts'), big('two').replace('return 1', 'return 2')); };
+  const run = await explain(m.id);
+  assert.equal(run.status, 'failed', run.message);
+  assert.match(run.message, /b\/two\.ts/);
+  assert.equal(fake.batches.length, 1, 'a batch was sent for the changed file');
+  assert.equal(fake.live.size, 0, 'the cartridge was left running');
+  const kept = (await stored(m.id)).summaries.map((s: { id: string }) => s.id).sort();
+  assert.deepEqual(kept, ['a/one.ts', 'a/one.ts#one'], 'what was done before is kept, nothing of the changed file');
+  assert.ok(!fake.prompts.some((p) => p.includes('return 2')), 'the changed code reached a prompt');
+});
