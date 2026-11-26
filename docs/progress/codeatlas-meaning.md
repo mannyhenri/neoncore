@@ -13,8 +13,8 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 | T3 | Meaning sidecar `<id>.meaning.db`: tables, Merkle folder/repo hashes, computed stale, removed with the map | DONE | 864661d | AC-2, AC-3, AC-4. atlasFilesOf includes it; meaning-store test |
 | T4 | `setAtlasCartridges` seam + restricted relay launcher; stop on every exit | DONE | ddfdef2 | AC-1, AC-8. Launcher args per plan D3; atlas-cartridges test (every exit path) |
 | T5 | prompt.ts (repoData escaping, preamble, blocks), batch planner, estimate | DONE | 0d6598f | AC-1, AC-5, AC-8. chars/4 from stats; atlas-prompt + atlas-meaning-batches tests |
-| T6 | Run: estimate/cancel/run/runs routes, cap, timeouts, meaning submit route + MCP tool, GET /meaning, socket event | DONE | (this commit) | AC-1, AC-2, AC-3, AC-4, AC-5. atlas-meaning-cap test |
-| T7 | Ask: routes, citation check, answer submit route + MCP tool, timeout | TODO | | AC-6, AC-8. atlas-ask test |
+| T6 | Run: estimate/cancel/run/runs routes, cap, timeouts, meaning submit route + MCP tool, GET /meaning, socket event | DONE | a3cc554 | AC-1, AC-2, AC-3, AC-4, AC-5. atlas-meaning-cap test |
+| T7 | Ask: routes, citation check, answer submit route + MCP tool, timeout | DONE | (this commit) | AC-6, AC-8. atlas-ask test |
 | T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | TODO | | AC-2..AC-6 + invariants. atlas-meaning-submit test |
 | T9 | Client types and calls; `atlas_meaning_token_cap` validation | TODO | | AC-1, AC-5 (supports the UI) |
 | T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | TODO | | AC-1, AC-2, AC-4 (Playwright halves) |
@@ -29,3 +29,4 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 - 2026-11-26 — T4 DONE. cartridges.ts seam + withCartridge + relayLauncher; live CLI check: --tools pins Read/Grep/Glob, no writes, no worktree, no messaging. server 2022/2023 (fleet token only), AC-1 p95 16.7 ms. 8 tasks remain.
 - 2026-11-26 — T5 DONE. prompt.ts + meaning-plan.ts + meaning-types.ts; escaping mutation-checked. server 2028/2029 (fleet token only), AC-1 p95 16.8 ms. 7 tasks remain.
 - 2026-11-26 — T6 DONE. meaning.ts + routes + MCP tool; AC-1..AC-5 server halves green. server 2032/2033 (fleet token only), AC-1 p95 16.7 ms. 6 tasks remain.
+- 2026-11-26 — T7 DONE. ask.ts + routes + MCP tool; AC-6 and AC-8 server tests green (all 7 node acceptance tests now pass). server 2036/2038 (fleet token + one load flake, green alone), AC-1 p95 16.7 ms. 5 tasks remain.

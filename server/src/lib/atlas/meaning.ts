@@ -266,7 +266,7 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
 
   const engine = await meaningEngine();
   let concepts: Concept[] | null = null;
-  if (w.withConcepts && body.concepts !== undefined) concepts = checkConcepts(body.concepts, engine.readHashes(live.map.atlasFile));
+  if (w.withConcepts && body.concepts !== undefined) concepts = checkConcepts(body.concepts, await idsInMap(live.map.atlasFile));
   const store = engine.openMeaning(engine.meaningFileOf(live.map.atlasFile));
   try {
     store.upsert(rows);
@@ -276,10 +276,18 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
   return { accepted: rows.length, concepts: concepts?.length ?? 0 };
 }
 
+/**
+ * The ids a cartridge may point at: every file id and symbol id of the map. ONE check for both Ask
+ * citations (ask.ts) and concept links — a folder, the repository or anything invented is not one.
+ */
+export async function idsInMap(atlasFile: string): Promise<Set<string>> {
+  const h = (await meaningEngine()).readHashes(atlasFile);
+  return new Set([...h.files.map((f) => f.path), ...h.symbols.map((s) => s.id)]);
+}
+
 /** Concepts as submitted, each link kept only when it is a file or symbol id of the map. */
-function checkConcepts(raw: unknown, hashes: { files: { path: string }[]; symbols: { id: string }[] }): Concept[] {
+function checkConcepts(raw: unknown, inMap: Set<string>): Concept[] {
   if (!Array.isArray(raw)) throw new MeaningError(400, 'concepts must be a list');
-  const inMap = new Set([...hashes.files.map((f) => f.path), ...hashes.symbols.map((s) => s.id)]);
   return raw.map((c: Record<string, unknown>, i) => {
     if (typeof c?.name !== 'string' || !c.name.trim()) throw new MeaningError(400, `concept ${i + 1}: name must be a non-empty text`);
     if (typeof c.meaning !== 'string') throw new MeaningError(400, `concept ${i + 1}: meaning must be a text`);

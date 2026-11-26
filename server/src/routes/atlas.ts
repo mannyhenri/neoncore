@@ -12,6 +12,8 @@
  *   POST   /:id/meaning/run {estimateId}       → 202 run (?wait=1: 200 once it ended)
  *   GET    /:id/meaning/runs/:runId · GET /:id/meaning (summaries, concepts, stale)
  *   POST   /meaning/submit                     what the cartridge's neoncore_submit_atlas_meaning calls
+ *   POST   /:id/ask {question}                 → 202 Ask (?wait=1: 200 once answered or failed) · GET /:id/ask/:askId
+ *   POST   /ask/submit                         what the cartridge's neoncore_submit_atlas_answer calls
  * `?wait=1` on POST, GET /:id and refresh answers once the map is ready or failed; without it the
  * answer is immediate (202 while mapping). Nothing maps in the background.
  */
@@ -24,6 +26,7 @@ import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
 import { atlasFilesOf } from '../lib/atlas/paths.js';
 import { buildStarmap, StarmapUnavailable } from '../lib/atlas/starmap.js';
 import { announceMeaning, cancelEstimate, estimate, getRun, meaningOf, MeaningError, startRun, submitBatch } from '../lib/atlas/meaning.js';
+import { askQuestion, getAsk, submitAnswer } from '../lib/atlas/ask.js';
 
 const router = Router();
 
@@ -57,6 +60,15 @@ router.get('/', (_req, res) => { res.json(listMaps()); });
 
 // ── meaning ──────────────────────────────────────────────────────────────────────────────────
 router.post('/meaning/submit', asyncRoute(async (req, res) => { res.json(await submitBatch(req.body ?? {})); }));
+router.post('/ask/submit', asyncRoute(async (req, res) => { res.json(await submitAnswer(req.body ?? {})); }));
+
+router.post('/:id/ask', asyncRoute(async (req, res) => {
+  const { ask, done } = await askQuestion(String(req.params.id), req.body?.question);
+  if (wants(req)) { res.status(200).json(await done); return; }
+  res.status(202).json(ask);
+}));
+
+router.get('/:id/ask/:askId', (req, res) => { res.json(getAsk(String(req.params.id), String(req.params.askId))); });
 
 router.post('/:id/meaning/estimate', asyncRoute(async (req, res) => { res.status(201).json(await estimate(String(req.params.id))); }));
 

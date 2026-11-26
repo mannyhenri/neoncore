@@ -90,3 +90,14 @@ Acceptance: the sets in server/test/atlas-meaning-run.test.ts — stop reasons {
 - `npm test -w @neoncore/server` → `tests 2033 · pass 2032 · fail 1` (pre-existing fleet token only). Earlier locked: codeatlas-map ac-4, ac-8 and codeatlas-starmap ac-2 exit 0.
 - Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T7 — Ask: routes, citation check, answer submit + MCP tool, timeout (development; start a3cc554)
+Acceptance: citations over every kind {file, function, method, missing file, missing symbol of a real file, folder, repository ".", empty string, number, duplicate} → only map files/symbols kept, in order, once, the rest dropped; none kept → 'insufficient' with text null; one dedicated Ask cartridge stopped before the answer returns; never answers → 'failed' + stopped; cannot start → 'failed', never stopped; unknown ask 404; a second answer 409 (first stands); empty question 400, unknown map 404, another machine 409; summariesMissing follows the store; summaries quoted in <repo-data>. Moves AC-6, AC-8.
+- Red: `node --import tsx --test test/atlas-ask.test.ts` → `Cannot find module …/ask.ts`.
+- Change: server/src/lib/atlas/ask.ts (askQuestion via withCartridge + timeout, submitAnswer, getAsk, setAskTimeout; summaries quoted broadest-first up to 120k chars), meaning.ts `idsInMap` (ONE map-id check, now also used for concept links — DRY), routes POST /:id/ask (?wait=1), GET /:id/ask/:askId, POST /ask/submit, mcp-server.ts `neoncore_submit_atlas_answer`, docs/local-model-routing.md row (T4).
+- Green: atlas-ask → `pass 5 · fail 0`.
+- Acceptance: ac-6-citations, ac-8-repo-is-data, ac-2-run → exit 0.
+- `npx tsc --noEmit -p tsconfig.json` (server) → 0 errors.
+- `npm test -w @neoncore/server` → `tests 2038 · pass 2036 · fail 2`: the pre-existing fleet token test, and `every HTTP producer carries runningAgentIds` (step-summary.test.ts: `fetch failed … other side closed`, a socket drop under load; not touched by this task). Rerun alone twice → `pass 4 · fail 0` both times.
+- Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
+- Verdict: DONE.
