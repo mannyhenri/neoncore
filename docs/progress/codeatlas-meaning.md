@@ -1,0 +1,26 @@
+# CodeAtlas 3: Meaning and Ask — progress
+
+Plan: `docs/codeatlas-meaning/plan.md`.
+Locked contract: `acceptance/codeatlas-meaning/*` (never edited; the contract text is the header of `helpers.ts`).
+Metric (no regression only): CodeAtlas 2 AC-1 p95 frame time on the synthetic 5,000-file map, ≤ 33 ms.
+Every task: a set-based test first (red), then the code, then the named acceptance commands. Commit per task
+(author manny@algofields.com, no Claude co-author line).
+
+| ID | Title | Status | Commit | Notes |
+|---|---|---|---|---|
+| T1 | Commit the contract and the plan; record the red baseline | DONE | (this commit) | AC-1..AC-8 all red (ERR_MODULE_NOT_FOUND server/src/lib/atlas/cartridges.ts) |
+| T2 | Per-symbol content hash, SCHEMA_VERSION 2 | TODO | | AC-3, AC-4. sha256 of lines line..endLine; TS + Python plugins; codeatlas symbol-hash test |
+| T3 | Meaning sidecar `<id>.meaning.db`: tables, Merkle folder/repo hashes, computed stale, removed with the map | TODO | | AC-2, AC-3, AC-4. atlasFilesOf includes it; meaning-store test |
+| T4 | `setAtlasCartridges` seam + restricted relay launcher; stop on every exit | TODO | | AC-1, AC-8. Launcher args per plan D3; atlas-cartridges test (every exit path) |
+| T5 | prompt.ts (repoData escaping, preamble, blocks), batch planner, estimate | TODO | | AC-1, AC-5, AC-8. chars/4 from stats; atlas-prompt + atlas-meaning-batches tests |
+| T6 | Run: estimate/cancel/run/runs routes, cap, timeouts, meaning submit route + MCP tool, GET /meaning, socket event | TODO | | AC-1, AC-2, AC-3, AC-4, AC-5. atlas-meaning-cap test |
+| T7 | Ask: routes, citation check, answer submit route + MCP tool, timeout | TODO | | AC-6, AC-8. atlas-ask test |
+| T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | TODO | | AC-2..AC-6 + invariants. atlas-meaning-submit test |
+| T9 | Client types and calls; `atlas_meaning_token_cap` validation | TODO | | AC-1, AC-5 (supports the UI) |
+| T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | TODO | | AC-1, AC-2, AC-4 (Playwright halves) |
+| T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | TODO | | AC-6, AC-7 |
+| T12 | Full verification + DESIGN.md note | TODO | | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
+
+## Log
+- 2026-11-26 — Plan written (Phase 2). 12 tasks TODO. Baseline: 8/8 locked tests failing before any work.
+- 2026-11-26 — T1 DONE. Locked files committed unchanged (sha256 prefixes in runlog); red baseline 7 node tests exit 1 + 5 Playwright specs failed, all on the missing cartridges.ts. 11 tasks remain.
