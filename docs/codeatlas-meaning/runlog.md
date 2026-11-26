@@ -50,3 +50,19 @@ Acceptance: items = every function/method, file, folder, repository '.', each wi
 - Dashboard: no dashboard file changed since T2's green run (`Tests 2229 passed (2229)`).
 - Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T4 — setAtlasCartridges seam + restricted relay launcher; stop on every exit (development; start 864661d)
+Acceptance: withCartridge stops exactly once on every exit (returns, throws, send fails, stop fails after a result / after an error) and never stops a cartridge that failed to start; spec = read tools + the two atlas submit tools; claude args read-only; the relay launcher spawns in the repo with the folder trusted, waits for registration + inbox, fails and kills a relay that dies / never registers / never binds its inbox; stop kills, marks offline, removes the MCP config, idempotent; a real child is gone after stop. Moves AC-1, AC-8.
+- Red: `node --import tsx --test test/atlas-cartridges.test.ts` (server) → `ERR_MODULE_NOT_FOUND …/server/src/lib/atlas/cartridges.ts`.
+- Change: server/src/lib/atlas/cartridges.ts (seam, withCartridge, atlasSpec, claudeArgs, relayLauncher with injectable deps; real deps poll agents.session_id = `relay-<pid>` and inbox_pid > 0, send via sendCommandToAgent, offline via agents.status); open-directory.ts exports `relayEntryPath()` (the installed relay's index.js).
+- Green: same command → `pass 5 · fail 0`.
+- Live CLI check (Claude Code 2.1.296, throwaway git repo, empty MCP config, print mode, nothing registered with the live server):
+  1. `--restricted --permission-mode dontAsk --allowedTools Read Grep Glob LS --disallowedTools Write Edit MultiEdit …` → Read worked; no file written; warning `Permission deny rule "MultiEdit" matches no known tool`; the model reported loadable deferred tools DesignSync, EnterWorktree/ExitWorktree, SendMessage.
+  2. Added `--tools "Read,Grep,Glob,LS"` and denied SendMessage/EnterWorktree/ExitWorktree/DesignSync → tools available: `Glob, Grep, Read` only; pwned.txt not created; `git worktree list` shows only the main tree; dir holds only .git and a.ts.
+  Kept: `--tools` in claudeArgs, MultiEdit dropped from the deny list, escape tools denied as a second guard (test updated to require both). Rejected: relying on the deny list alone (deferred tools remained loadable).
+- Typecheck: `npx tsc --noEmit -p tsconfig.json` (server) → 1 error (untyped folder-trust.mjs) → fixed with the same `@ts-expect-error` comment open-directory.ts uses → 0 errors.
+- Acceptance progress: `ac-1-estimate.test.ts` now fails at `estimate → 404 … Cannot POST /api/atlas/<id>/meaning/estimate` (the module exists; routes are T6).
+- `npm test -w @neoncore/server` → `tests 2023 · pass 2022 · fail 1` (pre-existing fleet token only). codeatlas and dashboard untouched.
+- Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
+- Not yet exercised: a full relay + interactive claude launch registered with a server (needs a running NeonCore). Covered at T12 with the person's OK, since it registers a cartridge.
+- Verdict: DONE.
