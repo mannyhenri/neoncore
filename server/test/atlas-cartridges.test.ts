@@ -83,7 +83,15 @@ test('the spec and the claude args are read-only', () => {
   }
 });
 
-class FakeChild extends EventEmitter { pid = 4242; killed: string[] = []; stdin = { end() {} }; kill(sig = 'SIGTERM') { this.killed.push(sig); return true; } }
+/** A stand-in child process. `ignoresTerm`: like the real relay under NEONCORE_RELAY_PROTECT, only SIGKILL ends it. */
+class FakeChild extends EventEmitter {
+  pid = 4242; killed: string[] = []; stdin = { end() {} }; ignoresTerm = false; exited = false;
+  kill(sig = 'SIGTERM') {
+    this.killed.push(sig);
+    if (sig === 'SIGKILL' || !this.ignoresTerm) setTimeout(() => { if (!this.exited) { this.exited = true; this.emit('exit', null, sig); } }, 1);
+    return true;
+  }
+}
 
 function launcherWith(o: { agentAfter?: number; ready?: boolean; dies?: boolean; startTimeoutMs?: number } = {}) {
   const child = new FakeChild();
@@ -157,4 +165,35 @@ test('a real spawned relay process is gone after stop', async () => {
   await l.stop(id);
   await new Promise((r) => setTimeout(r, 300));
   assert.throws(() => process.kill(pid, 0), 'the relay is still running after stop');
+});
+
+
+test('review P1: stop() returns only once the relay has exited — SIGTERM, then SIGKILL — and atlas relays are not SIGTERM-protected', async () => {
+  for (const ignoresTerm of [false, true]) {
+    const { l, child, calls } = launcherWith({});
+    child.ignoresTerm = ignoresTerm;
+    const id = await l.start(atlasSpec('meaning', 'm', '/repos/r'));
+    assert.notEqual(calls.spawn!.env.NEONCORE_RELAY_PROTECT, '1', 'an atlas relay must obey SIGTERM');
+    await l.stop(id);
+    assert.equal(child.exited, true, `ignoresTerm=${ignoresTerm}: stop() returned while the relay was alive`);
+    assert.deepEqual(child.killed, ignoresTerm ? ['SIGTERM', 'SIGKILL'] : ['SIGTERM']);
+  }
+});
+
+test('review P1: a real relay that ignores SIGTERM is gone when stop() returns', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-cart-stubborn-'));
+  const relay = path.join(dir, 'relay.mjs');
+  fs.writeFileSync(relay, "process.on('SIGTERM', () => {}); process.stdin.resume(); setInterval(() => {}, 1000);\n");
+  let pid = 0;
+  const l = relayLauncher({
+    relayEntry: relay,
+    spawn: (cmd, args, options) => { const c = spawn(cmd, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'ignore', 'ignore'] }); pid = c.pid!; return c; },
+    findAgent: (p) => (p === pid ? 'agent-stubborn' : null),
+    isReady: () => true, trust: () => () => {}, send: async () => {}, markOffline: () => {},
+    pollMs: 5, startTimeoutMs: 5000, killGraceMs: 150,
+  });
+  const id = await l.start(atlasSpec('meaning', 'm', dir));
+  await new Promise((r) => setTimeout(r, 100)); // let it install its SIGTERM handler
+  await l.stop(id);
+  assert.throws(() => process.kill(pid, 0), 'the relay outlived stop()');
 });

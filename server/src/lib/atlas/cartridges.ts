@@ -22,7 +22,8 @@
  *                │      the relay registers as session "relay-<its pid>" and binds its inbox
  *                ├── poll agents for that session → agent id; wait for the inbox (inbox_pid > 0)
  *                ├── send = sendCommandToAgent(agent id, prompt)
- *                └── stop = SIGTERM (then SIGKILL) the relay, agent offline, MCP config removed
+ *                └── stop = SIGTERM (then SIGKILL) the relay and WAIT for its exit, agent offline, MCP config removed
+ *              Atlas relays are launched WITHOUT NEONCORE_RELAY_PROTECT, so SIGTERM ends them and their claude.
  *              A relay that exits, never registers or never binds its inbox in time fails the
  *              start and is killed.
  */
@@ -117,14 +118,24 @@ const realDeps = (): RelayDeps => ({
 
 export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridges {
   const deps = { ...realDeps(), ...overrides };
-  const live = new Map<string, { child: Spawned; mcpFile: string }>();
+  const live = new Map<string, { child: Spawned; exit: Promise<void>; mcpFile: string }>();
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const kill = (child: Spawned) => {
+  /**
+   * End the relay and wait until it HAS exited (review P1): SIGTERM — the unprotected relay then ends
+   * its claude child and exits — and SIGKILL after killGraceMs if it is still there. Settles only once
+   * the process is gone, or after a second grace period if even SIGKILL is not reported.
+   */
+  const kill = async (child: Spawned, exit: Promise<void>) => {
+    let gone = false;
+    void exit.then(() => { gone = true; });
     try { child.stdin?.end(); } catch { /* gone */ }
     try { child.kill('SIGTERM'); } catch { /* gone */ }
-    const hard = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, deps.killGraceMs);
-    hard.unref?.();
-    child.once('exit', () => clearTimeout(hard));
+    const within = (ms: number) => Promise.race([exit, sleep(ms)]);
+    await within(deps.killGraceMs);
+    if (gone) return;
+    try { child.kill('SIGKILL'); } catch { /* gone */ }
+    await within(deps.killGraceMs);
+    if (!gone) console.error(`[atlas] cartridge relay ${child.pid ?? '?'} did not report its exit after SIGKILL`);
   };
 
   return {
@@ -135,23 +146,23 @@ export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridg
       let exited = false;
       let child: Spawned;
       try {
-        child = deps.spawn(process.execPath, [deps.relayEntry, '--', ...claudeArgs(spec, mcpFile)], {
-          cwd: spec.repoPath,
-          env: { ...process.env, ...relayLaunchEnv('claude'), NEONCORE_URL: getServerBaseUrl() },
-        });
+        // NOT protected against SIGTERM (review P1): stop() must be able to end this relay and its claude.
+        const env: Record<string, string | undefined> = { ...process.env, ...relayLaunchEnv('claude'), NEONCORE_URL: getServerBaseUrl() };
+        delete env.NEONCORE_RELAY_PROTECT;
+        child = deps.spawn(process.execPath, [deps.relayEntry, '--', ...claudeArgs(spec, mcpFile)], { cwd: spec.repoPath, env });
       } catch (err) {
         fs.rmSync(mcpFile, { force: true });
         throw new Error(`could not start the atlas cartridge's relay: ${err instanceof Error ? err.message : err}`);
       }
-      child.once('exit', () => { exited = true; });
+      const exit = new Promise<void>((r) => child.once('exit', () => { exited = true; r(); }));
       const deadline = Date.now() + deps.startTimeoutMs;
       let agentId: string | null = null;
       while (Date.now() < deadline && !exited) {
         agentId ??= child.pid ? deps.findAgent(child.pid) : null;
-        if (agentId && deps.isReady(agentId)) { live.set(agentId, { child, mcpFile }); return agentId; }
+        if (agentId && deps.isReady(agentId)) { live.set(agentId, { child, exit, mcpFile }); return agentId; }
         await sleep(deps.pollMs);
       }
-      kill(child);
+      await kill(child, exit);
       fs.rmSync(mcpFile, { force: true });
       if (agentId) deps.markOffline(agentId);
       throw new Error(exited
@@ -166,7 +177,7 @@ export function relayLauncher(overrides: Partial<RelayDeps> = {}): AtlasCartridg
       const c = live.get(id);
       if (!c) return;
       live.delete(id);
-      kill(c.child);
+      await kill(c.child, c.exit);
       fs.rmSync(c.mcpFile, { force: true });
       deps.markOffline(id);
     },
