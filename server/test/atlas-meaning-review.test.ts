@@ -193,3 +193,34 @@ test('P2 batches: a run reads the stored summaries once, however many batches it
     assert.match(folderBatch, /p a\/two\.ts/, 'a folder prompt does not quote its child written in this run');
   } finally { engine.openMeaning = original; }
 });
+
+test('P2 caching: GET /meaning recomputes only when the map or its summaries changed; a never-explained map costs nothing on refresh', async () => {
+  const { meaningEngine } = await import('../src/lib/atlas/meaning.ts');
+  const engine = await meaningEngine();
+  const original = engine.meaningState;
+  let computed = 0;
+  engine.meaningState = (a: string, s: string) => { computed++; return original(a, s); };
+  try {
+    fake.reset();
+    const m = await mapped();
+    // Never explained: a refresh announces without computing the state.
+    let c0 = computed;
+    assert.equal((await call('POST', `/api/atlas/${m.id}/refresh?wait=1`)).status, 200);
+    assert.equal(computed, c0, 'a refresh of a never-explained map computed the meaning state');
+    // Two opens of an unchanged map: one computation.
+    c0 = computed;
+    const first = (await call('GET', `/api/atlas/${m.id}/meaning`)).json;
+    const second = (await call('GET', `/api/atlas/${m.id}/meaning`)).json;
+    assert.deepEqual(second, first);
+    assert.equal(computed - c0, 1, 'the second open recomputed an unchanged state');
+    // A run writes summaries: the next open shows them.
+    await explain(m.id);
+    const after = (await call('GET', `/api/atlas/${m.id}/meaning`)).json;
+    assert.ok(after.summaries.length > 0, 'the cache hid the new summaries');
+    // An edit + refresh changes the map: the next open shows the stale items.
+    fs.writeFileSync(path.join(m.repo, 'src/a.ts'), 'export function foo(): number {\n  return 7;\n}\n');
+    await call('POST', `/api/atlas/${m.id}/refresh?wait=1`);
+    const stale = (await call('GET', `/api/atlas/${m.id}/meaning`)).json;
+    assert.ok(stale.stale > 0, 'the cache hid the stale items after a refresh');
+  } finally { engine.meaningState = original; }
+});

@@ -27,7 +27,7 @@ import { atlasSpec, withCartridge } from './cartridges.js';
 import { meaningBatchPrompt, type ChildSummary } from './prompt.js';
 import { planBatches, estimateRun, type PlannedBatch } from './meaning-plan.js';
 import { itemKey, type Item, type SummaryText } from './meaning-types.js';
-import { idsInMap, meaningEngine, MeaningError, meaningMap, meaningRetention, registerSweep, sweepMeaningMemory, type Concept, type StoredSummary } from './meaning-access.js';
+import { idsInMap, meaningEngine, MeaningError, meaningMap, meaningRetention, registerSweep, sweepMeaningMemory, type Concept, type EngineMeaning, type StoredSummary } from './meaning-access.js';
 
 // Re-exported: routes and tests reach the shared access through the run module as before.
 export { idsInMap, meaningEngine, MeaningError, meaningMap, setMeaningRetention } from './meaning-access.js';
@@ -225,11 +225,30 @@ function quotedSource(repo: string, file: string, mapped: string | undefined): s
   return text;
 }
 
+// ── the meaning state, cached (review P2) ────────────────────────────────────────────────────
+// Computing it reads every hash and every summary (≈130 ms at 5,000 files). It changes only when the
+// atlas is rebuilt (its mtime/size change — store.ts renames a new atlas over the old) or when this
+// server writes the sidecar (the only writer): so it is cached per map on exactly those two facts.
+type MeaningStateResult = ReturnType<EngineMeaning['meaningState']>;
+const stateCache = new Map<string, { stamp: string; state: MeaningStateResult }>();
+const sidecarWrites = new Map<string, number>();
+async function cachedState(map: AtlasMap): Promise<MeaningStateResult> {
+  const engine = await meaningEngine();
+  const st = fs.statSync(map.atlasFile);
+  const stamp = `${st.mtimeMs}:${st.size}:${sidecarWrites.get(map.id) ?? 0}`;
+  const hit = stateCache.get(map.id);
+  if (hit?.stamp === stamp) return hit.state;
+  const state = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile));
+  stateCache.set(map.id, { stamp, state });
+  return state;
+}
+
 async function announce(map: AtlasMap, run?: MeaningRun): Promise<void> {
   let stale = 0;
   try {
     const engine = await meaningEngine();
-    stale = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile)).stale;
+    // A map never explained has no summaries to be stale: nothing to compute.
+    if (fs.existsSync(engine.meaningFileOf(map.atlasFile))) stale = (await cachedState(map)).stale;
   } catch { /* the map went away */ }
   try { getIO().emit('atlas_meaning_updated', { mapId: map.id, stale, ...(run ? { run: { ...run } } : {}) }); } catch { /* no socket server (tests, tools) */ }
 }
@@ -281,6 +300,7 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
     if (concepts) store.setConcepts(concepts, live.run.id);
   } finally { store.close(); }
   for (const r of rows) live.known?.set(itemKey(r), { ...r }); // later batches quote these without re-reading
+  sidecarWrites.set(live.map.id, (sidecarWrites.get(live.map.id) ?? 0) + 1); // the cached state is out of date
   w.resolve();
   return { accepted: rows.length, concepts: concepts?.length ?? 0 };
 }
@@ -320,6 +340,7 @@ const MAP_REMOVED = 'the map was removed';
  * the map's files with nothing left that could write them again.
  */
 export async function endMeaningFor(mapId: string): Promise<void> {
+  stateCache.delete(mapId); sidecarWrites.delete(mapId);
   const runId = runningByMap.get(mapId);
   const live = runId ? runs.get(runId) : undefined;
   if (!live) return;
@@ -333,8 +354,7 @@ export async function meaningOf(mapId: string): Promise<{ mapId: string; summari
   const map = getMap(mapId);
   if (!map) throw new MeaningError(404, 'no such map');
   if (map.status !== 'ready' || !fs.existsSync(map.atlasFile)) return { mapId, summaries: [], concepts: [], stale: 0, staleItems: [] };
-  const engine = await meaningEngine();
-  const s = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile));
+  const s = await cachedState(map);
   return { mapId, summaries: s.summaries, concepts: s.concepts, stale: s.stale, staleItems: s.staleItems };
 }
 
