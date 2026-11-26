@@ -188,3 +188,21 @@ export function readStoredFacts(atlasPath: string): StoredFacts {
     db.close();
   }
 }
+
+/** The content hashes the meaning layer keys on, read without the derived answers readAtlas computes. */
+export interface AtlasHashes {
+  files: { path: string; hash: string }[];
+  symbols: { id: string; file: string; kind: SymbolRecord['kind']; hash: string }[];
+}
+
+export function readHashes(atlasPath: string): AtlasHashes {
+  const db = open(atlasPath);
+  try {
+    return {
+      files: db.prepare('SELECT path, hash FROM files ORDER BY path').all() as AtlasHashes['files'],
+      symbols: db.prepare('SELECT id, file, kind, hash FROM symbols ORDER BY file, line, id').all() as AtlasHashes['symbols'],
+    };
+  } finally {
+    db.close();
+  }
+}

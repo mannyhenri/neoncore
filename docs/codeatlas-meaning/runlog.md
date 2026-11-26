@@ -36,3 +36,17 @@ Acceptance: every symbol carries sha256 of its own lines line..endLine; line shi
 - Measure: `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms` (reference 16.7 ms; within noise, target ≤ 33 MET).
 - Note: existing atlases of schema 1 map again from scratch on their next index (existing behaviour, incremental.test "another schema version"); runners on other machines need their setup re-run to send version 2 (the server says so: "runner out of date").
 - Verdict: DONE.
+
+### T3 — Meaning sidecar: tables, Merkle hashes, computed stale, removed with the map (development; start 8f7287e)
+Acceptance: items = every function/method, file, folder, repository '.', each with a current hash (symbol/file hash; Merkle for folders and repository); summaries at current hashes are fresh; an edit stales exactly its functions, file, ancestor folders and repository; a new file is pending and stales its folder chain; a removed file's summaries leave; concepts replaced as an ordered set; sidecar `<id>.meaning.db` beside the atlas, never touching the atlas; DELETE removes the sidecar and its WAL/SHM/journal. Moves AC-2, AC-3, AC-4.
+- Red: `npx vitest run test/meaning-store.test.ts` → `Cannot find module '../src/meaning-store.ts'`; server `node --import tsx --test test/atlas-routes.test.ts` → `✖ DELETE removes the map's meaning sidecar with its WAL files` (pass 11, fail 1).
+- Change: packages/codeatlas/src/meaning-store.ts (currentItems, Merkle hashes, openMeaning with WAL, meaningState with computed stale and pending), store.ts `readHashes` (lean hash read, schema-checked), index.ts exports; server/src/lib/atlas/paths.ts `meaningFileFor` + `atlasFilesOf` includes the sidecar files.
+- One correction while going green: `pending` first returned `{item, hash}`; flattened to `Item & {hash}` (the server needs the hash at dispatch) → 6/6.
+- Green: `npx vitest run test/meaning-store.test.ts` → `✓ test/meaning-store.test.ts (6 tests)` (incl. every multi-line function and method of the TS practice repo edited and restored); server atlas-routes → `pass 12 · fail 0`.
+- Runner bundle rebuilt (store.ts changed): `node scripts/build-codeatlas-runner.mjs` → `source d8f86b042d37`; before the rebuild the freshness test failed (`expected 'c1c2d793…' to be 'd8f86b04…'`).
+- `npx tsc -p tsconfig.build.json --noEmit` (codeatlas) → exit 0.
+- `npm test -w @neoncore/codeatlas` → `Test Files 20 passed (20) · Tests 130 passed (130)`.
+- server `node --import tsx --test test/atlas-*.test.ts` → `tests 58 · pass 58`; `npm test -w @neoncore/server` → `tests 2018 · pass 2017 · fail 1` (only the pre-existing fleet token test).
+- Dashboard: no dashboard file changed since T2's green run (`Tests 2229 passed (2229)`).
+- Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms`.
+- Verdict: DONE.

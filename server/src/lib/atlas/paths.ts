@@ -28,11 +28,24 @@ export function cloneDirFor(id: string): string {
   return path.join(clonesDir(), safeId(id));
 }
 
-/** Every file a map's atlas may occupy: the atlas, its journal, and temp atlases a killed worker left. */
+/**
+ * A map's meaning sidecar: `<id>.db` → `<id>.meaning.db` — the same rule as packages/codeatlas
+ * meaningFileOf (meaning-store.ts), which the server reaches only through a dynamic import.
+ */
+export function meaningFileFor(atlasFile: string): string {
+  return atlasFile.replace(/\.db$/, '') + '.meaning.db';
+}
+
+/**
+ * Every file a map may occupy: the atlas, its journal, temp atlases a killed worker left, and its
+ * meaning sidecar with the sidecar's WAL, shared-memory and journal files.
+ */
 export function atlasFilesOf(atlasFile: string): string[] {
   const dir = path.dirname(atlasFile);
   const base = path.basename(atlasFile);
+  const meaning = path.basename(meaningFileFor(atlasFile));
+  const mine = new Set([base, `${base}-journal`, meaning, `${meaning}-wal`, `${meaning}-shm`, `${meaning}-journal`]);
   let names: string[] = [];
   try { names = fs.readdirSync(dir); } catch { return []; }
-  return names.filter((f) => f === base || f === `${base}-journal` || f.startsWith(`${base}.tmp-`)).map((f) => path.join(dir, f));
+  return names.filter((f) => mine.has(f) || f.startsWith(`${base}.tmp-`)).map((f) => path.join(dir, f));
 }

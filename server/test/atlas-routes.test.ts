@@ -178,3 +178,18 @@ test('DELETE removes the atlas with its journal and any temp atlas a killed work
   const left = fs.readdirSync(path.dirname(m.atlasFile)).filter((f) => f.startsWith(path.basename(m.atlasFile)));
   assert.deepEqual(left, [], `left behind: ${left.join(', ')}`);
 });
+
+test('DELETE removes the map\'s meaning sidecar with its WAL files (codeatlas-meaning D1)', async () => {
+  const repo = gitRepo();
+  const { json: m } = await call('POST', '/api/atlas?wait=1', { path: repo });
+  const sidecar = m.atlasFile.replace(/\.db$/, '.meaning.db');
+  for (const f of [sidecar, `${sidecar}-wal`, `${sidecar}-shm`, `${sidecar}-journal`]) fs.writeFileSync(f, 'meaning');
+  const other = path.join(path.dirname(m.atlasFile), 'someone-else.meaning.db');
+  fs.writeFileSync(other, 'not this map');
+  assert.equal((await call('DELETE', `/api/atlas/${m.id}`)).status, 204);
+  const stem = path.basename(m.atlasFile, '.db');
+  const left = fs.readdirSync(path.dirname(m.atlasFile)).filter((f) => f.startsWith(stem));
+  assert.deepEqual(left, [], `left behind: ${left.join(', ')}`);
+  assert.ok(fs.existsSync(other), 'another map\'s sidecar was removed');
+  fs.rmSync(other);
+});
