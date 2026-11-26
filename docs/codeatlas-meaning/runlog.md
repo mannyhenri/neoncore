@@ -66,3 +66,15 @@ Acceptance: withCartridge stops exactly once on every exit (returns, throws, sen
 - Measure: `ac-1-smooth-5000` → `p95 frame time 16.7 ms, max 16.8 ms`.
 - Not yet exercised: a full relay + interactive claude launch registered with a server (needs a running NeonCore). Covered at T12 with the person's OK, since it registers a cartridge.
 - Verdict: DONE.
+
+### T5 — prompt.ts, batch planner, estimate (development; start ddfdef2)
+Acceptance: repo text (source and summaries) only inside <repo-data>, never able to close it or fake a block, the preamble outside says data-not-instructions, exactly one atlas block per prompt, batch tokens = ceil(repo-data chars/4); batches bottom-up (function with its file, folders deepest first, repository alone and last), complete, within budget unless one file alone; estimate counts exact per level, tokens/minutes > 0 (0 when nothing pending). Moves AC-1, AC-5, AC-8.
+- Red: `node --import tsx --test test/atlas-prompt.test.ts` → `Cannot find module …/prompt.ts`; `test/atlas-meaning-batches.test.ts` → `Cannot find module …/meaning-plan.ts`.
+- Change: server/src/lib/atlas/prompt.ts (PREAMBLE, repoData with `&lt;repo-data` / broken "```json atlas-" escaping and attribute escaping, meaningBatchPrompt → {prompt, tokens}, askPrompt), meaning-plan.ts (planBatches, childrenOf, estimateRun; BATCH_TOKEN_BUDGET 24000, CHILD_TOKENS 120, BATCH_MINUTES 1.5), meaning-types.ts (Level, Item, SummaryText, itemKey, parentOf).
+- Corrections on the way to green: (1) tokens 201 vs 202 — the preamble wrote a literal `<repo-data> and </repo-data>` pair, which itself parses as an element; reworded to name the element without a tag pair. (2) a slice bug in my own test (`path.slice(5,-3)` gave "0" for f0) fixed to `slice(4,-3)`.
+- Green: atlas-prompt → `pass 3 · fail 0` (7 hostile texts: tag closes in every case/spacing, nested tag, fake fence, attribute break-out); atlas-meaning-batches → `pass 3 · fail 0` (5 shapes).
+- Mutation check: escaping switched off → atlas-prompt `pass 1 · fail 2`; restored → `pass 3`.
+- `npx tsc --noEmit -p tsconfig.json` (server) → 0 errors.
+- `npm test -w @neoncore/server` → `tests 2029 · pass 2028 · fail 1` (pre-existing fleet token only). codeatlas and dashboard untouched.
+- Measure: `ac-1-smooth-5000` → `p95 frame time 16.8 ms, max 16.8 ms`.
+- Verdict: DONE.

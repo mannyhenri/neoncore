@@ -11,8 +11,8 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 | T1 | Commit the contract and the plan; record the red baseline | DONE | 867114a | AC-1..AC-8 all red (ERR_MODULE_NOT_FOUND server/src/lib/atlas/cartridges.ts) |
 | T2 | Per-symbol content hash, SCHEMA_VERSION 2 | DONE | 8f7287e | AC-3, AC-4. sha256 of lines line..endLine; TS + Python plugins; codeatlas symbol-hash test |
 | T3 | Meaning sidecar `<id>.meaning.db`: tables, Merkle folder/repo hashes, computed stale, removed with the map | DONE | 864661d | AC-2, AC-3, AC-4. atlasFilesOf includes it; meaning-store test |
-| T4 | `setAtlasCartridges` seam + restricted relay launcher; stop on every exit | DONE | (this commit) | AC-1, AC-8. Launcher args per plan D3; atlas-cartridges test (every exit path) |
-| T5 | prompt.ts (repoData escaping, preamble, blocks), batch planner, estimate | TODO | | AC-1, AC-5, AC-8. chars/4 from stats; atlas-prompt + atlas-meaning-batches tests |
+| T4 | `setAtlasCartridges` seam + restricted relay launcher; stop on every exit | DONE | ddfdef2 | AC-1, AC-8. Launcher args per plan D3; atlas-cartridges test (every exit path) |
+| T5 | prompt.ts (repoData escaping, preamble, blocks), batch planner, estimate | DONE | (this commit) | AC-1, AC-5, AC-8. chars/4 from stats; atlas-prompt + atlas-meaning-batches tests |
 | T6 | Run: estimate/cancel/run/runs routes, cap, timeouts, meaning submit route + MCP tool, GET /meaning, socket event | TODO | | AC-1, AC-2, AC-3, AC-4, AC-5. atlas-meaning-cap test |
 | T7 | Ask: routes, citation check, answer submit route + MCP tool, timeout | TODO | | AC-6, AC-8. atlas-ask test |
 | T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | TODO | | AC-2..AC-6 + invariants. atlas-meaning-submit test |
@@ -27,3 +27,4 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 - 2026-11-26 — T2 DONE. symbols.hash = sha256(lines line..endLine), SCHEMA_VERSION 2, runner bundle rebuilt; codeatlas 124/124, server atlas 57/57, AC-1 p95 16.8 ms. 10 tasks remain.
 - 2026-11-26 — T3 DONE. meaning-store.ts (currentItems, Merkle, openMeaning, meaningState) + readHashes; DELETE removes the sidecar. codeatlas 130/130, server 2017/2018 (fleet token only), AC-1 p95 16.7 ms. 9 tasks remain.
 - 2026-11-26 — T4 DONE. cartridges.ts seam + withCartridge + relayLauncher; live CLI check: --tools pins Read/Grep/Glob, no writes, no worktree, no messaging. server 2022/2023 (fleet token only), AC-1 p95 16.7 ms. 8 tasks remain.
+- 2026-11-26 — T5 DONE. prompt.ts + meaning-plan.ts + meaning-types.ts; escaping mutation-checked. server 2028/2029 (fleet token only), AC-1 p95 16.8 ms. 7 tasks remain.
