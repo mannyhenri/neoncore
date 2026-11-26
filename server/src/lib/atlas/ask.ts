@@ -94,6 +94,7 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
     (err) => {
       if (ask.status === 'pending') { ask.status = 'failed'; ask.error = err instanceof Error ? err.message : String(err); }
       entry.endedAt = Date.now();
+      console.error(`[atlas] Ask ${ask.id} on map ${mapId} failed: ${ask.error ?? (err instanceof Error ? err.message : String(err))}`);
       return { ...ask };
     },
   );

@@ -141,6 +141,8 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
   const fits = (tokens: number) => run.tokensUsed + tokens <= run.tokenCap;
   const stopForCap = () => { throw new Stop('cap', `${run.itemsLeft} items left — the per-run token cap (${run.tokenCap.toLocaleString('en-US')} tokens) was reached`); };
 
+  // Runs live in memory only: the server log is their trail (review P2).
+  console.log(`[atlas] meaning run ${run.id} start on map ${mapId}: ${run.itemsTotal} items in ${batches.length} batches, cap ${run.tokenCap} tokens`);
   const work = async () => {
     if (!batches.length) { run.message = 'Nothing to explain: every summary is up to date.'; return; }
     let next = prompt(0);
@@ -184,6 +186,7 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     run.itemsLeft = run.itemsTotal - run.itemsDone;
     runningByMap.delete(mapId);
     live.endedAt = Date.now();
+    console.log(`[atlas] meaning run ${run.id} ${run.status}${run.stopReason ? `/${run.stopReason}` : ''} on map ${mapId}: ${run.itemsDone}/${run.itemsTotal} items, ${run.tokensUsed} tokens — ${run.message}`);
     await announce(map, run);
     return { ...run };
   });

@@ -263,3 +263,23 @@ test('P2 old atlas: a map built by an older CodeAtlas asks for a Refresh instead
   assert.equal((await call('POST', `/api/atlas/${m.id}/refresh?wait=1`)).json.status, 'ready');
   assert.equal((await call('POST', `/api/atlas/${m.id}/meaning/estimate`)).status, 201);
 });
+
+test('P2 logging: a run logs its start and its end (status, items, tokens), and a failed Ask logs why', async () => {
+  const { setAskTimeout } = await import('../src/lib/atlas/ask.ts');
+  const lines: string[] = [];
+  const log = console.log; const err = console.error;
+  console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+  console.error = (...a: unknown[]) => { lines.push(a.join(' ')); };
+  try {
+    fake.reset();
+    const m = await mapped();
+    const run = await explain(m.id);
+    const mine = lines.filter((l) => l.includes(run.id));
+    assert.ok(mine.some((l) => /\[atlas\].*meaning run.*start/i.test(l) && l.includes(m.id)), `no start line:\n${lines.join('\n')}`);
+    assert.ok(mine.some((l) => /\[atlas\].*meaning run.*done/.test(l) && l.includes(`${run.itemsDone}/${run.itemsTotal}`) && l.includes(String(run.tokensUsed))), `no end line:\n${lines.join('\n')}`);
+    setAskTimeout(20);
+    const ask = (await call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'q' })).json;
+    assert.equal(ask.status, 'failed');
+    assert.ok(lines.some((l) => /\[atlas\].*Ask/.test(l) && l.includes(ask.id) && /did not answer/.test(l)), `no Ask failure line:\n${lines.join('\n')}`);
+  } finally { console.log = log; console.error = err; setAskTimeout(null); }
+});
