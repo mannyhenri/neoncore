@@ -1799,7 +1799,11 @@ export interface MeaningRun {
 }
 export interface MeaningSummary extends MeaningItem { purpose: string; inputsOutputs: string; sideEffects: string; surprises: string; stale: boolean }
 export interface MeaningConcept { name: string; meaning: string; links: string[] }
-export interface MeaningState { mapId: string; summaries: MeaningSummary[]; concepts: MeaningConcept[]; stale: number; staleItems: MeaningItem[] }
+export interface MeaningState {
+  mapId: string; summaries: MeaningSummary[]; concepts: MeaningConcept[]; stale: number; staleItems: MeaningItem[];
+  /** The map's meaning run in progress, if one is going. */
+  run?: MeaningRun;
+}
 export interface AtlasAsk {
   id: string; mapId: string; question: string; status: 'pending' | 'answered' | 'failed';
   evidence: 'cited' | 'insufficient' | null; text: string | null; citations: string[]; dropped: string[];

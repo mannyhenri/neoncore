@@ -162,3 +162,13 @@ describe('Explain: closing and wording (review P3)', () => {
     });
   }
 });
+
+describe('Explain: a run already going (review P2)', () => {
+  it('after a reload, the run in progress is shown and Explain waits for it', async () => {
+    const running = { id: 'run-9', mapId: 'm1', status: 'running', stopReason: null, itemsTotal: 11, itemsDone: 4, itemsLeft: 7, tokensUsed: 300, tokenCap: 1000000, message: '' };
+    serve({ meanings: [{ ...meaning(), run: running } as MeaningState] });
+    await openPanel();
+    await waitFor(() => expect(screen.getByTestId('atlas-run').textContent).toMatch(/Explaining… 4 of 11 items/), { timeout: 5000 });
+    expect((screen.getByRole('button', { name: /explain/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

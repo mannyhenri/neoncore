@@ -224,3 +224,21 @@ test('P2 caching: GET /meaning recomputes only when the map or its summaries cha
     assert.ok(stale.stale > 0, 'the cache hid the stale items after a refresh');
   } finally { engine.meaningState = original; }
 });
+
+test('P2 progress: GET /meaning carries the run in progress, and nothing once it ended', async () => {
+  fake.reset();
+  fake.answer = false;
+  const m = await mapped();
+  const e = (await call('POST', `/api/atlas/${m.id}/meaning/estimate`)).json;
+  const going = call('POST', `/api/atlas/${m.id}/meaning/run?wait=1`, { estimateId: e.id });
+  while (!fake.batches.length) await new Promise((r) => setTimeout(r, 5));
+  const during = (await call('GET', `/api/atlas/${m.id}/meaning`)).json;
+  assert.equal(during.run?.status, 'running', 'a reload cannot see the run in progress');
+  assert.equal(during.run.id, fake.batches[0].runId);
+  assert.equal(during.run.itemsTotal, e.pending.length);
+  fake.answer = true;
+  const b = fake.batches[0];
+  await call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: b.items.map(summary), ...(b.items.some((i) => i.level === 'repository') ? { concepts: [] } : {}) });
+  assert.equal((await going).json.status, 'done');
+  assert.equal('run' in (await call('GET', `/api/atlas/${m.id}/meaning`)).json, false, 'an ended run is still reported as in progress');
+});

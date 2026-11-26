@@ -350,12 +350,15 @@ export async function endMeaningFor(mapId: string): Promise<void> {
 }
 
 // ── what the Atlas shows ─────────────────────────────────────────────────────────────────────
-export async function meaningOf(mapId: string): Promise<{ mapId: string; summaries: (Item & SummaryText & { stale: boolean })[]; concepts: Concept[]; stale: number; staleItems: Item[] }> {
+export async function meaningOf(mapId: string): Promise<{ mapId: string; summaries: (Item & SummaryText & { stale: boolean })[]; concepts: Concept[]; stale: number; staleItems: Item[]; run?: MeaningRun }> {
   const map = getMap(mapId);
   if (!map) throw new MeaningError(404, 'no such map');
   if (map.status !== 'ready' || !fs.existsSync(map.atlasFile)) return { mapId, summaries: [], concepts: [], stale: 0, staleItems: [] };
   const s = await cachedState(map);
-  return { mapId, summaries: s.summaries, concepts: s.concepts, stale: s.stale, staleItems: s.staleItems };
+  // The run in progress, if any (review P2): a reloaded or second dashboard picks up its progress.
+  const runId = runningByMap.get(mapId);
+  const running = runId ? runs.get(runId)?.run : undefined;
+  return { mapId, summaries: s.summaries, concepts: s.concepts, stale: s.stale, staleItems: s.staleItems, ...(running ? { run: { ...running } } : {}) };
 }
 
 /** A map was refreshed: tell the Atlas its stale count. Nothing runs. */

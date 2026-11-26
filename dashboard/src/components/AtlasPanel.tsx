@@ -121,7 +121,13 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   loadIdRef.current = loadId;
 
   function reloadMeaning(id: string) {
-    api.getMeaning(id).then((m) => { if (loadIdRef.current === id) setMeaning(asMeaning(m)); }, () => { /* the map has no meaning to show */ });
+    api.getMeaning(id).then((m) => {
+      if (loadIdRef.current !== id) return;
+      const ok = asMeaning(m);
+      setMeaning(ok);
+      // A run already going (after a reload, or started elsewhere): show its progress.
+      if (ok?.run?.status === 'running') setRun((cur) => cur ?? ok.run!);
+    }, () => { /* the map has no meaning to show */ });
   }
   useEffect(() => {
     // An estimate still on show belongs to the map being left: cancel it, so it can never run.
