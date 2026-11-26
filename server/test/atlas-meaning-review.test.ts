@@ -174,3 +174,22 @@ test('P2 memory: ended runs, ended Asks and old estimates are evicted after the 
   await going;
   setMeaningTimeouts(null); setMeaningRetention(null); setAskTimeout(null);
 });
+
+test('P2 batches: a run reads the stored summaries once, however many batches it sends', async () => {
+  const { meaningEngine } = await import('../src/lib/atlas/meaning.ts');
+  const engine = await meaningEngine();
+  const original = engine.openMeaning;
+  let reads = 0;
+  engine.openMeaning = (file: string) => { const s = original(file); const summaries = s.summaries.bind(s); return { ...s, summaries: () => { reads++; return summaries(); } }; };
+  try {
+    fake.reset();
+    const m = await mapped({ 'a/x/one.ts': 'export function one(): number {\n  return 1;\n}\n', 'a/two.ts': 'export function two(): number {\n  return 2;\n}\n', 'b/three.ts': 'export function three(): number {\n  return 3;\n}\n' });
+    const run = await explain(m.id);
+    assert.equal(run.status, 'done', run.message);
+    assert.ok(fake.batches.length >= 3, `${fake.batches.length} batches`);
+    assert.equal(reads, 1, `${reads} full reads of the summaries for ${fake.batches.length} batches`);
+    // Parents still quote the children submitted earlier in the same run.
+    const folderBatch = fake.prompts.find((p) => p.includes('"id":"a"') && p.includes('"level":"folder"'))!;
+    assert.match(folderBatch, /p a\/two\.ts/, 'a folder prompt does not quote its child written in this run');
+  } finally { engine.openMeaning = original; }
+});

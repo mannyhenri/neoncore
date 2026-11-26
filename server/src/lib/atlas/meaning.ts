@@ -25,7 +25,7 @@ import { getIO } from '../../ws.js';
 import { getMap, type AtlasMap } from './store.js';
 import { atlasSpec, withCartridge } from './cartridges.js';
 import { meaningBatchPrompt, type ChildSummary } from './prompt.js';
-import { planBatches, estimateRun } from './meaning-plan.js';
+import { planBatches, estimateRun, type PlannedBatch } from './meaning-plan.js';
 import { itemKey, type Item, type SummaryText } from './meaning-types.js';
 import { idsInMap, meaningEngine, MeaningError, meaningMap, meaningRetention, registerSweep, sweepMeaningMemory, type Concept, type StoredSummary } from './meaning-access.js';
 
@@ -86,7 +86,11 @@ export interface MeaningRun {
   itemsTotal: number; itemsDone: number; itemsLeft: number; tokensUsed: number; tokenCap: number; message: string;
 }
 interface Waiting { batchId: string; items: (Item & { hash: string })[]; withConcepts: boolean; resolve: () => void; reject: (err: Error) => void }
-interface LiveRun { run: MeaningRun; map: AtlasMap; waiting: Waiting | null; done: Promise<MeaningRun>; removed: boolean; endedAt?: number }
+interface LiveRun {
+  run: MeaningRun; map: AtlasMap; waiting: Waiting | null; done: Promise<MeaningRun>; removed: boolean; endedAt?: number;
+  /** The map's summaries, read ONCE per run and kept up to date by each accepted batch (review P2). */
+  known: Map<string, StoredSummary> | null;
+}
 const runs = new Map<string, LiveRun>();
 const runningByMap = new Map<string, string>();
 
@@ -122,26 +126,18 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     id: randomUUID(), mapId, status: 'running', stopReason: null,
     itemsTotal: pending.length, itemsDone: 0, itemsLeft: pending.length, tokensUsed: 0, tokenCap: tokenCap(), message: '',
   };
-  const live: LiveRun = { run, map, waiting: null, done: Promise.resolve(run), removed: false };
+  const live: LiveRun = { run, map, waiting: null, done: Promise.resolve(run), removed: false, known: null };
   runs.set(run.id, live);
   runningByMap.set(mapId, run.id);
 
-  const prompt = (n: number) => {
-    const b = batches[n];
-    const store = engine.openMeaning(meaningFile);
-    let stored: StoredSummary[];
-    try { stored = store.summaries(); } finally { store.close(); }
-    const byKey = new Map(stored.map((s) => [itemKey(s), s]));
-    const children: ChildSummary[] = b.children.flatMap((k) => {
-      const s = byKey.get(k);
-      return s ? [{ level: s.level, id: s.id, summary: { purpose: s.purpose, inputsOutputs: s.inputsOutputs, sideEffects: s.sideEffects, surprises: s.surprises } }] : [];
-    });
-    const files = b.files.map((f) => ({ path: f, text: quotedSource(repo, f, mappedHash.get(f)) }));
-    const batchId = randomUUID();
-    const withConcepts = b.items.some((i) => i.level === 'repository');
-    const built = meaningBatchPrompt({ runId: run.id, batchId, items: b.items, files, children, withConcepts });
-    return { ...built, batchId, withConcepts, items: b.items.map((i) => ({ ...i, hash: hashOf.get(itemKey(i))! })) };
+  const known = () => {
+    if (!live.known) {
+      const store = engine.openMeaning(meaningFile);
+      try { live.known = new Map(store.summaries().map((s) => [itemKey(s), s])); } finally { store.close(); }
+    }
+    return live.known;
   };
+  const prompt = (n: number) => buildBatchPrompt({ runId: run.id, repo, known: known(), mappedHash, hashOf }, batches[n]);
   const fits = (tokens: number) => run.tokensUsed + tokens <= run.tokenCap;
   const stopForCap = () => { throw new Stop('cap', `${run.itemsLeft} items left — the per-run token cap (${run.tokenCap.toLocaleString('en-US')} tokens) was reached`); };
 
@@ -192,6 +188,25 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
     return { ...run };
   });
   return { run: { ...run }, done: live.done };
+}
+
+/**
+ * One batch's prompt: the source of its files (each checked against the map's hash) and the stored
+ * summaries of its folders' and repository's children, with the hash each item is stored against.
+ */
+function buildBatchPrompt(
+  ctx: { runId: string; repo: string; known: Map<string, StoredSummary>; mappedHash: Map<string, string>; hashOf: Map<string, string> },
+  b: PlannedBatch,
+) {
+  const children: ChildSummary[] = b.children.flatMap((k) => {
+    const s = ctx.known.get(k);
+    return s ? [{ level: s.level, id: s.id, summary: { purpose: s.purpose, inputsOutputs: s.inputsOutputs, sideEffects: s.sideEffects, surprises: s.surprises } }] : [];
+  });
+  const files = b.files.map((f) => ({ path: f, text: quotedSource(ctx.repo, f, ctx.mappedHash.get(f)) }));
+  const batchId = randomUUID();
+  const withConcepts = b.items.some((i) => i.level === 'repository');
+  const built = meaningBatchPrompt({ runId: ctx.runId, batchId, items: b.items, files, children, withConcepts });
+  return { ...built, batchId, withConcepts, items: b.items.map((i) => ({ ...i, hash: ctx.hashOf.get(itemKey(i))! })) };
 }
 
 /**
@@ -265,6 +280,7 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
     store.upsert(rows);
     if (concepts) store.setConcepts(concepts, live.run.id);
   } finally { store.close(); }
+  for (const r of rows) live.known?.set(itemKey(r), { ...r }); // later batches quote these without re-reading
   w.resolve();
   return { accepted: rows.length, concepts: concepts?.length ?? 0 };
 }
