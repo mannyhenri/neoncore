@@ -47,7 +47,7 @@ setAtlasCartridges({
     if (ask) { fake.asks.push(JSON.parse(ask[1]).askId); return; }
     const b = JSON.parse(prompt.match(/```json atlas-meaning-batch\s*\n([\s\S]*?)\n```/)![1]) as Batch;
     if (fake.holdAll || (fake.holdRepository && b.items.some((i) => i.level === 'repository'))) { fake.held.push(b); return; }
-    setTimeout(() => void call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: b.items.map(body) }), 0);
+    setTimeout(() => void call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: b.items.map(body), ...(b.items.some((i) => i.level === 'repository') ? { concepts: [] } : {}) }), 0);
   },
   async stop(id) { fake.live.delete(id); },
 });

@@ -69,7 +69,7 @@ export function meaningBatchPrompt(input: MeaningBatchInput): { prompt: string; 
   }
   const submit = [
     `When done, call the MCP tool neoncore_submit_atlas_meaning once with runId "${input.runId}", batchId "${input.batchId}" and summaries: [{level, id, purpose, inputsOutputs, sideEffects, surprises}] — one per listed item.`,
-    ...(input.withConcepts ? ['Include the business concepts as concepts: [{name, meaning, links}].'] : []),
+    ...(input.withConcepts ? ['This batch MUST include the business concepts as concepts: [{name, meaning, links}] — an empty list [] when there are none.'] : []),
     'If the submission is rejected, the reply says why: fix it and submit again.',
   ];
   const prompt = [

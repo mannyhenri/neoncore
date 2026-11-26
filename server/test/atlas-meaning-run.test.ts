@@ -60,6 +60,7 @@ setAtlasCartridges({
     setTimeout(() => void call('POST', '/api/atlas/meaning/submit', {
       runId: b.runId, batchId: b.batchId,
       summaries: b.items.map((i) => ({ ...i, purpose: `p ${i.id}`, inputsOutputs: 'io', sideEffects: 'none', surprises: 'none' })),
+      ...(b.items.some((i) => i.level === 'repository') ? { concepts: [] } : {}),
     }), 0);
   },
   async stop(id) { fake.stopped.push(id); fake.live.delete(id); },
@@ -167,7 +168,7 @@ test('a submission that is not exactly the current batch is refused and stores n
     assert.equal((await call('GET', `/api/atlas/${id}/meaning`)).json.summaries.length, 0, `${name} stored something`);
   }
   fake.mode = 'answer';
-  const ok = await call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: good });
+  const ok = await call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: good, ...(b.items.some((i) => i.level === 'repository') ? { concepts: [] } : {}) });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   // From here the fake answers the later batches itself: the run carries on and finishes.
   const run = (await running).json;

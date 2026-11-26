@@ -240,6 +240,9 @@ export async function submitBatch(body: Record<string, unknown>): Promise<{ acce
   if (missing.length) throw new MeaningError(400, `summaries missing for: ${missing.join(', ')}`);
 
   if (body.concepts !== undefined && !w.withConcepts) throw new MeaningError(400, 'concepts come with the repository batch only');
+  // Required on the repository batch (review P1): once the repository is summarized it is no longer
+  // pending, so concepts left out here would never be written by a later run.
+  if (w.withConcepts && !Array.isArray(body.concepts)) throw new MeaningError(400, 'the repository batch must include concepts: a list of {name, meaning, links} — an empty list when the code has none');
   const engine = await meaningEngine();
   let concepts: Concept[] | null = null;
   if (body.concepts !== undefined) concepts = checkConcepts(body.concepts, await idsInMap(live.map.atlasFile));

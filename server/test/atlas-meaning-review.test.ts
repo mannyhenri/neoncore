@@ -112,3 +112,24 @@ test('P1 provenance: summaries only ever describe the code they were written fro
   assert.deepEqual(kept, ['a/one.ts', 'a/one.ts#one'], 'what was done before is kept, nothing of the changed file');
   assert.ok(!fake.prompts.some((p) => p.includes('return 2')), 'the changed code reached a prompt');
 });
+
+test('P1 concepts: the repository batch must carry a concepts list (empty is fine) — without one it is refused and nothing is stored', async () => {
+  fake.reset();
+  const m = await mapped();
+  let held: Batch | null = null;
+  fake.onBatch = (b) => { if (b.items.some((i) => i.level === 'repository')) { held = b; fake.answer = false; } };
+  const e = await call('POST', `/api/atlas/${m.id}/meaning/estimate`);
+  const running = call('POST', `/api/atlas/${m.id}/meaning/run?wait=1`, { estimateId: e.json.id });
+  while (!held) await new Promise((r) => setTimeout(r, 5));
+  const b = held as Batch;
+  const before = (await stored(m.id)).summaries.length;
+  for (const concepts of [undefined, null, 'none', { name: 'x' }]) {
+    const r = await call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: b.items.map(summary), ...(concepts === undefined ? {} : { concepts }) });
+    assert.equal(r.status, 400, `concepts ${JSON.stringify(concepts)} → ${r.status}`);
+    assert.match(r.json.error, /concepts/);
+    assert.equal((await stored(m.id)).summaries.length, before, 'a refused repository batch stored summaries');
+  }
+  const ok = await call('POST', '/api/atlas/meaning/submit', { runId: b.runId, batchId: b.batchId, summaries: b.items.map(summary), concepts: [] });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal((await running).json.status, 'done');
+});
