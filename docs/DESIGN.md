@@ -175,6 +175,25 @@ inside its canvas, and everything over or beside it is Night Glass.
   It draws with the person's realm-atlas sheet, wired through the fantasy pack in `world/theme.ts`
   (the design guard keeps theme art paths inside `src/world/`). Until that sheet arrives
   (docs/codeatlas-starmap/plan.md T14), the fantasy theme shows the starmap.
+- **Meaning and Ask** (docs/codeatlas-meaning/plan.md):
+  - **Explain…** is a ghost button in the header row. It opens the estimate as a glass dialog
+    (`components/atlas/ExplainDialog`, portaled like every overlay) listing:
+    - the counts per level;
+    - the tokens, the time and the cap;
+    - Cancel (ghost) and Confirm (primary).
+
+    Nothing runs before Confirm. A run reports on one plain line under the header.
+  - **"N stale"** is an amber chip in the header. It is amber, never Ember: stale is information,
+    not a need.
+  - **The Inspector** shows the selected item's summary under its details
+    (`components/atlas/InspectorSummary`):
+    - four labelled texts;
+    - an amber "Stale" chip, or "No summary yet".
+  - **Ask and Concepts** are two tabs in one glass panel beside the map.
+    - An answer shows its citations as JetBrains Mono links.
+    - "Not enough evidence" is amber text, never an answer.
+    - Cited or concept stars take the highlight ring, and the camera visits each in turn (`atlas/flight.ts` flightPlan).
+  - **All of it is cartridge-written text from the mapped repo**, rendered as React text only.
 
 ## Layout
 

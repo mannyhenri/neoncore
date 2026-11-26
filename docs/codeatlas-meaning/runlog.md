@@ -150,3 +150,20 @@ Acceptance: flyThroughIds/flightPlan over {files in order, the other order, a sy
 - Earlier locked starmap browser tests: ac-1, 4, 5, 6, 7 pass; ac-9 only `fantasy: style` (deferred by the person).
 - Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms`.
 - Verdict: DONE.
+
+### T12 — Full verification + DESIGN.md note (development; start 8139815)
+Acceptance: the 8 locked commands exactly as the contract lists them; codeatlas, server and dashboard suites; the earlier CodeAtlas 1 and 2 acceptance suites; starmap AC-1 p95; dashboard rebuilt with the bundle size before/after; DESIGN.md note; the cartridge spawn/stop path list for the review stage.
+- Locked files: sha256 of all 16 files under acceptance/codeatlas-meaning/ compared with the T1 prefixes → `16 locked files; changed: none`.
+- Locked acceptance (contract commands, run in turn): AC-1 exit 0 (`pass 1` + `1 passed`) · AC-2 exit 0 (`pass 1` + `1 passed`) · AC-3 exit 0 · AC-4 exit 0 (`pass 1` + `1 passed`) · AC-5 exit 0 · AC-6 exit 0 (`pass 1` + `1 passed`) · AC-7 exit 0 (`1 passed`) · AC-8 exit 0. → 8/8.
+- `npm test -w @neoncore/codeatlas` → `Test Files 20 passed (20) · Tests 130 passed (130)`.
+- `npm test -w @neoncore/server` → `tests 2044 · pass 2043 · fail 1` (only the pre-existing `the fleet token is a real secret` — this Mac's ~/.neoncore/token, needs the person).
+- `npm test -w @neoncore/dashboard`: first run `Tests 1 failed | 2256 passed` (AtlasPanel.loading, passes alone 3/3); a second run at load average 189 → 15 timeouts (`Test timed out in 5000ms` ×14) across the Atlas panel tests and ThemesSettings; the 10 failing files run as one batch at load 175 → `Test Files 10 passed (10) · Tests 95 passed (95)`; full suite again at load 18 → `Test Files 151 passed (151) · Tests 2257 passed (2257)`. The failures were load timeouts, not code.
+- Dashboard rebuilt: `npm run build -w dashboard` → `App-DMJ51U8f.js 1,494.20 kB │ gzip 430.90 kB`. Bundle before 1,482,638 bytes (App-OYVFl9jC.js) → after 1,494,200 bytes (+11,562, +0.8%). server/public is untracked; the live server now serves this build. The AppChrome "served bundle is not older than the source" check passes again.
+- Earlier locked suites: codeatlas-map ac-1…ac-9 all exit 0; codeatlas-starmap ac-2, ac-3 exit 0; starmap browser ac-1, 4, 5, 6, 7 pass, ac-9 only `fantasy: style` (CodeAtlas 2 T14, deferred by the person — unchanged).
+- Measure: `ac-1-smooth-5000` → `303 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms` (load 34 at the time). OVERALL_TARGET p95 ≤ 33 ms, max ≤ 100 ms → MET. Reference before this stage 16.7 / 16.8 ms; every task's reading stayed 16.7–16.8 ms.
+- Docs: DESIGN.md `## The Atlas` gains "Meaning and Ask"; docs/codeatlas-meaning/cartridge-paths.md lists every spawn/stop path with its code and test (hand-off to Phase 4).
+- Not exercised (needs the person's OK): a full relay + interactive claude launch registered with the running NeonCore server.
+- Verdict: DONE.
+
+## Final
+DONE 12/12 (T1–T12), blocked 0, skipped 0. Locked acceptance 8/8 green on contract v1 (unchanged). codeatlas 130/130, server 2043/2044 (fleet token, pre-existing), dashboard 2257/2257. AC-1 p95 16.7 → 16.8 ms (noise), max 16.8 ms; target MET.

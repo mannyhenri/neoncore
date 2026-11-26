@@ -18,8 +18,8 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 | T8 | Submission hardening: batch membership, size caps, one run per map, map deleted mid-run/Ask | DONE | 9d91bb3 | AC-2..AC-6 + invariants. atlas-meaning-submit test |
 | T9 | Client types and calls; `atlas_meaning_token_cap` validation | DONE | 4a3627a | AC-1, AC-5 (supports the UI) |
 | T10 | Dashboard: Explain dialog, stale count, inspector summary, probe.select | DONE | 0eb531f | AC-1, AC-2, AC-4 (Playwright halves) |
-| T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | DONE | (this commit) | AC-6, AC-7 |
-| T12 | Full verification + DESIGN.md note | TODO | | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
+| T11 | Dashboard: Ask box, Concepts tab, highlight + flyThrough | DONE | 8139815 | AC-6, AC-7 |
+| T12 | Full verification + DESIGN.md note | DONE | (this commit) | All 8 acceptance commands; existing server/dashboard/codeatlas/acceptance suites; starmap AC-1 p95; bundle size before/after |
 
 ## Log
 - 2026-11-26 — Plan written (Phase 2). 12 tasks TODO. Baseline: 8/8 locked tests failing before any work.
@@ -34,3 +34,4 @@ Every task: a set-based test first (red), then the code, then the named acceptan
 - 2026-11-26 — T9 DONE. 7 client calls + types; meaning-settings.ts cap validation. server 2043/2044 (fleet token only), dashboard 2240/2240, AC-1 p95 16.7 ms. 3 tasks remain.
 - 2026-11-26 — T10 DONE. Explain dialog, N stale, inspector summary, probe.select, live updates; AC-1, AC-2, AC-4 fully green. dashboard 2245/2246 (stale built bundle only, rebuilt at T12), AC-1 p95 16.7 ms. 2 tasks remain.
 - 2026-11-26 — T11 DONE. Ask box, Concepts tab, lit stars + timed fly-through; malformed meaning replies no longer crash the Atlas. All 8 locked criteria green. dashboard 2256/2257 (stale built bundle only), AC-1 p95 16.7 ms. 1 task remains.
+- 2026-11-26 — T12 DONE. 8/8 locked acceptance green; codeatlas 130/130, server 2043/2044 (fleet token only), dashboard 2257/2257; bundle +11.6 kB (+0.8%); AC-1 p95 16.8 ms. Cartridge paths in docs/codeatlas-meaning/cartridge-paths.md. 0 tasks remain.
