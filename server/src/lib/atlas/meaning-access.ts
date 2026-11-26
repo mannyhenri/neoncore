@@ -80,3 +80,13 @@ const sweeps: ((now: number) => void)[] = [];
 export function registerSweep(fn: (now: number) => void): void { sweeps.push(fn); }
 /** Run every registered sweep: called whenever a new estimate, run or question starts. */
 export function sweepMeaningMemory(now = Date.now()): void { for (const s of sweeps) s(now); }
+
+/** A map built before this CodeAtlas (an older atlas schema) has to be mapped again first (review P2). */
+export const OLD_ATLAS = 'This map was built by an older CodeAtlas — Refresh it, then try again.';
+/** Read an atlas; an atlas of another schema version is a 409 asking for a Refresh, not a 500. */
+export function fromAtlas<T>(read: () => T): T {
+  try { return read(); } catch (err) {
+    if (err instanceof Error && /schema version/.test(err.message)) throw new MeaningError(409, OLD_ATLAS);
+    throw err;
+  }
+}

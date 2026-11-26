@@ -27,7 +27,7 @@ import { atlasSpec, withCartridge } from './cartridges.js';
 import { meaningBatchPrompt, type ChildSummary } from './prompt.js';
 import { planBatches, estimateRun, type PlannedBatch } from './meaning-plan.js';
 import { itemKey, type Item, type SummaryText } from './meaning-types.js';
-import { idsInMap, meaningEngine, MeaningError, meaningMap, meaningRetention, registerSweep, sweepMeaningMemory, type Concept, type EngineMeaning, type StoredSummary } from './meaning-access.js';
+import { fromAtlas, idsInMap, meaningEngine, MeaningError, meaningMap, meaningRetention, OLD_ATLAS, registerSweep, sweepMeaningMemory, type Concept, type EngineMeaning, type StoredSummary } from './meaning-access.js';
 
 // Re-exported: routes and tests reach the shared access through the run module as before.
 export { idsInMap, meaningEngine, MeaningError, meaningMap, setMeaningRetention } from './meaning-access.js';
@@ -63,7 +63,7 @@ const filesOf = (items: Item[]) => [...new Set(items.filter((i) => i.level === '
 export async function estimate(mapId: string): Promise<Estimate> {
   const { map, repo } = meaningMap(mapId);
   const engine = await meaningEngine();
-  const state = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile));
+  const state = fromAtlas(() => engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile)));
   const all = state.current.map((c) => c.item);
   const pending = state.pending.map((p) => ({ level: p.level, id: p.id }));
   const e = estimateRun({ all, pending, fileChars: fileChars(repo, filesOf(pending)) });
@@ -115,7 +115,7 @@ export async function startRun(mapId: string, estimateId: unknown): Promise<{ ru
 
   const engine = await meaningEngine();
   const meaningFile = engine.meaningFileOf(map.atlasFile);
-  const { pending, current } = engine.meaningState(map.atlasFile, meaningFile);
+  const { pending, current } = fromAtlas(() => engine.meaningState(map.atlasFile, meaningFile));
   const all = current.map((c) => c.item);
   const batches = planBatches({ all, pending, fileChars: fileChars(repo, filesOf(pending)) });
   const hashOf = new Map(pending.map((p) => [itemKey(p), p.hash]));
@@ -238,7 +238,7 @@ async function cachedState(map: AtlasMap): Promise<MeaningStateResult> {
   const stamp = `${st.mtimeMs}:${st.size}:${sidecarWrites.get(map.id) ?? 0}`;
   const hit = stateCache.get(map.id);
   if (hit?.stamp === stamp) return hit.state;
-  const state = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile));
+  const state = fromAtlas(() => engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile)));
   stateCache.set(map.id, { stamp, state });
   return state;
 }
@@ -354,7 +354,12 @@ export async function meaningOf(mapId: string): Promise<{ mapId: string; summari
   const map = getMap(mapId);
   if (!map) throw new MeaningError(404, 'no such map');
   if (map.status !== 'ready' || !fs.existsSync(map.atlasFile)) return { mapId, summaries: [], concepts: [], stale: 0, staleItems: [] };
-  const s = await cachedState(map);
+  let s: MeaningStateResult;
+  try { s = await cachedState(map); } catch (err) {
+    // Built by an older CodeAtlas: no meaning to show until it is mapped again (Explain says so).
+    if (err instanceof MeaningError && err.message === OLD_ATLAS) return { mapId, summaries: [], concepts: [], stale: 0, staleItems: [] };
+    throw err;
+  }
   // The run in progress, if any (review P2): a reloaded or second dashboard picks up its progress.
   const runId = runningByMap.get(mapId);
   const running = runId ? runs.get(runId)?.run : undefined;

@@ -16,7 +16,7 @@
 import { randomUUID } from 'crypto';
 import { atlasSpec, withCartridge } from './cartridges.js';
 import { askPrompt, type ChildSummary } from './prompt.js';
-import { idsInMap, meaningEngine, meaningMap, MeaningError, meaningRetention, registerSweep, sweepMeaningMemory } from './meaning-access.js';
+import { fromAtlas, idsInMap, meaningEngine, meaningMap, MeaningError, meaningRetention, registerSweep, sweepMeaningMemory } from './meaning-access.js';
 
 export interface Ask {
   id: string; mapId: string; question: string; status: 'pending' | 'answered' | 'failed';
@@ -56,7 +56,7 @@ export async function askQuestion(mapId: string, rawQuestion: unknown): Promise<
   if (question.length > MAX_QUESTION) throw new MeaningError(400, `a question is at most ${MAX_QUESTION} characters`);
   const { map, repo } = meaningMap(mapId);
   const engine = await meaningEngine();
-  const state = engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile));
+  const state = fromAtlas(() => engine.meaningState(map.atlasFile, engine.meaningFileOf(map.atlasFile)));
 
   // The map's own summaries, broadest first, within a size the prompt can carry.
   const summaries: ChildSummary[] = [];

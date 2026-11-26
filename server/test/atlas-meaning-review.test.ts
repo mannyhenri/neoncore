@@ -242,3 +242,24 @@ test('P2 progress: GET /meaning carries the run in progress, and nothing once it
   assert.equal((await going).json.status, 'done');
   assert.equal('run' in (await call('GET', `/api/atlas/${m.id}/meaning`)).json, false, 'an ended run is still reported as in progress');
 });
+
+test('P2 old atlas: a map built by an older CodeAtlas asks for a Refresh instead of failing with a 500', async () => {
+  const { writeRecords } = await import('../../packages/codeatlas/src/store.ts');
+  fake.reset();
+  const m = await mapped();
+  const atlasFile = (await call('GET', `/api/atlas`)).json.find((x: { id: string }) => x.id === m.id).atlasFile as string;
+  writeRecords(atlasFile, { schemaVersion: 1, meta: { builtFromCommit: null, fingerprint: 'old', warnings: [], isGit: true, shallow: false }, files: [], symbols: [], edges: [], commits: [], changes: [], coupling: [] } as never);
+  const est = await call('POST', `/api/atlas/${m.id}/meaning/estimate`);
+  assert.equal(est.status, 409, JSON.stringify(est.json));
+  assert.match(est.json.error, /older CodeAtlas.*Refresh/i);
+  const ask = await call('POST', `/api/atlas/${m.id}/ask?wait=1`, { question: 'q' });
+  assert.equal(ask.status, 409, JSON.stringify(ask.json));
+  assert.match(ask.json.error, /Refresh/);
+  const got = await call('GET', `/api/atlas/${m.id}/meaning`);
+  assert.equal(got.status, 200, JSON.stringify(got.json));
+  assert.deepEqual([got.json.summaries, got.json.stale], [[], 0]);
+  assert.equal(fake.started, 0);
+  // A Refresh maps it again with this CodeAtlas, and it can be explained.
+  assert.equal((await call('POST', `/api/atlas/${m.id}/refresh?wait=1`)).json.status, 'ready');
+  assert.equal((await call('POST', `/api/atlas/${m.id}/meaning/estimate`)).status, 201);
+});
