@@ -177,3 +177,18 @@ One script, every check in order (/private/tmp/claude-501/t12/run.sh; exit codes
 - MEASURE → `AC-1: 303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms, redraws 228` (reference 16.7 ms; held across T10, T11, T12).
 - docs/DESIGN.md: a "Change impact" note (the Inspector button, the Impact tab, the panel's band colours, the shockwave).
 - Verdict: DONE. All 12 tasks done. Locked: 5/7 green; AC-2 and AC-7 each fail on ONE line that is a defect in the locked test (proven: every product assertion before it passes; AC-7's copy with the line fixed passes) — waiting on the person to unlock them.
+
+## Audit (start ee77bda — a worklog heartbeat after 998d732; no code change since)
+- Coverage: 12/12 DONE in docs/progress/codeatlas-impact.md, 0 skipped, 0 blocked, 0 outstanding. One scoped commit per task, `[T<n>] … — develop and optimize`, author manny@algofields.com, no co-author line: T1 e057f03 · T2 ea21948 · T3 d4b9827 · T4 c3ef1a9 · T5 afd8b1c · T6 af1d6f5 · T7 7cb0487 · T8 7bbda41 · T9 d79b261 · T10 163ba83 · T11 23c15e3 · T12 998d732. Each task's commit id is in the progress table (T12's filled now, with this audit).
+- TESTS on the final tree:
+  - `npx vitest run --exclude test/repo-config.test.ts` (packages/codeatlas) → `Test Files 24 passed (24)`, `Tests 184 passed (184)`.
+  - `npm test -w @neoncore/server` → `tests 2071 pass 2070 fail 1` — the pre-existing "the fleet token is a real secret, not a placeholder".
+  - `npm test -w @neoncore/dashboard` → `Test Files 154 passed (154)`, `Tests 2278 passed (2278)`.
+  - Locked CodeAtlas 4: ac-1 0 · ac-2 1 (`the edit is still uncommitted, untouched`, line 60) · ac-3 0 · ac-4 0 · ac-5 0 · ac-6 0 · ac-7 1 (`reading 'frames'`, line 69).
+- Metrics: metric-bearing tasks T10, T11, T12 (the dashboard changed). Each records the same MEASURE command on the same fixed workload with its summary sample (303 frames / 5 s): p95 16.8, 16.8, 16.7 ms, max 16.8 ms, against the 16.7 ms reference and the ≤ 33 ms target — held. No optimisation experiments (a no-regression guard), so no keep/revert decisions. Evidence gaps: only the summary line is kept, not raw per-frame samples; the environment is identified once ("this Mac", metric contract) rather than per reading.
+- The reported values come from the retained tree: the final suite and locked results above were run at HEAD (ee77bda = 998d732 + a worklog journal line); the T12 measurement ran after the last product change (T11) and before only the doc/budget commit.
+- Unresolved:
+  1. Locked AC-2 line 60 and AC-7 line 69 — defects in the locked tests (written by this cartridge); waiting on the person to unlock.
+  2. test/repo-config.test.ts hangs on this Mac's git (fsmonitor hook; reproduced without CodeAtlas code) — excluded from the codeatlas runs since T3.
+  3. lib/prompt-budget.ts confer-milestone 2950 → 3050 against the comment "Trim, don't raise" — for the review stage.
+  4. Pre-existing and unchanged: CodeAtlas 2 ac-9 `fantasy: style`, the fleet-token server test, the load-sensitive AtlasAsk "flies" timeout.

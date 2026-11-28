@@ -35,7 +35,7 @@ no longer applies: each group builds on the finished one before it.
 | T9 | S2 | Work Standard SCOPE clause (`work-standard.ts`, `docs/WORK-STANDARD.md`) (the `docs/local-model-routing.md` row came with T7) | DONE | d79b261 | AC-6 (second test); existing work-standard tests stay green |
 | T10 | S3 | Client call + types; `useImpact`; `ImpactPanel`; Inspector Impact button | DONE | 163ba83 | AC-7 (panel). AtlasImpact component test |
 | T11 | S3 | Impact tab (diff, working tree, range); shockwave rings + `scene().impact`; clicks select | DONE | 23c15e3 | AC-7 (wave, tab) |
-| T12 | all | Join + full verification; DESIGN.md note | DONE | (this commit) | All 7 locked commands; CodeAtlas 1/2/3 acceptance; codeatlas / server / dashboard suites; tsc; starmap p95; `npm run build -w dashboard` |
+| T12 | all | Join + full verification; DESIGN.md note | DONE | 998d732 | All 7 locked commands; CodeAtlas 1/2/3 acceptance; codeatlas / server / dashboard suites; tsc; starmap p95; `npm run build -w dashboard` |
 
 ## Log
 - 2026-11-28 — Plan written (Phase 2). 12 tasks TODO across 3 shards.
