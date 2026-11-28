@@ -84,3 +84,19 @@ Acceptance: AC-2 engine half (uncommitted edits, a branch range and a pasted dif
 - `npx vitest run --exclude test/repo-config.test.ts` → `Test Files 24 passed (24)`, `Tests 184 passed (184)`.
 - tsc packages/codeatlas → only the pre-existing meaning-store.test.ts:134 error.
 - Verdict: DONE. Metric not applicable (no dashboard change).
+
+### T6 — server impact service + POST /api/atlas/:id/impact, POST /api/atlas/impact (development; start afd8b1c) — PAUSED ON A LOCKED-TEST DEFECT
+Acceptance: AC-1..AC-4 end to end; the routes refuse bad input (400/413/404), map first, never map twice, 503 past the wait.
+- Refactor: the route-private map starter moved to server/src/lib/atlas/start.ts (startMap) so the routes and the impact service share it (and its announceMeaning); routes/atlas.ts uses it unchanged in behaviour.
+- Red first: `node --import tsx --test test/atlas-impact.test.ts` → `ERR_MODULE_NOT_FOUND … server/src/lib/atlas/impact.ts`.
+- Green: → `pass 3 fail 0` (same result on both routes + the map block; 8 bad inputs → 400, 5 MB+1 diff → 413, unknown map → 404, no target → 400; racing first calls → one map; wait 1 ms → 503 "still mapping", next call → 200).
+- Locked acceptance:
+  - ac-1-blast-radius → exit 0, pass 1
+  - ac-3-risk → exit 0, pass 1
+  - ac-4-retest → exit 0, pass 1
+  - ac-2-change-inputs → exit 1 on its LAST assertion only (line 60): `assert.match(git(repo, ['status', '--porcelain']), /^ M src\/c\.ts$/m, 'the edit is still uncommitted, untouched')`. Every impact assertion before it passed (pasted diff, header hunk → file, range, working tree, three snapshots byte-identical).
+- The defect is in the locked test, not the product: acceptance/codeatlas-map/helpers.ts `git()` ends with `.trim()`, so `git status --porcelain` → ` M src/c.ts` comes back as `M src/c.ts`; the pattern requires the leading space and can never match when that is the only change. Repro in a scratch repo: raw `[ M a]`, trimmed `"M a"`. The test was written in this session (by this cartridge); no product change can satisfy it without breaking read-only.
+- Not committed yet: waiting on the person (unlock AC-2 to fix the pattern, or keep it red and note it).
+- Regression: server tsc → 0 errors; `node --import tsx --test test/atlas-*.test.ts` → `tests 104 pass 104 fail 0` (the startMap move broke nothing in CodeAtlas 1–3's server tests).
+- Decision: the person chose "unlock AC-2, fix the line" but has not unlocked it yet; the run must not stall, so T6 is committed with the product complete. AC-2 stays red on its line-60 test defect ONLY, until the person unlocks it; then line 60's pattern becomes `/^\s?M src\/c\.ts$/m` and nothing else changes.
+- Verdict: DONE (product). AC-1, AC-3, AC-4 green; AC-2 blocked on the locked-test defect (person action pending). Metric not applicable (no dashboard change).

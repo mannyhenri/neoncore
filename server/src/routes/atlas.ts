@@ -21,11 +21,13 @@ import fs from 'fs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { asyncRoute } from '../lib/async-route.js';
 import { AtlasError, checkSource, createMap, deleteMapRow, getMap, listMaps, type AtlasMap, type AtlasSource } from '../lib/atlas/store.js';
-import { cancelJob, jobFor, startMapJob } from '../lib/atlas/jobs.js';
+import { cancelJob, jobFor } from '../lib/atlas/jobs.js';
 import { SOURCE_HANDLERS } from '../lib/atlas/sources.js';
+import { startMap } from '../lib/atlas/start.js';
+import { impactFor, impactStatus, targetOf } from '../lib/atlas/impact.js';
 import { atlasFilesOf } from '../lib/atlas/paths.js';
 import { buildStarmap, StarmapUnavailable } from '../lib/atlas/starmap.js';
-import { announceMeaning, cancelEstimate, endMeaningFor, estimate, getRun, meaningOf, MeaningError, startRun, submitBatch } from '../lib/atlas/meaning.js';
+import { cancelEstimate, endMeaningFor, estimate, getRun, meaningOf, MeaningError, startRun, submitBatch } from '../lib/atlas/meaning.js';
 import { askQuestion, endAsksFor, getAsk, submitAnswer } from '../lib/atlas/ask.js';
 
 const router = Router();
@@ -40,13 +42,7 @@ export function bodyToSource(body: Record<string, unknown>): AtlasSource {
 
 const wants = (req: Request) => req.query.wait === '1' || req.query.wait === 'true';
 
-function start(map: AtlasMap): Promise<AtlasMap> {
-  const running = jobFor(map.id);
-  if (running) return running;
-  // A new map may change which summaries are stale: the Atlas hears the new count. Nothing runs.
-  return startMapJob(map.id, () => SOURCE_HANDLERS[map.source.kind].prepare(map))
-    .then((m) => { void announceMeaning(m.id).catch(() => undefined); return m; });
-}
+const start = startMap; // lib/atlas/start.ts: one place starts a map, for the routes and the impact service
 
 /** Answer with the finished map (wait) or the current row (202 while a job runs). */
 async function answer(req: Request, res: Response, id: string, job: Promise<AtlasMap> | undefined): Promise<void> {
@@ -86,6 +82,22 @@ router.post('/:id/meaning/run', asyncRoute(async (req, res) => {
 router.get('/:id/meaning/runs/:runId', (req, res) => { res.json(getRun(String(req.params.id), String(req.params.runId))); });
 
 router.get('/:id/meaning', asyncRoute(async (req, res) => { res.json(await meaningOf(String(req.params.id))); }));
+
+// ── change impact (lib/atlas/impact.ts): one change input → ImpactResult; the MCP tool calls /impact ──
+async function impactAnswer(res: Response, run: () => Promise<unknown>): Promise<void> {
+  try { res.json(await run()); } catch (err) {
+    const status = await impactStatus(err);
+    if (status === 500) throw err;
+    res.status(status).json({ error: (err as Error).message });
+  }
+}
+router.post('/impact', asyncRoute(async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  await impactAnswer(res, async () => impactFor(targetOf(body), body));
+}));
+router.post('/:id/impact', asyncRoute(async (req, res) => {
+  await impactAnswer(res, async () => impactFor({ mapId: String(req.params.id) }, (req.body ?? {}) as Record<string, unknown>));
+}));
 
 router.post('/', asyncRoute(async (req, res) => {
   const map = createMap(bodyToSource(req.body));
