@@ -100,3 +100,15 @@ Acceptance: AC-1..AC-4 end to end; the routes refuse bad input (400/413/404), ma
 - Regression: server tsc → 0 errors; `node --import tsx --test test/atlas-*.test.ts` → `tests 104 pass 104 fail 0` (the startMap move broke nothing in CodeAtlas 1–3's server tests).
 - Decision: the person chose "unlock AC-2, fix the line" but has not unlocked it yet; the run must not stall, so T6 is committed with the product complete. AC-2 stays red on its line-60 test defect ONLY, until the person unlocks it; then line 60's pattern becomes `/^\s?M src\/c\.ts$/m` and nothing else changes.
 - Verdict: DONE (product). AC-1, AC-3, AC-4 green; AC-2 blocked on the locked-test defect (person action pending). Metric not applicable (no dashboard change).
+
+### T7 — MCP tool neoncore_atlas_impact (development; start af1d6f5)
+Acceptance: AC-5 (the tool is listed; same result as the routes; maps a repo with no map first; refreshes a map older than HEAD first).
+- Red: `node --import tsx --test acceptance/codeatlas-impact/ac-5-mcp-tool.test.ts` → exit 1, `listed tools: neoncore_register, neoncore_report, …` (no impact tool).
+- server/src/mcp-server.ts: the tool's schema (repoPath | mapId + one of symbol, file, workingTree, range, diff) and a thin handler — POST /api/atlas/impact, the ImpactResult returned as ONE JSON text content; a failure is a plain-text "Impact not available: …".
+- Green: AC-5 → exit 0, `pass 1 fail 0` (the real MCP server over stdio: listed; never-mapped repo mapped once; equals POST /api/atlas/:id/impact and POST /api/atlas/impact; a new commit → same map refreshed, f() at distance 1; by mapId too).
+- Mutation: the reply without the JSON (`text('Impact computed.')`) → AC-5 `pass 0 fail 1`; restored (file identical).
+- The registry test then failed: `every function in the registry has a capability tier in the routing table` → `'neoncore_atlas_impact (mcp-server.ts)'` has none. A new MCP tool needs its row now, not in T9: docs/local-model-routing.md gains `neoncore_atlas_impact | T1-READ` (a structured read; computed, no model). → `test/function-registry-coverage.test.ts test/engine-router.test.ts` → `tests 19 pass 19 fail 0`.
+- The 8 server test files that read mcp-server.ts or the routing doc → before the row `tests 96 pass 95 fail 1` (that test), after it green.
+- server tsc → 0 errors.
+- Note: running cartridges start dist/mcp-server.js; the tool reaches them after `npm run build -w @neoncore/server` (T12), with no server restart (the live server runs from src under tsx watch).
+- Verdict: DONE. Metric not applicable (no dashboard change).

@@ -22,6 +22,7 @@
  *   neoncore_submit_design      — answer a design request: the four directions /design made, and the canvas link
  *   neoncore_submit_atlas_meaning — answer a CodeAtlas meaning batch: a summary per listed item (+ concepts on the repository pass)
  *   neoncore_submit_atlas_answer  — answer a CodeAtlas Ask: the answer text and the files/symbols it cites
+ *   neoncore_atlas_impact       — what a change would affect in a mapped repo: blast radius, risk, what to retest
  *   neoncore_submit_goal_pilot  — answer a Goal Pilot request: scoping questions or brief + criteria, the pipeline, the report summary, acceptance tests, checklist verdicts
  *   neoncore_list_agents        — see sibling agents for coordination
  *   neoncore_message_agent      — send a message into another agent's session (confer/hand off)
@@ -442,6 +443,28 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           citations: { type: 'array', items: { type: 'string' }, description: 'File paths and symbol ids the answer used' },
         },
         required: ['askId', 'text', 'citations'],
+      },
+    },
+    {
+      name: 'neoncore_atlas_impact',
+      description:
+        'What a change would affect in a repo, from its CodeAtlas map (read-only; computed, no model). Give the repo (repoPath: its absolute folder, or mapId) and ONE change: ' +
+        'symbol ("src/a.ts#foo"), file ("src/a.ts"), workingTree: true (the uncommitted changes), range ("main...feature") or diff (a unified diff). ' +
+        'Answers JSON: changed, affected (every symbol that depends on it through resolved edges, with distance and path), alsoCheck (files that only co-change in history), ' +
+        'risk {score 0-100, band, breakdown, coverage}, retest (test files to rerun, with why: graph | history | both), warnings, and map {id, madeAt, commit}. ' +
+        'A repo with no map, or a map older than HEAD, is mapped first (that can take a while; "still mapping" means ask again). ' +
+        'Use it in SCOPE to enumerate the complete affected set before changing code. Unresolved (dynamic) calls are not followed, so treat the list as a lower bound.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          repoPath: { type: 'string', description: 'Absolute path of the repo folder (mapped first if needed)' },
+          mapId: { type: 'string', description: 'A CodeAtlas map id, instead of repoPath' },
+          symbol: { type: 'string', description: 'A symbol id in the map, e.g. "src/a.ts#foo"' },
+          file: { type: 'string', description: 'A file path in the map, e.g. "src/a.ts"' },
+          workingTree: { type: 'boolean', description: 'true: the uncommitted changes in the repo (vs HEAD)' },
+          range: { type: 'string', description: 'A branch or commit range, e.g. "main...feature"' },
+          diff: { type: 'string', description: 'A unified diff (as git diff prints it)' },
+        },
       },
     },
     {
@@ -876,6 +899,17 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     } catch (err) {
       log(`submit_atlas_answer rejected: ${err}`);
       return text(`Answer was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_atlas_impact') {
+    const a = (args ?? {}) as Record<string, unknown>;
+    if (!a.repoPath && !a.mapId) return text('ERROR: give repoPath (the repo\'s absolute folder) or mapId.');
+    try {
+      return text(JSON.stringify(await post('/api/atlas/impact', a)));
+    } catch (err) {
+      log(`atlas_impact failed: ${err}`);
+      return text(`Impact not available: ${err}`);
     }
   }
 
