@@ -22,6 +22,8 @@ import { useMeaning } from '../atlas/useMeaning';
 import { useFlyThrough } from '../atlas/useFlyThrough';
 import { useImpact } from '../atlas/useImpact';
 import { ImpactPanel } from './atlas/ImpactPanel';
+import { ImpactTab } from './atlas/ImpactTab';
+import { useImpactWave } from '../atlas/useImpactWave';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { SectionTitle } from './SectionTitle';
@@ -54,7 +56,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   selectedRef.current = selected;
   // Meaning (docs/codeatlas-meaning) lives in useMeaning; its socket push is forwarded through this ref.
   const meaningUpdated = useRef<(d: { mapId: string } & Record<string, unknown>) => void>(() => {});
-  const [sideTab, setSideTab] = useState<'ask' | 'concepts'>('ask');
+  const [sideTab, setSideTab] = useState<'ask' | 'concepts' | 'impact'>('ask');
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -115,6 +117,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   // Stars lit by an Ask answer or a concept, and the camera's timed fly-through of them.
   const fly = useFlyThrough(renderer, scene);
   const impact = useImpact(loadId);
+  const wave = useImpactWave(impact.result);
   const lit = fly.lit;
 
   // The renderer lives as long as the canvas; a new scene is handed to it.
@@ -201,9 +204,11 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
     // The Cycles toggle adds the cycle's files (highlighted) and the lanes inside it.
     const seen = new Set(lanes.map((l) => `${l.from}\n${l.to}`));
     if (cycles) for (const l of scene.cycleLanes) if (!seen.has(`${l.from}\n${l.to}`)) lanes.push(l);
-    const highlighted = [...new Set([...(cycles ? scene.cycleFiles : []), ...lit])];
+    // The impact shockwave lights the files of the symbols reached so far.
+    const highlighted = [...new Set([...(cycles ? scene.cycleFiles : []), ...lit, ...wave.map((w) => fileOf(w.id))])];
     r.setLinks({ lanes, arcs: lens.arcs(payload), highlighted, selected });
-  }, [lens, scene, payload, selected, cycles, lit]);
+    r.setImpact(wave);
+  }, [lens, scene, payload, selected, cycles, lit, wave]);
 
   const onAnswer = (a: AtlasAsk) => { if (a.evidence === 'cited') fly.lightAndFly(a.citations); else fly.clear(); };
   const onConcept = (c: MeaningConcept) => fly.lightAndFly(c.links);
@@ -311,12 +316,12 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
         {loadId && payload && (
           <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-3 space-y-3">
             <div role="tablist" aria-label="Meaning" className="flex gap-1">
-              {(['ask', 'concepts'] as const).map((t) => (
+              {(['ask', 'concepts', 'impact'] as const).map((t) => (
                 <button
                   key={t} type="button" role="tab" aria-selected={sideTab === t} onClick={() => setSideTab(t)}
                   className={`px-3 h-8 rounded-[8px] text-[13px] font-semibold ${sideTab === t ? 'bg-white/[0.08] text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}
                 >
-                  {t === 'ask' ? 'Ask' : `Concepts${meaning?.concepts.length ? ` · ${meaning.concepts.length}` : ''}`}
+                  {t === 'ask' ? 'Ask' : t === 'impact' ? 'Impact' : `Concepts${meaning?.concepts.length ? ` · ${meaning.concepts.length}` : ''}`}
                 </button>
               ))}
             </div>
@@ -326,6 +331,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
             </div>
             <div role="tabpanel" aria-label="Concepts" hidden={sideTab !== 'concepts'}>
               <ConceptsTab concepts={meaning?.concepts ?? []} onPick={onConcept} />
+            </div>
+            <div role="tabpanel" aria-label="Impact" hidden={sideTab !== 'impact'}>
+              <ImpactTab busy={impact.busy} onAsk={(c) => { void impact.ask(c); }} />
             </div>
           </div>
         )}

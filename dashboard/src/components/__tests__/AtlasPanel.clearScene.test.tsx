@@ -16,7 +16,7 @@ vi.mock('../../atlas/renderer', () => ({
     setViewport() {}
     setScene(s: { stars: unknown[] }) { this.scene = s; calls.push('setScene'); }
     clearScene() { this.scene = null; calls.push('clearScene'); }
-    setColours() {} setLinks() {} setCamera() {} flyTo() {} destroy() {}
+    setColours() {} setLinks() {} setImpact() {} setCamera() {} flyTo() {} destroy() {}
   },
 }));
 

@@ -249,6 +249,13 @@ export class AtlasRenderer {
     this.dirty = true;
   }
 
+  /** The impact shockwave's symbols lit so far (CodeAtlas 4) — their files are highlighted through setLinks. */
+  impact: { id: string; distance: number }[] = [];
+  setImpact(lit: { id: string; distance: number }[]) {
+    this.impact = lit;
+    this.dirty = true;
+  }
+
   setLinks(opts: { lanes: Lane[]; arcs: { a: string; b: string }[]; highlighted: string[]; selected: string | null }) {
     this.lanes = opts.lanes; this.arcs = opts.arcs; this.highlighted = opts.highlighted; this.selected = opts.selected;
     this.rebuildMarks(); this.rebuildLines();

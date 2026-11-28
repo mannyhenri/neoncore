@@ -33,7 +33,7 @@ export function installProbe(src: ProbeSource): () => void {
     get selected() { return src.selected(); },
     scene() {
       const s = r.scene;
-      if (!s) return { stars: [], systems: [], planets: [], lanes: [], arcs: [], highlighted: [], labels: [] };
+      if (!s) return { stars: [], systems: [], planets: [], lanes: [], arcs: [], highlighted: [], labels: [], impact: [] };
       return {
         stars: s.stars.map((st, i) => ({ id: st.id, x: st.x, y: st.y, r: st.r, color: r.colours[i].toLowerCase(), brightness: r.brightness[i] })),
         systems: s.systems.map((y) => ({ id: y.id, parent: y.parent, x: y.x, y: y.y, r: y.r, label: y.label })),
@@ -42,6 +42,8 @@ export function installProbe(src: ProbeSource): () => void {
         arcs: r.drawn.arcs.map((a) => ({ a: a.a, b: a.b })),
         highlighted: [...r.drawn.highlighted],
         labels: r.drawn.labels.map((l) => ({ text: l.text, x: l.x, y: l.y, w: l.w, h: l.h })),
+        /** The impact shockwave's symbols lit so far, with their distance (acceptance/codeatlas-impact). */
+        impact: r.impact.map((x) => ({ id: x.id, distance: x.distance })),
       };
     },
     screenOf(id: string) { return r.screenOf(id); },

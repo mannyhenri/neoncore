@@ -23,6 +23,7 @@ vi.mock('../../atlas/renderer', () => ({
     camera = { x: 0, y: 0, zoom: 1 }; viewport = { width: 800, height: 600 }; scene: unknown = null; style = {}; planetFiles = new Set();
     setViewport() {} setScene(s: unknown) { this.scene = s; } clearScene() { this.scene = null; } setColours() {} setCamera() {} destroy() {}
     setLinks(o: { highlighted: string[] }) { rec.highlighted.push([...o.highlighted]); }
+    setImpact() {}
     flyTo(c: { x: number; y: number }) { rec.flights.push({ x: c.x, y: c.y }); this.camera = { ...this.camera, ...c }; }
   },
 }));
