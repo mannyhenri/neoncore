@@ -8,7 +8,8 @@ import { collect } from './collect.ts';
 import { fingerprint, fingerprintKey } from './fingerprint.ts';
 import { readStoredFacts, writeRecords, type StoredFacts } from './store.ts';
 
-export { readAtlas, readOwnership, writeRecords, readStoredFacts, readHashes, SCHEMA_VERSION, type AtlasData, type AtlasRecords, type AtlasHashes, type StoredFacts } from './store.ts';
+export { readAtlas, readOwnership, writeRecords, readStoredFacts, readHashes, readCoupling, readImpactGraph, SCHEMA_VERSION, type AtlasData, type AtlasRecords, type AtlasHashes, type StoredFacts, type CouplingPair, type ImpactGraph } from './store.ts';
+export { FACTORS, type Factor, type ChangeInput, type RiskBand, type ImpactRisk, type ImpactCore, type ImpactResult } from './impact-types.ts';
 export { currentItems, meaningFileOf, meaningState, openMeaning, itemKey, REPOSITORY_ID, type Item, type Level, type Concept, type CurrentItem, type MeaningState, type MeaningStore, type StoredSummary, type SummaryText, type SummaryWrite } from './meaning-store.ts';
 export type { FileRecord, SymbolRecord, AtlasMeta } from './records.ts';
 export type { EdgeRecord, SymbolKind, EdgeKind } from './plugin.ts';

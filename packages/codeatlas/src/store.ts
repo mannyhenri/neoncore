@@ -206,3 +206,42 @@ export function readHashes(atlasPath: string): AtlasHashes {
     db.close();
   }
 }
+
+/** Every co-change pair the history miner kept — hidden or not (readAtlas exposes only the hidden ones). */
+export interface CouplingPair { a: string; b: string; together: number; support: number; hidden: boolean }
+
+export function readCoupling(atlasPath: string): CouplingPair[] {
+  const db = open(atlasPath);
+  try {
+    return (db.prepare('SELECT a, b, together, support, hidden FROM coupling ORDER BY a, b').all() as { a: string; b: string; together: number; support: number; hidden: number }[])
+      .map((c) => ({ a: c.a, b: c.b, together: c.together, support: c.support, hidden: c.hidden === 1 }));
+  } finally {
+    db.close();
+  }
+}
+
+/** What the impact engine reads: symbols with their line ranges, every edge, the files' risk stats, and where the map came from. */
+export interface ImpactGraph {
+  builtFrom: string | null;
+  fingerprint: string;
+  files: { path: string; complexity: number; commits: number; authors: number; fanIn: number }[];
+  symbols: { id: string; file: string; name: string; kind: SymbolRecord['kind']; line: number; endLine: number; complexity: number; fanIn: number }[];
+  edges: EdgeRecord[];
+}
+
+export function readImpactGraph(atlasPath: string): ImpactGraph {
+  const db = open(atlasPath);
+  try {
+    const meta = metaOf(db);
+    return {
+      builtFrom: (meta.builtFromCommit as string | null | undefined) ?? null,
+      fingerprint: (meta.fingerprint as string | undefined) ?? '',
+      files: (db.prepare('SELECT path, complexity, commits, authors, fan_in AS fanIn FROM files ORDER BY path').all() as ImpactGraph['files']),
+      symbols: (db.prepare('SELECT id, file, name, kind, line, end_line AS endLine, complexity, fan_in AS fanIn FROM symbols ORDER BY file, line, id').all() as ImpactGraph['symbols']),
+      edges: (db.prepare('SELECT from_id, to_id, kind, certainty FROM edges ORDER BY seq').all() as { from_id: string; to_id: string | null; kind: EdgeRecord['kind']; certainty: EdgeRecord['certainty'] }[])
+        .map((e) => ({ from: e.from_id, to: e.to_id, kind: e.kind, certainty: e.certainty })),
+    };
+  } finally {
+    db.close();
+  }
+}
