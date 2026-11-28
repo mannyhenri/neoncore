@@ -30,8 +30,8 @@ no longer applies: each group builds on the finished one before it.
 | T4 | S1 | `impact-risk.ts` (D6) + `coverage.ts` (lcov, Istanbul final / summary) | DONE | c3ef1a9 | AC-3. impact-risk + coverage set tests |
 | T5 | S1 | `impact-diff.ts`: diff parser, Myers line diff, working tree via cat-file, range via tree diff, D4 line rule; rebuild runner bundle | DONE | afd8b1c | AC-2. impact-diff set + impact-git-safety tests |
 | T6 | S2 | `server/src/lib/atlas/impact.ts` + `POST /api/atlas/:id/impact`, `POST /api/atlas/impact` (map-or-refresh, 200 s wait, 400/413/503) | DONE | af1d6f5 | AC-1..AC-4 end to end once T3–T5 land. atlas-impact route test |
-| T7 | S2 | MCP tool `neoncore_atlas_impact` (thin POST, JSON text) | DONE | (next commit) | AC-5 |
-| T8 | S2 | `impact-brief.ts` + two-phase launch of the "CE: Phase 2 — Plan" stage | TODO | | AC-6 (first test). pilot impact test: named / nothing named / map fails / timeout |
+| T7 | S2 | MCP tool `neoncore_atlas_impact` (thin POST, JSON text) | DONE | 7cb0487 | AC-5 |
+| T8 | S2 | `impact-brief.ts` + two-phase launch of the "CE: Phase 2 — Plan" stage | DONE | (next commit) | AC-6 (first test). pilot impact test: named / nothing named / map fails / timeout |
 | T9 | S2 | Work Standard SCOPE clause (`work-standard.ts`, `docs/WORK-STANDARD.md`) (the `docs/local-model-routing.md` row came with T7) | TODO | | AC-6 (second test); existing work-standard tests stay green |
 | T10 | S3 | Client call + types; `useImpact`; `ImpactPanel`; Inspector Impact button | TODO | | AC-7 (panel). AtlasImpact component test |
 | T11 | S3 | Impact tab (diff, working tree, range); shockwave rings + `scene().impact`; clicks select | TODO | | AC-7 (wave, tab) |
@@ -47,3 +47,4 @@ no longer applies: each group builds on the finished one before it.
 - 2026-11-28 — T5 DONE. resolveChange for every input; the booby-trapped repo ran nothing; practice repo: diff / range / working tree all → c, radius b 1 a 2 main 3. codeatlas 184/184 excluding repo-config. 7 tasks remain.
 - 2026-11-28 — T6 DONE. Impact service + both routes; AC-1, AC-3, AC-4 green end to end. AC-2: every impact check passes; its last line (git status `^ M`) can never match the trimmed helper output — a locked-test defect, waiting on the person to unlock AC-2. server atlas 104/104. 6 tasks remain.
 - 2026-11-28 — T7 DONE. MCP tool neoncore_atlas_impact; AC-5 green over real stdio MCP. The routing-doc row moved in from T9 (the registry test requires it with the tool). 5 tasks remain.
+- 2026-11-28 — T8 DONE. Plan-stage "## Change impact" (explicit names only, quoted as data, never blocks); AC-6 test 1 green. Goal-pilot + acceptance + atlas server tests 165/165. 4 tasks remain.

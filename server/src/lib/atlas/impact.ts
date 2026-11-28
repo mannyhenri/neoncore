@@ -35,16 +35,17 @@ interface ImpactEngine {
   ImpactInputError: new (message: string) => Error;
   MAX_DIFF_BYTES: number;
   gitRead(cwd: string, args: string[]): Promise<string>;
+  readImpactGraph(atlas: string): { files: { path: string }[]; symbols: { id: string; name: string }[] };
 }
 let engineP: Promise<ImpactEngine> | null = null;
 function impactEngine(): Promise<ImpactEngine> {
   const pkg = path.join(REPO_ROOT, 'packages', 'codeatlas');
   const fromSource = fileURLToPath(import.meta.url).endsWith('.ts');
   const file = (name: string) => (fromSource ? path.join(pkg, 'src', `${name}.ts`) : path.join(pkg, 'dist', `${name}.js`));
-  return (engineP ??= Promise.all(['impact', 'impact-diff', 'files'].map((n) => import(pathToFileURL(file(n)).href)))
-    .then(([impact, diff, files]) => ({
+  return (engineP ??= Promise.all(['impact', 'impact-diff', 'files', 'store'].map((n) => import(pathToFileURL(file(n)).href)))
+    .then(([impact, diff, files, store]) => ({
       computeImpact: impact.computeImpact, resolveChange: diff.resolveChange, ImpactInputError: diff.ImpactInputError,
-      MAX_DIFF_BYTES: diff.MAX_DIFF_BYTES, gitRead: files.gitRead,
+      MAX_DIFF_BYTES: diff.MAX_DIFF_BYTES, gitRead: files.gitRead, readImpactGraph: store.readImpactGraph,
     })));
 }
 
@@ -116,4 +117,20 @@ export function targetOf(body: Record<string, unknown>): { mapId: string } | { r
   if (typeof body.mapId === 'string' && body.mapId) return { mapId: body.mapId };
   if (typeof body.repoPath === 'string' && body.repoPath) return { repoPath: body.repoPath };
   throw new ImpactError(400, 'give repoPath (the repo\'s folder) or mapId');
+}
+
+// ── for the Plan stage (lib/atlas/impact-brief.ts): the map of a repo, its names, and the impact of several items ──
+/** The ready map of a repo folder — mapped or refreshed first, within the wait (as impactFor). */
+export async function readyMapOf(repoPath: string): Promise<{ map: AtlasMap; repo: string }> {
+  return readyMap({ repoPath });
+}
+/** Every file path and symbol (id, name) of a map. */
+export async function namesOfMap(map: AtlasMap): Promise<{ files: string[]; symbols: { id: string; name: string }[] }> {
+  const g = (await impactEngine()).readImpactGraph(map.atlasFile);
+  return { files: g.files.map((f) => f.path), symbols: g.symbols.map((s) => ({ id: s.id, name: s.name })) };
+}
+/** The impact of several changed items at once (they come from the map, so nothing to resolve). */
+export async function impactOfItems(map: AtlasMap, repo: string, changed: string[]): Promise<ImpactResult> {
+  const core = await (await impactEngine()).computeImpact(map.atlasFile, repo, changed);
+  return { ...core, map: { id: map.id, madeAt: map.updatedAt, commit: map.builtFrom?.commit ?? null } };
 }

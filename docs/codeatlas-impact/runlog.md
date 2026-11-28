@@ -112,3 +112,15 @@ Acceptance: AC-5 (the tool is listed; same result as the routes; maps a repo wit
 - server tsc → 0 errors.
 - Note: running cartridges start dist/mcp-server.js; the tool reaches them after `npm run build -w @neoncore/server` (T12), with no server restart (the live server runs from src under tsx watch).
 - Verdict: DONE. Metric not applicable (no dashboard change).
+
+### T8 — impact-brief.ts + the two-phase launch of the "CE: Phase 2 — Plan" stage (development; start 7cb0487)
+Acceptance: AC-6 first test (the Plan run's context has "## Change impact" for what the brief names, quoted as data, naming the tool; nothing named → "No impact found", the stage still launches).
+- Red first: `node --import tsx --test test/atlas-impact-brief.test.ts` → `ERR_MODULE_NOT_FOUND …/lib/atlas/impact-brief.ts`.
+- server/src/lib/atlas/impact-brief.ts: namesIn (paths and full ids standing alone, `name`, `name()`, name(); plain words never), briefImpactSection (one query for all named items; ids inside repoData; caps 50 / 30 / 20 with "+k more"; "No impact found"; "Impact unavailable: <why>" — never throws).
+- server/src/lib/atlas/impact.ts: readyMapOf, namesOfMap, impactOfItems (the engine's readImpactGraph added to its loader).
+- server/src/lib/goal-pilot-runner.ts: for the PLAN_TEMPLATE stage, impactSectionFor starts the section in the background at the top of launchStage (so it is ready by the time a cartridge is) and, right before the run is cloned, waits for it ("Working out the change impact of the brief …") — keyed by stage id + attempt, computed once, advancePilot on resolve; buildStageContext appends it before the acceptance contract.
+- Green: `test/atlas-impact-brief.test.ts` → `pass 3 fail 0` (10 naming cases; the named section; no names; an unmappable path; past the wait → "still mapping").
+- Locked AC-6 → test 1 ✔ ("the Plan stage receives the impact of what the brief names; nothing named → No impact found", 8.9 s); test 2 ✖ (the Work Standard text — T9).
+- Mutations (restored): a path inside a longer path counts → `pass 2 fail 1`; plain words count as names → `pass 1 fail 2`.
+- Regression: `test/goal-pilot.test.ts test/goal-pilot-report.test.ts test/acceptance-contract.test.ts test/atlas-*.test.ts` → `tests 165 pass 165 fail 0`; server tsc → 0 errors.
+- Verdict: DONE. Metric not applicable (no dashboard change).
