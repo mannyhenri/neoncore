@@ -35,3 +35,23 @@ Acceptance: the one result shape exists for every later task; the engine can rea
 - tsc: server → 0 errors; packages/codeatlas → 1 error, pre-existing and untouched (test/meaning-store.test.ts:134, TS2769, a CodeAtlas 3 test file not changed here).
 - Note: a repo-wide `git stash` / `stash pop` was used to compare the type check before and after; every working-tree file came back (git status identical, the stash list holds only the older stash@{0}). Not to be repeated: other people's uncommitted files live in this checkout.
 - Verdict: DONE. Metric not applicable (no dashboard change).
+
+### T3 — computeImpact traversal: reverse BFS, distance, path, alsoCheck, retest (development; start ea21948) — IN PROGRESS, STOPPED FOR DISCUSSION
+Acceptance: AC-1, AC-4 engine halves. Risk (and so the full ImpactCore) comes in T4; T3 delivers `traverse()` in src/impact.ts.
+- Red first: `npx vitest run test/impact-bfs.test.ts` → `Cannot find module '../src/impact.ts'`.
+- First green attempt: `1 failed | 14 passed (15)` — a test file whose own symbol is affected was dropped from 'history' (partners() excluded set members); fixed. → `npx vitest run test/impact-bfs.test.ts test/impact-store.test.ts` → `Tests 18 passed (18)`.
+- Mutations (each restored, file identical after): unresolved edges followed → `4 failed | 11 passed`; a reached file adds no symbols → `2 failed | 13 passed`; history skips target files → `1 failed | 14 passed`.
+- Engine on the locked practice repo (makeRepo, real indexRepo + readImpactGraph + readCoupling, ad-hoc script not committed):
+  - `src/c.ts#c` → affected [b 1, a 2, main 3], main path [c, b, a, main]; alsoCheck [src/notes.ts 4, test/hist.test.ts 4]; retest [test/a.test.ts:graph, test/hist.test.ts:history]  (= AC-1 / AC-4 expectations)
+  - `src/c.ts` → affected [b 1, a 2, main 3]; same alsoCheck and retest
+  - `src/d.ts#d` → affected []; retest [test/d.test.ts:graph]
+- Runner bundle stale again (impact.ts is an engine source): `node scripts/build-codeatlas-runner.mjs` → `source 0c749acbabb6`.
+- BLOCKER (outside this task): `npm test -w @neoncore/codeatlas` timed out at 550 s (exit 124); every file reported except test/repo-config.test.ts (runner-bundle failed before the rebuild). repo-config alone → no result in 200 s.
+  - It hangs in the test's own setup, `git -c commit.gpgsign=false update-index --refresh -q` in its trapped repo (seen in `ps`).
+  - Minimal repro, no CodeAtlas code: `git init; git add a; git config core.fsmonitor <script>; timeout 20 git update-index --refresh -q` → exit 124 (with stdin /dev/null too); the hook script never ran (no marker). git 2.50.1 (Apple Git-155), /usr/bin/git.
+  - The same suite passed 133/133 in T2 about an hour earlier; T3 changed no git-calling code (impact.ts is not imported by index.ts yet).
+- Not committed (the full-suite gate has not run to completion).
+- Decision (the person, 2026-11-28): record the repo-config hang as a machine problem and keep building; gate on every other CodeAtlas test file.
+- `npx vitest run --exclude test/repo-config.test.ts` (packages/codeatlas) → `Test Files 21 passed (21)`, `Tests 142 passed (142)`.
+- tsc packages/codeatlas → the same 1 pre-existing error (test/meaning-store.test.ts:134), nothing new.
+- Verdict: DONE. Metric not applicable (no dashboard change). Open: test/repo-config.test.ts hangs on this Mac's git (fsmonitor hook) — for the person / review stage.
