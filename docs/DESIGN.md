@@ -194,6 +194,20 @@ inside its canvas, and everything over or beside it is Night Glass.
     - "Not enough evidence" is amber text, never an answer.
     - Cited or concept stars take the highlight ring, and the camera visits each in turn (`atlas/flight.ts` flightPlan).
   - **All of it is cartridge-written text from the mapped repo**, rendered as React text only.
+- **Change impact** (docs/codeatlas-impact/plan.md):
+  - **Impact** is an outlined Neon button at the foot of the Inspector, for a file or a symbol (a
+    folder has none).
+  - **The Impact tab** joins Ask and Concepts in the same glass panel: a JetBrains Mono "Diff"
+    field with "Show impact", "Uncommitted changes", and a "Branch or range" field with "Range impact".
+  - **The impact panel** (`components/atlas/ImpactPanel`) sits above the Inspector:
+    - the score large, "/ 100" small, and the band as a chip — Low emerald, Medium amber, High rose
+      (a risk is information, never Ember);
+    - one row per reason with its points;
+    - "Retest" and "Also check" as JetBrains Mono file links, each test with why (reaches it,
+      changes with it, both). A link selects its star.
+  - **The shockwave** lights the affected stars' files with the highlight ring, ring by ring outward
+    from the change (250 ms per ring, at most 500 stars), so the eye follows the change spreading.
+  - **Everything in it is computed from the map**, not written by a model; repo paths are React text only.
 
 ## Layout
 

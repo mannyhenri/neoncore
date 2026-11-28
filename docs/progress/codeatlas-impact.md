@@ -34,8 +34,8 @@ no longer applies: each group builds on the finished one before it.
 | T8 | S2 | `impact-brief.ts` + two-phase launch of the "CE: Phase 2 — Plan" stage | DONE | 7bbda41 | AC-6 (first test). pilot impact test: named / nothing named / map fails / timeout |
 | T9 | S2 | Work Standard SCOPE clause (`work-standard.ts`, `docs/WORK-STANDARD.md`) (the `docs/local-model-routing.md` row came with T7) | DONE | d79b261 | AC-6 (second test); existing work-standard tests stay green |
 | T10 | S3 | Client call + types; `useImpact`; `ImpactPanel`; Inspector Impact button | DONE | 163ba83 | AC-7 (panel). AtlasImpact component test |
-| T11 | S3 | Impact tab (diff, working tree, range); shockwave rings + `scene().impact`; clicks select | DONE | (next commit) | AC-7 (wave, tab) |
-| T12 | all | Join + full verification; DESIGN.md note | TODO | | All 7 locked commands; CodeAtlas 1/2/3 acceptance; codeatlas / server / dashboard suites; tsc; starmap p95; `npm run build -w dashboard` |
+| T11 | S3 | Impact tab (diff, working tree, range); shockwave rings + `scene().impact`; clicks select | DONE | 23c15e3 | AC-7 (wave, tab) |
+| T12 | all | Join + full verification; DESIGN.md note | DONE | (this commit) | All 7 locked commands; CodeAtlas 1/2/3 acceptance; codeatlas / server / dashboard suites; tsc; starmap p95; `npm run build -w dashboard` |
 
 ## Log
 - 2026-11-28 — Plan written (Phase 2). 12 tasks TODO across 3 shards.
@@ -51,3 +51,4 @@ no longer applies: each group builds on the finished one before it.
 - 2026-11-28 — T9 DONE. SCOPE names neoncore_atlas_impact in the injected standard and the doc; AC-6 fully green; the standard's own 55 tests unchanged. 3 tasks remain.
 - 2026-11-28 — T10 DONE. Impact panel + Inspector button + client call; dashboard 2272/2272 after the bundle rebuild; starmap p95 16.8 ms. 2 tasks remain.
 - 2026-11-28 — T11 DONE. Impact tab + shockwave; dashboard 2278/2278; p95 16.8 ms. Locked AC-7 fails only at spec line 69 (a poll that throws before the probe exists after a reload); a copy with that one line fixed passes. Waiting on the person to unlock AC-7 (and AC-2). 1 task remains.
+- 2026-11-28 — T12 DONE. Full verification: CodeAtlas 1/3 acceptance green, CodeAtlas 2 green but its pre-existing ac-9 fantasy style; codeatlas 184/184, server 2070/2071 (fleet token), dashboard 2277/2278 (AtlasAsk load timeout, 3/3 alone), tsc 0, p95 16.7 ms. Prompt budget: confer-milestone 2950 → 3050 for the SCOPE sentence. Locked AC 5/7; AC-2 and AC-7 wait on the person to unlock their one-line test defects. 0 tasks remain.

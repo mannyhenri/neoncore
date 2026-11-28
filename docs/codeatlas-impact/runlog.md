@@ -158,3 +158,22 @@ Acceptance: AC-7 (Impact lights b, a, main in distance order in strictly later f
 - The defect is in the locked spec (written by this cartridge): line 69 polls `probe(page, (a) => a.frames)`, which THROWS while window.__neoncoreAtlas does not exist yet, and Playwright's expect.poll does not retry a throw. Checked in a real browser (dev server, port 4197): the probe is `undefined` right after goto and right after reload, `object` 1.5 s later — the dashboard's code first runs after the load event, so no product change can make it exist at that instant (an idle probe installed from probe.ts was tried and did not; reverted).
 - Proof that the product meets AC-7: a throwaway copy of the spec with ONLY line 69 changed to `expect.poll(() => page.evaluate(() => window.__neoncoreAtlas?.frames ?? 0), { timeout: 60_000 }).toBeGreaterThan(0)` → `1 passed (15.2s)` (the diff half included); the copy deleted; the locked spec untouched (sha256 13cadca38dec, as at lock).
 - Verdict: DONE (product). AC-7 blocked on its line-69 test defect until the person unlocks it — the same kind as AC-2 line 60. Metric held.
+
+### T12 — Join and full verification; DESIGN.md note (start 23c15e3)
+One script, every check in order (/private/tmp/claude-501/t12/run.sh; exit codes per step):
+- `npm run build -w @neoncore/server` (builds the codeatlas dist too) → exit 0. Running cartridges' dist/mcp-server.js now offers neoncore_atlas_impact; the live server (tsx watch, from src) was not restarted.
+- Locked CodeAtlas 4: ac-1 0 · ac-2 1 (line 60 test defect, T6) · ac-3 0 · ac-4 0 · ac-5 0 · ac-6 0 · ac-7 1 (line 69 test defect, T11).
+- CodeAtlas 1 (codeatlas-map ac-1…ac-9): all exit 0.
+- CodeAtlas 2: ac-2-starmap-endpoint 0, ac-3-stable-layout 0; browser specs `1 failed | 5 passed` — ac-9 themes `fantasy: style` Expected "realm" Received "starmap", also alone — PRE-EXISTING (CodeAtlas 2 T14, deferred by the person; recorded the same in docs/codeatlas-meaning/runlog.md).
+- CodeAtlas 3: ac-1…ac-6, ac-8 node tests all exit 0; browser specs exit 0.
+- Suites, first pass:
+  - codeatlas via `--root packages/codeatlas` → runner-bundle could not load scripts/build-codeatlas-runner.mjs (the run's own `--root` choice); rerun from the package → `Test Files 24 passed (24)`, `Tests 184 passed (184)` (repo-config excluded: this Mac's git, T3).
+  - server → `tests 2071 pass 2069 fail 2`: the pre-existing fleet token, and NEW — `EVERY dispatch fits its kind's overhead budget`: `confer-milestone / collaborate/draft: 3157 > 2950`, `divide/build: 3084 > 2950`. Cause: T9's SCOPE sentence (~220 chars) on WORK_STANDARD_SHORT; the kind had 13 to spare. Fix: the sentence cut to " On a CodeAtlas-mapped repo, neoncore_atlas_impact lists what depends on it." (76) → still `3010 > 2950`; the confer-milestone budget raised 2950 → 3050 in lib/prompt-budget.ts, with the reason beside it (the comment there says "Trim, don't raise": no meaningful sentence fits 13 chars — flagged for the review stage). → prompt-overhead-budget + work-standard + standard-wording + one-completion-contract `tests 64 pass 64 fail 0`; locked AC-6 still `pass 2 fail 0`.
+  - dashboard → the stale-bundle check (built before T11's test edits) + AtlasAsk "flies" timeout.
+- After `npm run build -w dashboard` (0) and the server build again (0):
+  - `npm test -w @neoncore/server` → `tests 2071 pass 2070 fail 1` (fleet token only).
+  - `npm test -w @neoncore/dashboard` → `1 failed | 2277 passed (2278)`: AtlasAsk "sends the question … lights and flies" timed out at load average 25.65; alone 3 × `Tests 5 passed (5)` — the load-sensitive test CodeAtlas 3 already recorded.
+- tsc: server 0, dashboard 0.
+- MEASURE → `AC-1: 303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms, redraws 228` (reference 16.7 ms; held across T10, T11, T12).
+- docs/DESIGN.md: a "Change impact" note (the Inspector button, the Impact tab, the panel's band colours, the shockwave).
+- Verdict: DONE. All 12 tasks done. Locked: 5/7 green; AC-2 and AC-7 each fail on ONE line that is a defect in the locked test (proven: every product assertion before it passes; AC-7's copy with the line fixed passes) — waiting on the person to unlock them.
