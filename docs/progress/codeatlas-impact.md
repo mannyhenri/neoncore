@@ -1,0 +1,43 @@
+# CodeAtlas 4: Change impact — progress
+
+Plan: `docs/codeatlas-impact/plan.md`.
+Locked contract: `acceptance/codeatlas-impact/*` (never edited; the contract text is the header of `helpers.ts`).
+Metric (no regression only): CodeAtlas 2 AC-1 p95 frame time on the synthetic 5,000-file map, ≤ 33 ms (16.7 ms before this work).
+Every task: a set-based test first (red), then the code, then the named acceptance commands. Commit per task
+(author manny@algofields.com, no Claude co-author line).
+
+Built by ONE cartridge in `/Users/mannyhenri/code/neoncore`, working T1→T12 in order (the person chose a single-cartridge
+build on 2026-11-28; the shard split was dropped). S1/S2/S3 below are task groups, built in that order.
+
+## Task groups (formerly shards)
+
+| Shard | Owns | May stub until merge | Criteria |
+|---|---|---|---|
+| S1 engine | `packages/codeatlas/src/{impact-types,impact,impact-diff,impact-risk,coverage}.ts`, `store.ts` (readers), `index.ts`, `packages/codeatlas/test/impact-*`, the runner bundle | nothing — it goes first | AC-1..AC-4 (engine halves) |
+| S2 server + MCP + wiring | `server/src/lib/atlas/impact.ts`, `impact-brief.ts`, the two impact routes in `server/src/routes/atlas.ts`, `server/src/mcp-server.ts`, `server/src/lib/goal-pilot-runner.ts`, `server/src/lib/work-standard.ts`, `docs/WORK-STANDARD.md`, `docs/local-model-routing.md`, `server/test/atlas-impact*` | `resolveChange` / `computeImpact` with a fixed ImpactCore until T3–T5 land | AC-1..AC-6 (green end to end), AC-5, AC-6 |
+| S3 dashboard | `packages/client` impact call + types, `dashboard/src/atlas/useImpact.ts`, renderer/probe impact, `dashboard/src/components/atlas/Impact*.tsx`, `AtlasPanel.tsx` + inspector wiring, dashboard tests, `docs/DESIGN.md` note | the route: hand-made ImpactResult fixtures until T6 lands | AC-7 |
+
+**Order.** S1 (T1–T5) first, then S2 (T6–T9) on the real engine, then S3 (T10–T11), then T12. The "may stub" column
+no longer applies: each group builds on the finished one before it.
+
+## Tasks
+
+| ID | Shard | Title | Status | Commit | Notes |
+|---|---|---|---|---|---|
+| T1 | S1 | Commit the contract and the plan; record the red baseline | DONE | 3a33178 | AC-1..AC-7 red (404 /impact; tool not listed; no "## Change impact") |
+| T2 | S1 | `impact-types.ts` (ImpactCore, ImpactResult, ChangeInput, Factor, warnings) + `readCoupling`, `readImpactGraph` | TODO | | Unblocks S2 and S3 — push first |
+| T3 | S1 | `computeImpact` for symbol / file: reverse BFS, distance, path, alsoCheck, retest graph + history | TODO | | AC-1, AC-4. impact-bfs set test (every edge kind × certainty, cycles) |
+| T4 | S1 | `impact-risk.ts` (D6) + `coverage.ts` (lcov, Istanbul final / summary) | TODO | | AC-3. impact-risk + coverage set tests |
+| T5 | S1 | `impact-diff.ts`: diff parser, Myers line diff, working tree via cat-file, range via tree diff, D4 line rule; rebuild runner bundle | TODO | | AC-2. impact-diff set + impact-git-safety tests |
+| T6 | S2 | `server/src/lib/atlas/impact.ts` + `POST /api/atlas/:id/impact`, `POST /api/atlas/impact` (map-or-refresh, 200 s wait, 400/413/503) | TODO | | AC-1..AC-4 end to end once T3–T5 land. atlas-impact route test |
+| T7 | S2 | MCP tool `neoncore_atlas_impact` (thin POST, JSON text) | TODO | | AC-5 |
+| T8 | S2 | `impact-brief.ts` + two-phase launch of the "CE: Phase 2 — Plan" stage | TODO | | AC-6 (first test). pilot impact test: named / nothing named / map fails / timeout |
+| T9 | S2 | Work Standard SCOPE clause (`work-standard.ts`, `docs/WORK-STANDARD.md`) + `docs/local-model-routing.md` row | TODO | | AC-6 (second test); existing work-standard tests stay green |
+| T10 | S3 | Client call + types; `useImpact`; `ImpactPanel`; Inspector Impact button | TODO | | AC-7 (panel). AtlasImpact component test |
+| T11 | S3 | Impact tab (diff, working tree, range); shockwave rings + `scene().impact`; clicks select | TODO | | AC-7 (wave, tab) |
+| T12 | all | Join + full verification; DESIGN.md note | TODO | | All 7 locked commands; CodeAtlas 1/2/3 acceptance; codeatlas / server / dashboard suites; tsc; starmap p95; `npm run build -w dashboard` |
+
+## Log
+- 2026-11-28 — Plan written (Phase 2). 12 tasks TODO across 3 shards.
+- 2026-11-28 — Build switched to one cartridge (CE Develop and Optimize) at the person's request; tasks unchanged, worked in order. Baseline: 7/7 locked tests failing before any work.
+- 2026-11-28 — T1 DONE. Locked files committed unchanged (sha256 prefixes in runlog); red baseline 6 node tests exit 1 + 1 Playwright spec failed, all on the missing impact route / tool / section. 11 tasks remain.
