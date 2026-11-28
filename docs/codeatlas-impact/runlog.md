@@ -124,3 +124,13 @@ Acceptance: AC-6 first test (the Plan run's context has "## Change impact" for w
 - Mutations (restored): a path inside a longer path counts → `pass 2 fail 1`; plain words count as names → `pass 1 fail 2`.
 - Regression: `test/goal-pilot.test.ts test/goal-pilot-report.test.ts test/acceptance-contract.test.ts test/atlas-*.test.ts` → `tests 165 pass 165 fail 0`; server tsc → 0 errors.
 - Verdict: DONE. Metric not applicable (no dashboard change).
+
+### T9 — Work Standard SCOPE clause (development; start 7bbda41)
+Acceptance: AC-6 test 2 (docs/WORK-STANDARD.md SCOPE and the injected WORK_STANDARD_SHORT SCOPE line both name neoncore_atlas_impact); the existing Work Standard machinery unchanged.
+- Read first (CLAUDE.md): docs/WORK-STANDARD.md "### 1. SCOPE"; server/src/lib/work-standard.ts WORK_STANDARD_SHORT (injected by send-command.ts); agent/hooks/reporter.py keeps no copy of the text (only a pointer to the doc).
+- Red: locked AC-6 → test 2 ✖ "docs/WORK-STANDARD.md SCOPE does not name the impact tool" (T8 run).
+- Baseline of the standard's own tests: `one-completion-contract`, `work-standard`, `standard-wording` → `tests 55 pass 55 fail 0`.
+- Change: one sentence on the SCOPE line of WORK_STANDARD_SHORT ("When the repo is mapped by CodeAtlas, the MCP tool neoncore_atlas_impact … lists every symbol that depends on it and the tests to rerun: use it to find the set."); one paragraph in the doc's SCOPE step ("When the repo is mapped by CodeAtlas, ask it." — the floor, not the ceiling, as dynamic calls are not followed). armOnWork, the Stop hook, the completion check and the done gate untouched.
+- Green: locked AC-6 → exit 0, `pass 2 fail 0`; the standard's tests → `tests 55 pass 55 fail 0`; `docs-citations` → `tests 3 pass 3 fail 0`; server tsc → 0 errors.
+- (The docs/local-model-routing.md row planned here was done in T7, where the registry test required it.)
+- Verdict: DONE. Metric not applicable (no dashboard change).

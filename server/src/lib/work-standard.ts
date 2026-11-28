@@ -51,7 +51,7 @@ export const MAX_STOP_BLOCKS = 2;
 
 /** The standard, compressed for injection. Same contract as the doc, not a weaker one. */
 export const WORK_STANDARD_SHORT = `[NeonCore work standard — this task is executed under it]
-1. SCOPE: restate the ask in one line, then enumerate the COMPLETE set of things it touches — derived from the CODE (registry, schema, enum, call sites), not from the description — and state the count. State now the test that will prove it done.
+1. SCOPE: restate the ask in one line, then enumerate the COMPLETE set of things it touches — derived from the CODE (registry, schema, enum, call sites), not from the description — and state the count. When the repo is mapped by CodeAtlas, the MCP tool neoncore_atlas_impact (repoPath plus the symbol, file, range or diff you will change) lists every symbol that depends on it and the tests to rerun: use it to find the set. State now the test that will prove it done.
 2. REPRODUCE: write that test FIRST and watch it fail. Make it SET-BASED (iterate the registry) — an example-based test passes on a half-done fix, which is the exact failure this prevents.
 3. FIX: every item in the set, one pass. No partial fixes. No silent deferrals — anything you do not do is named in \`deferred:\` with a reason.
 4. VERIFY: run the test you stated and paste the REAL output. A failing verify never ends the task.
