@@ -1804,6 +1804,21 @@ export interface MeaningState {
   /** The map's meaning run in progress, if one is going. */
   run?: MeaningRun;
 }
+/** One change to ask the impact of (CodeAtlas 4, docs/codeatlas-impact/plan.md) — exactly one. */
+export type AtlasImpactChange = { symbol: string } | { file: string } | { workingTree: true } | { range: string } | { diff: string };
+/** What a change affects: POST /api/atlas/:id/impact (the same shape the MCP tool neoncore_atlas_impact returns). */
+export interface AtlasImpact {
+  map: { id: string; madeAt: string; commit: string | null };
+  changed: string[];
+  affected: { id: string; distance: number; path: string[] }[];
+  alsoCheck: { file: string; together: number }[];
+  risk: {
+    score: number; band: 'Low' | 'Medium' | 'High'; coverage: 'known' | 'unknown'; summary: string;
+    breakdown: { factor: 'fanIn' | 'blastRadius' | 'complexity' | 'churn' | 'authors' | 'coverage'; points: number; detail: string }[];
+  };
+  retest: { file: string; why: 'graph' | 'history' | 'both' }[];
+  warnings: string[];
+}
 export interface AtlasAsk {
   id: string; mapId: string; question: string; status: 'pending' | 'answered' | 'failed';
   evidence: 'cited' | 'insufficient' | null; text: string | null; citations: string[]; dropped: string[];

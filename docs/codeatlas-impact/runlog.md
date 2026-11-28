@@ -134,3 +134,14 @@ Acceptance: AC-6 test 2 (docs/WORK-STANDARD.md SCOPE and the injected WORK_STAND
 - Green: locked AC-6 → exit 0, `pass 2 fail 0`; the standard's tests → `tests 55 pass 55 fail 0`; `docs-citations` → `tests 3 pass 3 fail 0`; server tsc → 0 errors.
 - (The docs/local-model-routing.md row planned here was done in T7, where the registry test required it.)
 - Verdict: DONE. Metric not applicable (no dashboard change).
+
+### T10 — Client call + types; useImpact; ImpactPanel; Inspector Impact button (development; start d79b261)
+Acceptance: AC-7 (the panel: score, band, one data-factor per breakdown entry, data-also-check and data-retest+data-why per file, clicking a file selects its star; the Inspector's "Impact" button). The shockwave and the Impact tab are T11.
+- Red first: `npx vitest run src/components/__tests__/AtlasImpact.test.tsx` → `Failed to resolve import "../atlas/ImpactPanel"`. (My test first imported StarmapPayload from a path that does not exist; fixed to '@neoncore/client' before any code.)
+- packages/client: `AtlasImpactChange`, `AtlasImpact` (types.ts); `impactAtlas(id, change)` → POST /atlas/:id/impact (client.ts — staged alone: the person's uncommitted needs-you dismiss line in the same file is left out of this commit).
+- dashboard: atlas/useImpact.ts (asks, keeps the latest, clears on a new map, `asImpact` guard → "Could not read the impact the server sent." instead of a crash); components/atlas/ImpactPanel.tsx (score, band, breakdown rows [data-factor], retest [data-retest][data-why], also check [data-also-check], clicks → onSelect, text only); AtlasInspector "Impact" button (data-testid inspector-impact) for a file → {file} and a symbol → {symbol}, none for a folder; AtlasPanel wires them (the panel above the Inspector, errors as role=alert).
+- Green: AtlasImpact → `Tests 7 passed (7)` (panel set, every listed file selects, hostile file name stays text, Impact for a symbol and a file, no Impact for a folder, the hook incl. the malformed reply and a new map).
+- `npx vitest run` (dashboard) → `1 failed | 2271 passed (2272)`: only AppChrome.placement "the served bundle is not older than the source" (expected after a source change). `npm run build -w dashboard` → exit 0; AppChrome.placement → `Tests 62 passed (62)`.
+- tsc: dashboard → 0 errors; packages/client → 0 errors.
+- MEASURE: `npx playwright test -c acceptance/codeatlas-starmap/playwright.config.ts ac-1-smooth-5000` → `AC-1: 303 frames in 5 s, p95 frame time 16.8 ms, max 16.8 ms, redraws 228` (reference 16.7 ms; target ≤ 33 ms — held). Its test-results/ output removed.
+- Verdict: DONE. Metric held (no regression).

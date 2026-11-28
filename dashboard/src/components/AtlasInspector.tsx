@@ -46,7 +46,21 @@ function Links({ title, testId, files, onSelect }: { title: string; testId: stri
 
 const utcDate = (unix: number | null) => (unix == null ? '—' : new Date(unix * 1000).toISOString().slice(0, 10));
 
-export function AtlasInspector({ scene, selected, meaning, onSelect, onClose }: { scene: Scene; selected: string | null; meaning?: MeaningState | null; onSelect: (id: string) => void; onClose: () => void }) {
+/** "Impact": what changing the selected file or symbol would affect. */
+function ImpactButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" data-testid="inspector-impact" onClick={onClick}
+      className="w-full h-9 rounded-[10px] border border-neon-400/40 text-[13px] font-semibold text-neon-200 hover:bg-neon-400/[0.08]">
+      Impact
+    </button>
+  );
+}
+
+export function AtlasInspector({ scene, selected, meaning, onSelect, onClose, onImpact }: {
+  scene: Scene; selected: string | null; meaning?: MeaningState | null; onSelect: (id: string) => void; onClose: () => void;
+  /** Ask what changing this file or symbol would affect (CodeAtlas 4). Absent: no Impact button. */
+  onImpact?: (change: { symbol: string } | { file: string }) => void;
+}) {
   if (!selected) return null;
   const p = scene.payload;
   const file = p.files.find((f) => f.path === selected);
@@ -79,6 +93,7 @@ export function AtlasInspector({ scene, selected, meaning, onSelect, onClose }: 
           <Links title="Depends on" testId="inspector-depends-on" files={[...scene.dependsOn(file.path)].sort()} onSelect={onSelect} />
           <Links title="Used by" testId="inspector-used-by" files={[...scene.usedBy(file.path)].sort()} onSelect={onSelect} />
           <InspectorSummary level="file" id={file.path} meaning={meaning} />
+          {onImpact && <ImpactButton onClick={() => onImpact({ file: file.path })} />}
         </>
       )}
       {symbol && (
@@ -92,6 +107,7 @@ export function AtlasInspector({ scene, selected, meaning, onSelect, onClose }: 
             </button>
           </div>
           <InspectorSummary level={symbol.kind === 'function' || symbol.kind === 'method' ? 'function' : null} id={symbol.id} meaning={meaning} />
+          {onImpact && <ImpactButton onClick={() => onImpact({ symbol: symbol.id })} />}
         </>
       )}
       {system && (

@@ -1013,6 +1013,9 @@ export function createClient(config: ClientConfig = {}) {
   getMeaningRun: (id: string, runId: string) =>
     request<import('./types').MeaningRun>(`/atlas/${encodeURIComponent(id)}/meaning/runs/${encodeURIComponent(runId)}`),
   getMeaning: (id: string) => request<import('./types').MeaningState>(`/atlas/${encodeURIComponent(id)}/meaning`),
+  /** What a change would affect in this map: blast radius, risk, also check, what to retest. */
+  impactAtlas: (id: string, change: import('./types').AtlasImpactChange) =>
+    request<import('./types').AtlasImpact>(`/atlas/${encodeURIComponent(id)}/impact`, { method: 'POST', body: JSON.stringify(change) }),
   askAtlas: (id: string, question: string, opts?: { wait?: boolean }) =>
     request<import('./types').AtlasAsk>(`/atlas/${encodeURIComponent(id)}/ask${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({ question }) }),
   getAtlasAsk: (id: string, askId: string) =>

@@ -20,6 +20,8 @@ import { searchMap, type SearchResult } from '../atlas/search';
 import { flightTarget } from '../atlas/flight';
 import { useMeaning } from '../atlas/useMeaning';
 import { useFlyThrough } from '../atlas/useFlyThrough';
+import { useImpact } from '../atlas/useImpact';
+import { ImpactPanel } from './atlas/ImpactPanel';
 import { styleForTheme } from '../atlas/style';
 import { LENSES, lensById, type Lens } from '../atlas/lenses';
 import { SectionTitle } from './SectionTitle';
@@ -112,6 +114,7 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
   const scene: Scene | null = useMemo(() => (payload ? buildScene(payload) : null), [payload]);
   // Stars lit by an Ask answer or a concept, and the camera's timed fly-through of them.
   const fly = useFlyThrough(renderer, scene);
+  const impact = useImpact(loadId);
   const lit = fly.lit;
 
   // The renderer lives as long as the canvas; a new scene is handed to it.
@@ -341,7 +344,9 @@ export function AtlasPanel({ onOpenMaps }: { onOpenMaps?: () => void } = {}) {
             </ul>
           </div>
         )}
-        {scene && <AtlasInspector scene={scene} selected={selected} meaning={meaning} onSelect={setSelected} onClose={() => setSelected(null)} />}
+        {impact.error && <div role="alert" className="text-[12px] text-rose-200">Impact: {impact.error}</div>}
+        {impact.result && <ImpactPanel result={impact.result} onSelect={setSelected} onClose={impact.clear} />}
+        {scene && <AtlasInspector scene={scene} selected={selected} meaning={meaning} onSelect={setSelected} onClose={() => setSelected(null)} onImpact={(c) => { void impact.ask(c); }} />}
         <Legend lens={lens} payload={payload} />
         {ranked.length > 0 && (
           <div className="rounded-[18px] bg-gl-surface border border-white/[0.08] p-4">
