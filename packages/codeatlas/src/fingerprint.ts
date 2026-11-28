@@ -56,7 +56,7 @@ export async function fingerprint(repoIn: string): Promise<Fingerprint> {
 }
 
 /** git's object id for a blob: sha1 (40 hex) or sha256 (64 hex) of "blob <size>\0<content>". */
-function blobId(bytes: Buffer, hexLength: number): string {
+export function blobId(bytes: Buffer, hexLength: number): string {
   return crypto.createHash(hexLength === 64 ? 'sha256' : 'sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 

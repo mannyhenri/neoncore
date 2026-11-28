@@ -13,6 +13,7 @@ export { FACTORS, type Factor, type ChangeInput, type RiskBand, type ImpactRisk,
 export { computeImpact, traverse, isTestFile, TEST_FILE_PATTERNS, type Traversal } from './impact.ts';
 export { riskOf, bandOf, FACTOR_CAPS } from './impact-risk.ts';
 export { readCoverage, type Coverage } from './coverage.ts';
+export { resolveChange, parseUnifiedDiff, lineHunks, ImpactInputError, MAX_DIFF_BYTES, type FileDiff, type Hunk } from './impact-diff.ts';
 export { currentItems, meaningFileOf, meaningState, openMeaning, itemKey, REPOSITORY_ID, type Item, type Level, type Concept, type CurrentItem, type MeaningState, type MeaningStore, type StoredSummary, type SummaryText, type SummaryWrite } from './meaning-store.ts';
 export type { FileRecord, SymbolRecord, AtlasMeta } from './records.ts';
 export type { EdgeRecord, SymbolKind, EdgeKind } from './plugin.ts';

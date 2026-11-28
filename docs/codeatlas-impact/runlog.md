@@ -70,3 +70,17 @@ Acceptance: AC-3 engine half (score 0..100, band, breakdown, coverage only from 
 - `npx vitest run --exclude test/repo-config.test.ts` → `Test Files 22 passed (22)`, `Tests 160 passed (160)` (repo-config still excluded: this Mac's git hangs on its fsmonitor trap, T3).
 - tsc packages/codeatlas → only the pre-existing meaning-store.test.ts:134 error.
 - Verdict: DONE. Metric not applicable (no dashboard change).
+
+### T5 — impact-diff.ts: diff parser, Myers line diff, working tree via cat-file, range via tree diff, D4 line rule (development; start c3ef1a9)
+Acceptance: AC-2 engine half (uncommitted edits, a branch range and a pasted diff → the changed symbols; a hunk outside every symbol → its file; the repo byte-identical) + the read-only invariant (no repo command ever runs).
+- Red first: `npx vitest run test/impact-diff.test.ts test/impact-git-safety.test.ts` → `Cannot find module '../src/impact-diff.ts'` (both files).
+- My own test corrected before the code: the working-tree case first inserted comment lines BETWEEN two functions, which the locked rule counts as the file, not g; it now inserts inside f so g moves by two lines and only the right side's line numbers give [f, g].
+- First run: `2 failed | 22 passed (24)`: (1) a rename's `---` line started a new file entry; (2) a pasted diff's 3 context lines counted as changed, so a header edit hit f. Fixed: hunks are rebuilt from each hunk's body (-U0 numbering); `---` only starts a new entry when the current one already had one. The parser test's own hunk body did not match its header; fixed to a consistent body and -U0 expectations.
+- Green: `Tests 24 passed (24)` (impact-diff 21: parser, 10 line-diff cases, 7 pasted-diff cases, working tree old/new side, range + symbol/file, 10 refused inputs; impact-git-safety 3: working tree, range, pasted diff in a repo trapping clean/smudge filters, textconv, a diff driver command, diff.external, core.fsmonitor, gpg and 4 hooks — no marker, repo byte-identical).
+- Mutations (each restored): range diff with `--ext-diff --textconv` and no `diff.external=` → `1 failed | 23 passed` (a trap ran); working tree always old side → `1 failed | 23 passed`; context lines counted as changed → `2 failed | 22 passed`.
+- On the locked practice repo (makeRepo, real indexRepo, ad-hoc script not committed): pasted diff of c's edit → changed [c], affected [b 1, a 2, main 3]; + src/d.ts header hunk → changed [c, src/d.ts]; range main...feature → [c], same radius; working tree → [c], same radius; every query: repo snapshot unchanged = true; git status ` M src/c.ts` (the edit left as it was).
+- fingerprint.ts: `blobId` exported (the working-tree compare hashes files exactly as the fingerprint does).
+- Runner bundle rebuilt → `source 341605838279`.
+- `npx vitest run --exclude test/repo-config.test.ts` → `Test Files 24 passed (24)`, `Tests 184 passed (184)`.
+- tsc packages/codeatlas → only the pre-existing meaning-store.test.ts:134 error.
+- Verdict: DONE. Metric not applicable (no dashboard change).
