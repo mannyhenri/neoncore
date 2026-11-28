@@ -26,8 +26,8 @@ no longer applies: each group builds on the finished one before it.
 |---|---|---|---|---|---|
 | T1 | S1 | Commit the contract and the plan; record the red baseline | DONE | e057f03 | AC-1..AC-7 red (404 /impact; tool not listed; no "## Change impact") |
 | T2 | S1 | `impact-types.ts` (ImpactCore, ImpactResult, ChangeInput, Factor, warnings) + `readCoupling`, `readImpactGraph` | DONE | ea21948 | Unblocks S2 and S3 — push first |
-| T3 | S1 | `computeImpact` for symbol / file: reverse BFS, distance, path, alsoCheck, retest graph + history | DONE | (next commit) | AC-1, AC-4. impact-bfs set test (every edge kind × certainty, cycles) |
-| T4 | S1 | `impact-risk.ts` (D6) + `coverage.ts` (lcov, Istanbul final / summary) | TODO | | AC-3. impact-risk + coverage set tests |
+| T3 | S1 | `computeImpact` for symbol / file: reverse BFS, distance, path, alsoCheck, retest graph + history | DONE | d4b9827 | AC-1, AC-4. impact-bfs set test (every edge kind × certainty, cycles) |
+| T4 | S1 | `impact-risk.ts` (D6) + `coverage.ts` (lcov, Istanbul final / summary) | DONE | (next commit) | AC-3. impact-risk + coverage set tests |
 | T5 | S1 | `impact-diff.ts`: diff parser, Myers line diff, working tree via cat-file, range via tree diff, D4 line rule; rebuild runner bundle | TODO | | AC-2. impact-diff set + impact-git-safety tests |
 | T6 | S2 | `server/src/lib/atlas/impact.ts` + `POST /api/atlas/:id/impact`, `POST /api/atlas/impact` (map-or-refresh, 200 s wait, 400/413/503) | TODO | | AC-1..AC-4 end to end once T3–T5 land. atlas-impact route test |
 | T7 | S2 | MCP tool `neoncore_atlas_impact` (thin POST, JSON text) | TODO | | AC-5 |
@@ -43,3 +43,4 @@ no longer applies: each group builds on the finished one before it.
 - 2026-11-28 — T1 DONE. Locked files committed unchanged (sha256 prefixes in runlog); red baseline 6 node tests exit 1 + 1 Playwright spec failed, all on the missing impact route / tool / section. 11 tasks remain.
 - 2026-11-28 — T2 DONE. impact-types.ts + readCoupling/readImpactGraph; runner bundle rebuilt (source 8baa13bcbd7b). codeatlas 133/133. 10 tasks remain.
 - 2026-11-28 — T3 DONE. traverse() in impact.ts (risk joins in T4); on the practice repo c → b 1, a 2, main 3, retest a.test:graph + hist.test:history. codeatlas 142/142 excluding repo-config, which hangs on this Mac's git (fsmonitor hook; recorded, the person chose to continue). 9 tasks remain.
+- 2026-11-28 — T4 DONE. Risk formula + coverage reader + computeImpact; practice repo c(): 25 Low / 40 Medium uncovered / 25 covered, repo untouched. codeatlas 160/160 excluding repo-config. 8 tasks remain.

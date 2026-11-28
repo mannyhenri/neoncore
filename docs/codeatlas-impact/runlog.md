@@ -55,3 +55,18 @@ Acceptance: AC-1, AC-4 engine halves. Risk (and so the full ImpactCore) comes in
 - `npx vitest run --exclude test/repo-config.test.ts` (packages/codeatlas) → `Test Files 21 passed (21)`, `Tests 142 passed (142)`.
 - tsc packages/codeatlas → the same 1 pre-existing error (test/meaning-store.test.ts:134), nothing new.
 - Verdict: DONE. Metric not applicable (no dashboard change). Open: test/repo-config.test.ts hangs on this Mac's git (fsmonitor hook) — for the person / review stage.
+
+### T4 — impact-risk.ts (D6) + coverage.ts (D7) + computeImpact (development; start d4b9827)
+Acceptance: AC-3 engine half (score 0..100, band, breakdown, coverage only from a file the repo has, never run tests).
+- Red first: `npx vitest run test/impact-risk.test.ts` → `Cannot find module '../src/impact-risk.ts'`.
+- Green: `npx vitest run test/impact-risk.test.ts test/impact-bfs.test.ts test/impact-store.test.ts` → `Tests 36 passed (36)`.
+- Mutations (each restored): coverage points reversed → `5 failed | 13 passed`; band edge `<= 30` → `1 failed | 17 passed`; symlinked coverage file followed (stat for lstat) → `1 failed | 17 passed`; no realpath on absolute paths → first `18 passed` (SURVIVED: the test's repo path was already real). Test tightened: the absolute lcov path now goes through a symlinked folder. That exposed a real bug — realpath of a coverage path whose file is not on disk threw, so the path never matched; fixed by resolving the nearest existing folder (realish). Rerun: real code `18 passed`, mutant `1 failed | 17 passed`.
+- Engine on the locked practice repo (makeRepo, real indexRepo + computeImpact, ad-hoc script not committed):
+  - none → `25 Low unknown [fanIn:5, blastRadius:6, complexity:2, churn:12, authors:0]` "Low risk (25/100): 4 commits, 3 affected symbols; coverage unknown."
+  - uncovered → `40 Medium known [… coverage:15]`
+  - covered → `25 Low known [… coverage:0]`
+  - each: repo snapshot unchanged = true; TESTS-RAN = false  (= the plan's D6 arithmetic and AC-3's expectations)
+- Runner bundle rebuilt → `source 87e4d0d4839a`.
+- `npx vitest run --exclude test/repo-config.test.ts` → `Test Files 22 passed (22)`, `Tests 160 passed (160)` (repo-config still excluded: this Mac's git hangs on its fsmonitor trap, T3).
+- tsc packages/codeatlas → only the pre-existing meaning-store.test.ts:134 error.
+- Verdict: DONE. Metric not applicable (no dashboard change).

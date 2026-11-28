@@ -11,8 +11,10 @@
  *              or affected symbol or to a file holding one; 'history' when it co-changes with such a
  *              file; 'both'. The risk score is added by computeImpact (impact-risk.ts).
  */
-import type { CouplingPair, ImpactGraph } from './store.ts';
+import { readCoupling, readImpactGraph, type CouplingPair, type ImpactGraph } from './store.ts';
 import type { ImpactCore } from './impact-types.ts';
+import { riskOf } from './impact-risk.ts';
+import { readCoverage } from './coverage.ts';
 
 /** A test file: under a test/ or __tests__/ folder, or named *.test.*, *.spec.*, test_*.py, *_test.*. */
 export const TEST_FILE_PATTERNS: RegExp[] = [
@@ -108,4 +110,15 @@ export function traverse(graph: ImpactGraph, coupling: CouplingPair[], changedId
     .map((file) => ({ file, why: graphTests.has(file) && historyTests.has(file) ? 'both' as const : graphTests.has(file) ? 'graph' as const : 'history' as const }));
 
   return { changed, affected, alsoCheck, retest, warnings: [] };
+}
+
+/**
+ * The whole result for changed items of a map: the traversal plus the risk score, with the repo's
+ * coverage file when it has one. Reads the atlas and (for coverage) the repo; writes and runs nothing.
+ */
+export async function computeImpact(atlasPath: string, repoPath: string, changed: string[]): Promise<ImpactCore> {
+  const graph = readImpactGraph(atlasPath);
+  const t = traverse(graph, readCoupling(atlasPath), changed);
+  const coverage = readCoverage(repoPath, new Set(graph.files.map((f) => f.path)));
+  return { ...t, risk: riskOf(graph, t, coverage) };
 }
