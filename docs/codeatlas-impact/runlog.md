@@ -192,3 +192,8 @@ One script, every check in order (/private/tmp/claude-501/t12/run.sh; exit codes
   2. test/repo-config.test.ts hangs on this Mac's git (fsmonitor hook; reproduced without CodeAtlas code) — excluded from the codeatlas runs since T3.
   3. lib/prompt-budget.ts confer-milestone 2950 → 3050 against the comment "Trim, don't raise" — for the review stage.
   4. Pre-existing and unchanged: CodeAtlas 2 ac-9 `fantasy: style`, the fleet-token server test, the load-sensitive AtlasAsk "flies" timeout.
+
+## 2026-11-29 — Develop and Optimize (retry) — PICK
+Unfinished tasks in docs/progress/codeatlas-impact.md: 0 (12/12 DONE). ALL TASKS COMPLETE.
+Locked AC-1..AC-7 after the person-approved AC-2/AC-7 fixes (9385d97): 7/7 pass (node --test ac-1..ac-6 exit 0 each; playwright ac-7 "1 passed (11.4s)").
+Metric: starmap AC-1 p95 16.7 ms (target ≤ 33 ms), unchanged — no product code changed on the retry.
