@@ -66,7 +66,7 @@ test('AC-7: Impact lights the affected stars outward by distance and shows score
   // From the Impact tab, with a pasted diff: the same stars and lists.
   await page.keyboard.press('Escape');
   await page.reload();
-  await expect.poll(() => probe(page, (a) => a.frames), { timeout: 60_000 }).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__neoncoreAtlas?.frames ?? 0), { timeout: 60_000 }).toBeGreaterThan(0);
   await page.getByRole('tab', { name: /impact/i }).click();
   await page.getByRole('textbox', { name: /diff/i }).fill(w.diff);
   await startWave(page);

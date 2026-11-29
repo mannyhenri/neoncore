@@ -57,7 +57,7 @@ test('AC-2: uncommitted edits, a branch range and a pasted diff each resolve to 
     assert.deepEqual(snapshot(repo), before, 'a working-tree query changed the repo');
     assert.deepEqual([...tree.changed].sort(), [C]);
     assert.deepEqual(distances(tree), RADIUS);
-    assert.match(git(repo, ['status', '--porcelain']), /^ M src\/c\.ts$/m, 'the edit is still uncommitted, untouched');
+    assert.match(git(repo, ['status', '--porcelain']), /^\s?M src\/c\.ts$/m, 'the edit is still uncommitted, untouched');
   } finally {
     await close();
   }
