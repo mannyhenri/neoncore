@@ -197,3 +197,13 @@ One script, every check in order (/private/tmp/claude-501/t12/run.sh; exit codes
 Unfinished tasks in docs/progress/codeatlas-impact.md: 0 (12/12 DONE). ALL TASKS COMPLETE.
 Locked AC-1..AC-7 after the person-approved AC-2/AC-7 fixes (9385d97): 7/7 pass (node --test ac-1..ac-6 exit 0 each; playwright ac-7 "1 passed (11.4s)").
 Metric: starmap AC-1 p95 16.7 ms (target ≤ 33 ms), unchanged — no product code changed on the retry.
+
+## 2026-11-29 — Audit (retry, after the AC-2/AC-7 fixes)
+Logs: /tmp/claude-501/t12/audit2/. Retained tree: HEAD 0cc3988 (no experiment worktrees exist).
+- Tasks: 12/12 DONE, one scoped commit each (e057f03 T1 … 998d732 T12); fixes 9385d97, docs 4664a9f, 0cc3988.
+- Locked AC-1..AC-6 `node --import tsx --test` → exit 0 each; AC-7 playwright → 1 passed. 7/7.
+- packages/codeatlas `npx vitest run --exclude test/repo-config.test.ts` → 184 passed (184). repo-config excluded: git 2.50.1 fsmonitor hang (machine).
+- server `npm test -w @neoncore/server` → tests 2071, pass 2070, fail 1: "the fleet token is a real secret, not a placeholder" (pre-existing, local token config; not touched by this feature).
+- dashboard `npm test -w @neoncore/dashboard` → 1 failed | 2277 passed: AtlasAsk.test.tsx:77 "sends the question…" timed out at 5000 ms under the full parallel run. Rerun alone: 5 passed, that test 2716 ms. Load-dependent flake in a CodeAtlas 3 test (T11 only added setImpact to its fake renderer); green in the T12 run.
+- MEASURE ac-1-smooth-5000 → "303 frames in 5 s, p95 frame time 16.7 ms, max 16.8 ms" — baseline 16.7 ms → final 16.7 ms, target ≤ 33 ms MET.
+- Metric-bearing tasks: none declared a TASK_TARGET; p95 is a regression guard only. No optimization experiments were run, so none to keep/revert.
