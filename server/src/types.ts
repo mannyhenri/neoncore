@@ -610,10 +610,6 @@ export type ServerToClientEvents = {
   workflow_notification: (data: { id: string; workflowId: string; workflowName: string; title: string; body: string; projects: string[]; timestamp: string; kind: 'needs-you' | 'failed' | 'finished' | 'notice' }) => void;
   // The QA section (lib/qa/): a run moved, a finding was recorded, a repair waits for review.
   qa_run_updated: (data: unknown) => void;
-  // CodeAtlas (lib/atlas/store.ts): a map row changed — the row, or { id, removed: true }.
-  atlas_map_updated: (data: unknown) => void;
-  // CodeAtlas meaning (lib/atlas/meaning.ts): a run ended or a map was re-mapped — { mapId, stale, run? }.
-  atlas_meaning_updated: (data: unknown) => void;
   qa_finding_added: (data: unknown) => void;
   qa_repair_added: (data: unknown) => void;
   // Bug Triage (lib/triage/): an issue moved; a step went into its audit log.
@@ -634,24 +630,13 @@ export type ClientToServerEvents = {
 export type RepoOpRequest =
   | { machineId: string; repoPath: string; op: 'read'; paths: string[] }
   | { machineId: string; repoPath: string; op: 'write'; path: string; content: string }
-  | { machineId: string; repoPath: string; op: 'run'; command: string; timeoutMs: number }
-  // CodeAtlas (lib/atlas/machine.ts): the runner maps the repo itself and answers records in chunks.
-  | { machineId: string; repoPath: string; op: 'atlas_collect' }
-  | { machineId: string; repoPath: string; op: 'atlas_chunk'; jobId: string; cursor: number }
-  | { machineId: string; repoPath: string; op: 'atlas_fingerprint' };
+  | { machineId: string; repoPath: string; op: 'run'; command: string; timeoutMs: number };
 
 export interface RepoOpResult {
   ok: boolean;
   error?: string;
   files?: { path: string; exists: boolean; content: string; sha256: string; bytes: number; error?: string }[];
   run?: { exitCode: number | null; timedOut: boolean; output: string; durationMs: number };
-  // CodeAtlas ops
-  jobId?: string;
-  total?: number;
-  chunk?: string;
-  done?: boolean;
-  schemaVersion?: number;
-  fingerprint?: string;
 }
 
 /** A directory the runner is allowed to launch a cartridge in. */

@@ -989,38 +989,6 @@ export function createClient(config: ClientConfig = {}) {
   uninstallTool: (tool: string) =>
     request<{ ok: boolean; note?: string }>(`/tools/uninstall/${tool}`, { method: 'POST' }),
 
-  // CodeAtlas maps (/api/atlas). `wait` answers once the map is ready or failed — a whole mapping can
-  // outlast the request deadline, so screens call without it and poll the map while it is 'mapping'.
-  listMaps: () => request<import('./types').AtlasMap[]>('/atlas'),
-  createMap: (source: import('./types').AtlasSourceInput, opts?: { wait?: boolean }) =>
-    request<import('./types').AtlasMap>(`/atlas${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify(source) }),
-  getMap: (id: string, opts?: { wait?: boolean }) =>
-    request<import('./types').AtlasMap>(`/atlas/${encodeURIComponent(id)}${opts?.wait ? '?wait=1' : ''}`),
-  refreshMap: (id: string, opts?: { wait?: boolean }) =>
-    request<import('./types').AtlasMap>(`/atlas/${encodeURIComponent(id)}/refresh${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({}) }),
-  removeMap: (id: string) => request<void>(`/atlas/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  /** A ready map's starmap (read-only); 404 unknown, 409 not ready. */
-  getStarmap: (id: string) => request<import('./types').StarmapPayload>(`/atlas/${encodeURIComponent(id)}/starmap`),
-
-  // CodeAtlas meaning (docs/codeatlas-meaning). An estimate starts nothing; a run starts only with
-  // its estimateId. `wait` answers once the run or question has ended.
-  estimateMeaning: (id: string) =>
-    request<import('./types').MeaningEstimate>(`/atlas/${encodeURIComponent(id)}/meaning/estimate`, { method: 'POST', body: JSON.stringify({}) }),
-  cancelMeaningEstimate: (id: string, estimateId: string) =>
-    request<{ ok: true }>(`/atlas/${encodeURIComponent(id)}/meaning/estimate/${encodeURIComponent(estimateId)}/cancel`, { method: 'POST', body: JSON.stringify({}) }),
-  runMeaning: (id: string, estimateId: string, opts?: { wait?: boolean }) =>
-    request<import('./types').MeaningRun>(`/atlas/${encodeURIComponent(id)}/meaning/run${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({ estimateId }) }),
-  getMeaningRun: (id: string, runId: string) =>
-    request<import('./types').MeaningRun>(`/atlas/${encodeURIComponent(id)}/meaning/runs/${encodeURIComponent(runId)}`),
-  getMeaning: (id: string) => request<import('./types').MeaningState>(`/atlas/${encodeURIComponent(id)}/meaning`),
-  /** What a change would affect in this map: blast radius, risk, also check, what to retest. */
-  impactAtlas: (id: string, change: import('./types').AtlasImpactChange) =>
-    request<import('./types').AtlasImpact>(`/atlas/${encodeURIComponent(id)}/impact`, { method: 'POST', body: JSON.stringify(change) }),
-  askAtlas: (id: string, question: string, opts?: { wait?: boolean }) =>
-    request<import('./types').AtlasAsk>(`/atlas/${encodeURIComponent(id)}/ask${opts?.wait ? '?wait=1' : ''}`, { method: 'POST', body: JSON.stringify({ question }) }),
-  getAtlasAsk: (id: string, askId: string) =>
-    request<import('./types').AtlasAsk>(`/atlas/${encodeURIComponent(id)}/ask/${encodeURIComponent(askId)}`),
-
   // Tasks (agent queue)
   getTasks: (filters?: { status?: string; agentId?: string; projectId?: string }) => {
     const qs = filters

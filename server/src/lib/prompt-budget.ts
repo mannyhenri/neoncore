@@ -39,7 +39,5 @@ export const OVERHEAD_BUDGET: Record<DispatchKind, number> = {
    * and referred to in one line after that (lib/session-ledger.ts), so this worst case is a first
    * milestone; later milestones also refer to the task instead of repeating it. Trim, don't raise.
    */
-  // +100 on purpose (CodeAtlas 4, docs/codeatlas-impact/plan.md D12): the work standard's SCOPE line
-  // names neoncore_atlas_impact (one short sentence, 76 chars), and this kind had 13 to spare.
-  'confer-milestone': 3050,
+  'confer-milestone': 2950,
 };

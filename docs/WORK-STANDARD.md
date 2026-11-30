@@ -37,13 +37,6 @@ If you cannot produce a definitive count, say so explicitly and state the method
 to bound it (`grep -rn "copyFrom" src/` → 9 call sites). An unbounded scope is a finding,
 not a reason to start typing.
 
-**When the repo is mapped by CodeAtlas, ask it.** The MCP tool `neoncore_atlas_impact`
-(`repoPath` plus the symbol, file, branch range or diff you are about to change) answers with
-every symbol that depends on it at any depth, the files that only change alongside it in
-history, a risk score and the test files to rerun. That is a set derived from the code — use
-it to build the list and the count. It follows resolved edges only, so dynamic calls can add
-members: treat it as the floor, not the ceiling.
-
 **Also state, in the same breath, what would prove the task done.** The success test is
 defined *now*, before any code changes — not chosen afterwards from whatever happens to
 pass.

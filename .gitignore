@@ -65,4 +65,3 @@ server/reports/
 
 # The phone app's published over-the-air updates (server lib/mobile-updates.ts)
 mobile/updates/
-acceptance/codeatlas-starmap/test-results/

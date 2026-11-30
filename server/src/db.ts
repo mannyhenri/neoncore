@@ -2033,39 +2033,4 @@ export function retireUnsupportedEngines(): { removed: number; relabelled: numbe
 }
 retireUnsupportedEngines();
 
-// ── CODEATLAS (docs/codeatlas-map/plan.md, lib/atlas/) ──────────────────────────────────────
-// One row per mapped repo. The atlas itself is a SQLite file of its own under NEONCORE_ATLAS_DIR
-// (lib/atlas/paths.ts); this row holds what listing and opening a map need without opening it.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS atlas_maps (
-    id TEXT PRIMARY KEY,
-    source_json TEXT NOT NULL,                   -- JSON AtlasSource: {kind:'path',path} | {kind:'machine',machineId,path} | {kind:'git',gitUrl}
-    source_key TEXT NOT NULL UNIQUE,             -- the normalised source: the same source is the same map
-    status TEXT NOT NULL DEFAULT 'queued',       -- queued | mapping | ready | failed
-    error TEXT NOT NULL DEFAULT '',
-    atlas_file TEXT NOT NULL,
-    clone_path TEXT NOT NULL DEFAULT '',         -- git URL maps: the scratch clone under <atlas dir>/clones/
-    fingerprint TEXT NOT NULL DEFAULT '',        -- the repo state the atlas was built from (codeatlas fingerprintKey)
-    built_from TEXT NOT NULL DEFAULT '',         -- the commit
-    summary_json TEXT NOT NULL DEFAULT '',       -- JSON {summary, cycles, hotspots (top 20), hiddenCoupling, singleAuthor}
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-`);
-
-// Where each map's stars and systems sit on the starmap (docs/codeatlas-starmap/plan.md,
-// lib/atlas/layout.ts). Kept so a star keeps its place across visits, restarts and re-maps.
-// A file's r is the radius it was placed with; the drawn radius always follows its lines.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS atlas_positions (
-    map_id TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('file', 'system')),
-    path TEXT NOT NULL,
-    x REAL NOT NULL,
-    y REAL NOT NULL,
-    r REAL NOT NULL,
-    PRIMARY KEY (map_id, kind, path)
-  );
-`);
-
 export default db;

@@ -545,9 +545,6 @@ export function buildStageContext(pilot: GoalPilot, stage: PilotStage, stages: P
       + 'each one\'s intent and criteria (features/<slug>.md) and how the product is built (ARCHITECTURE.md). Read what touches this '
       + 'stage; do not edit those files — NeonCore regenerates them.');
   }
-  // What the code the brief names would affect — the Plan stage only (worked out before it launches).
-  const impact = stage.template === PLAN_TEMPLATE ? impactSections.get(impactKey(stage)) : undefined;
-  if (impact) parts.push(impact);
   const contract = getContract(pilot.id);
   if (contract && contract.tests.length && contract.status !== 'waived') {
     parts.push(`## Acceptance contract\n${contract.tests.length} acceptance test${contract.tests.length === 1 ? '' : 's'} were written before any work and LOCKED by the person — `
@@ -668,31 +665,8 @@ function stageTeam(stage: PilotStage): { ids: string[] } | { wait: string; needs
   return { ids };
 }
 
-// ── the Plan stage's "## Change impact" (lib/atlas/impact-brief.ts, docs/codeatlas-impact/plan.md D9) ──
-// Worked out once per launch attempt, before the stage launches: computing it may map the repo, so it
-// runs in the background and the stage waits for it; it never fails (it says "Impact unavailable").
-export const PLAN_TEMPLATE = 'CE: Phase 2 — Plan';
-const impactSections = new Map<string, string>();
-const impactPending = new Set<string>();
-const impactKey = (stage: PilotStage) => `${stage.id}:${stage.attempts}`;
-/** The section for this stage, once worked out ('' for a stage that gets none; undefined while pending). */
-function impactSectionFor(pilot: GoalPilot, stage: PilotStage): string | undefined {
-  if (stage.template !== PLAN_TEMPLATE) return '';
-  const key = impactKey(stage);
-  const done = impactSections.get(key);
-  if (done !== undefined || impactPending.has(key)) return done;
-  impactPending.add(key);
-  void import('./atlas/impact-brief.js')
-    .then((m) => m.briefImpactSection((pilot.plan?.brief ?? {}) as unknown as Record<string, unknown>, stage.repoPath))
-    .catch((err: unknown) => `## Change impact\nImpact unavailable: ${err instanceof Error ? err.message : String(err)}.`)
-    .then((section) => { impactSections.set(key, section); impactPending.delete(key); advancePilot(pilot.id); });
-  return undefined;
-}
-
 function launchStage(pilot: GoalPilot, stage: PilotStage, stages: PilotStage[]): void {
   const repoName = path.basename(stage.repoPath);
-  // Start the Plan stage's impact now, so it is ready by the time a cartridge is.
-  impactSectionFor(pilot, stage);
   const engine = ENGINE_LABEL[stage.agentType] ?? stage.agentType;
 
   // A stage worked by several cartridges together: all of them, or it waits.
@@ -746,10 +720,6 @@ function launchStage(pilot: GoalPilot, stage: PilotStage, stages: PilotStage[]):
     return;
   }
 
-  if (impactSectionFor(pilot, stage) === undefined) {
-    setWaiting(stage, 'Working out the change impact of the brief (CodeAtlas) — the stage starts as soon as it is ready.');
-    return;
-  }
   const skips = stageSkips(stage, stages);
   const context = buildStageContext(pilot, stage, stages);
   const runId = cloneTemplateAsRun(templateId, stage.projectId || null, context, {

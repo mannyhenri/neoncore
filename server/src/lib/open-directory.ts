@@ -262,14 +262,6 @@ function ensureRelayInstall(): string {
 }
 
 /**
- * The relay itself (not the terminal launcher), from the same stable install as every other launch.
- * CodeAtlas spawns it headless for its read-only cartridges (lib/atlas/cartridges.ts).
- */
-export function relayEntryPath(): string {
-  return path.join(path.dirname(ensureRelayInstall()), 'index.js');
-}
-
-/**
  * Build the command that boots a bare-terminal Claude Code session wired into
  * NeonCore via the agent relay — the terminal equivalent of "open in VS Code".
  *

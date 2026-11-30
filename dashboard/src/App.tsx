@@ -24,9 +24,6 @@ import { BurnRate } from './components/BurnRate';
 import { TokensPage } from './components/TokensPage';
 import { QaPage } from './components/qa/QaPage';
 import { TriagePage } from './components/triage/TriagePage';
-import { MapsPanel } from './components/MapsPanel';
-import { AtlasPanel } from './components/AtlasPanel';
-import { atlasIdFromHash, mapIdFromHash } from './lib/mapLink';
 import { api } from './lib/api';
 import { useNeedsYou } from './hooks/useNeedsYou';
 import type { AgentType, Activity, VirtualCartridge } from './types';
@@ -124,10 +121,7 @@ export default function App() {
      addressing the view that renders it is only half a link: `#goal/<id>` in a fresh tab
      otherwise opens Agents with the goal selected in a pane nobody is showing. */
   const [activeView, setActiveView] = useState<View>(
-    () => (typeof window === 'undefined' ? 'agents'
-      : mapIdFromHash(window.location.hash) ? 'maps'
-      : atlasIdFromHash(window.location.hash) ? 'atlas'
-      : isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
+    () => (typeof window !== 'undefined' && isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
   );
 
   // The same link, followed while the app is already open, arrives as hashchange instead of
@@ -135,10 +129,6 @@ export default function App() {
   useEffect(() => {
     const onHash = () => {
       if (isProjectsHash(window.location.hash)) setActiveView('projects');
-      // "Map this repo" links to its map: #map/<id> opens the Maps screen on it.
-      if (mapIdFromHash(window.location.hash)) setActiveView('maps');
-      // #atlas/<id> opens that map in the Atlas (the starmap).
-      if (atlasIdFromHash(window.location.hash)) setActiveView('atlas');
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -227,14 +217,6 @@ export default function App() {
         <NavItem active={activeView === 'triage'} onClick={() => setActiveView('triage')} label="Triage">
           {/* A bug: incoming reports, worked into fixes. */}
           <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10a4 4 0 0 1 8 0v4a4 4 0 0 1-8 0z" /><path d="M12 10v8M4 12h4M16 12h4M5 7l3 2M19 7l-3 2M5 18l3-2M19 18l-3-2M10 6.5L9 4M14 6.5L15 4" /></svg>
-        </NavItem>
-        <NavItem active={activeView === 'maps'} onClick={() => setActiveView('maps')} label="Maps">
-          {/* A folded map: CodeAtlas maps of codebases (components/MapsPanel, docs/codeatlas-map). */}
-          <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>
-        </NavItem>
-        <NavItem active={activeView === 'atlas'} onClick={() => setActiveView('atlas')} label="Atlas">
-          {/* A star with its orbit: the starmap of a CodeAtlas map (components/AtlasPanel, docs/codeatlas-starmap). */}
-          <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5" /><ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-25 12 12)" /><circle cx="19.5" cy="7.5" r="1" /></svg>
         </NavItem>
         <div className="hidden md:block flex-1" />
         <button
@@ -333,12 +315,6 @@ export default function App() {
           ) : activeView === 'triage' ? (
             /* Triage: every new Jira bug checked, reproduced, fixed as a PR for review (components/triage, docs/plans/bug-triage.md). */
             <TriagePage agents={agents} />
-          ) : activeView === 'maps' ? (
-            /* Maps: CodeAtlas maps of any codebase, as plain lists (components/MapsPanel, docs/codeatlas-map). */
-            <MapsPanel />
-          ) : activeView === 'atlas' ? (
-            /* Atlas: a map drawn as a starmap — systems, stars, planets, hyperlanes (components/AtlasPanel, docs/codeatlas-starmap). */
-            <AtlasPanel onOpenMaps={() => setActiveView('maps')} />
           ) : activeView === 'tasks' ? (
             /* The cargo bay: the quartermaster beside the same task queue. */
             <div className="bridge-split">

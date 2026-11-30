@@ -234,8 +234,6 @@ export function remoteRepoAccess(machineId: string, label: string, repoPath: str
 let callMachine: MachineCall | null = null;
 /** Wired by ws.ts at startup (keeps this module free of Socket.IO). */
 export function setMachineCall(fn: MachineCall | null): void { callMachine = fn; }
-/** The registered machine call (null when no socket server is up) — CodeAtlas asks runners through it too. */
-export function machineCall(): MachineCall | null { return callMachine; }
 
 let override: ((repoPath: string) => RepoAccess) | null = null;
 /** TEST ONLY — replace the resolution with a stand-in (a fake runner, a recording spy). */

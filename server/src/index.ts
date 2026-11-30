@@ -7,8 +7,6 @@ import { installConsoleCapture } from './lib/log-stream.js';
 if (process.env.NODE_ENV !== 'test') installConsoleCapture();
 import express from 'express';
 import { redispatchOrphanedSteps } from './lib/step-session-guard.js';
-import { sweepInterruptedMaps } from './lib/atlas/store.js';
-import { sweepOrphanPositions } from './lib/atlas/layout.js';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -42,7 +40,6 @@ import { startGoalPilotRunner } from './lib/goal-pilot-runner.js';
 import projectsRouter from './routes/projects.js';
 import roadmapRouter from './routes/roadmap.js';
 import qaRouter, { recorderRouter as qaRecorderRouter } from './routes/qa.js';
-import atlasRouter from './routes/atlas.js';
 import { startQaEngine } from './lib/qa/engine.js';
 import triageRouter, { triageWebhook } from './routes/triage.js';
 import { startTriageEngine } from './lib/triage/engine.js';
@@ -130,7 +127,6 @@ app.use('/api/projects', projectsRouter);
 app.use('/api/roadmap', roadmapRouter);
 // The QA section (docs/plans/qa-section.md): tests, runs, findings, repairs, the recorder.
 app.use('/api/qa', qaRouter);
-app.use('/api/atlas', atlasRouter);
 app.use('/qa', qaRecorderRouter);
 // Bug Triage (docs/plans/bug-triage.md): Jira bugs worked through triage → fix → PR.
 app.use('/api/triage', triageRouter);
@@ -410,13 +406,6 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 // (Most take effect once the sweep marks their dead agents offline; this call
 // catches any agent already persisted as offline.)
 try { reconcileInterruptedSteps(); } catch (err) { console.error('[recovery] startup reconcile failed:', err); }
-// A map left queued or mapping has lost its job (jobs live in memory): fail it with a reason.
-try {
-  const swept = sweepInterruptedMaps();
-  if (swept.length) console.log(`[atlas] ${swept.length} map(s) interrupted by the last shutdown marked failed`);
-  const orphans = sweepOrphanPositions();
-  if (orphans) console.log(`[atlas] starmap positions of ${orphans} removed map(s) cleared`);
-} catch (err) { console.error('[atlas] startup sweep failed:', err); }
 
 // Get local IP for display
 import os from 'os';
