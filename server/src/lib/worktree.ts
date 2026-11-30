@@ -32,6 +32,25 @@ export function isNeoncoreWorktree(dir: string): boolean {
   return !!dir && !!db.prepare('SELECT 1 FROM neoncore_worktrees WHERE path = ?').get(normalizeRepoPath(dir));
 }
 
+/**
+ * The real repo a folder stands for: a recorded worktree → its repo; an unrecorded
+ * `<repo>-feature-*` worktree (its record is forgotten on cleanup) → that repo; anything else →
+ * itself. A linked worktree with a name of its own is a person's repo and stays itself.
+ */
+export function mainRepoOf(dir: string): string {
+  const hit = db.prepare('SELECT repo_path FROM neoncore_worktrees WHERE path = ?').get(normalizeRepoPath(dir)) as { repo_path: string } | undefined;
+  if (hit) return hit.repo_path;
+  try {
+    if (!fs.statSync(path.join(dir, '.git')).isFile()) return dir;
+    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'],
+      { cwd: dir, timeout: 5000, encoding: 'utf-8', stdio: 'pipe', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).trim();
+    const main = path.dirname(common);
+    return path.basename(dir).startsWith(`${path.basename(main)}-feature-`) ? main : dir;
+  } catch {
+    return dir;
+  }
+}
+
 /** The worktree was removed: a later folder at the same path is not NeonCore's unless made again. */
 export function forgetWorktree(dir: string): void {
   db.prepare('DELETE FROM neoncore_worktrees WHERE path = ?').run(normalizeRepoPath(dir));

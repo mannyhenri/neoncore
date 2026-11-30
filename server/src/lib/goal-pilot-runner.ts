@@ -40,6 +40,7 @@ import { featureFilesBlock } from './feature-files.js';
 import { createFeatureWorkspace, launchWorkspaceCartridges, openFeaturePRs, mergeFeaturePRs, syncMergedWorkspaces } from './feature-workspace.js';
 import { cartridgeExists } from './cartridge-exists.js';
 import { agentIdForRepoAndType, normalizeRepoPath, setProjectCartridges, getProjectCartridges } from './resolve-agent.js';
+import { mainRepoOf } from './worktree.js';
 import { cloneTemplateAsRun } from './workflow-from-template.js';
 import { automaticSkips, laterStageReviews } from './stage-steps.js';
 import { roadmapContextFor } from './roadmap.js';
@@ -387,7 +388,8 @@ export function startPilot(pilotId: string, input: StartInput): GoalPilot {
       for (const k of Object.keys(a)) a[k] = Array.isArray(a[k]) ? (a[k] as unknown[]).map(tr) : tr(a[k]);
     }
   }
-  const projectRepo = (p: string) => realRepo.get(normalizeRepoPath(p)) ?? p;
+  // A repo handed in as an earlier worktree (a re-planned feature) is still its real repo.
+  const projectRepo = (p: string) => realRepo.get(normalizeRepoPath(p)) ?? mainRepoOf(p);
 
   const assignments = input.assignments && typeof input.assignments === 'object' ? input.assignments as Record<string, unknown> : {};
   const chosen = (key: string, want: string) => {
