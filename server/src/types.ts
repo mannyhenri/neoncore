@@ -492,6 +492,8 @@ export interface Project {
   architecture?: string;
   /** The project has an architecture page (served at /docs/architecture?format=html, shown in the Architecture tab). */
   hasArchitecturePage?: boolean;
+  /** The planner notes changed since the architecture page was drawn from them. */
+  architecturePageStale?: boolean;
   /** Rewrite docs/product/ in the main repo whenever a feature changes. */
   docsAutoPublish?: boolean;
   /** When docs/product/ was last written ('' = never), and why the last attempt failed. */
