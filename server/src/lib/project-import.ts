@@ -307,8 +307,10 @@ const RESULT_SHAPE: Record<ImportPart, string> = {
 
 export function buildImportPrompt(imp: ProjectImport): string {
   if (imp.parts.includes('plan')) return buildPlanPrompt(imp);
-  const p = db.prepare('SELECT name, description, primary_repo FROM projects WHERE id = ?').get(imp.projectId) as
-    { name: string; description: string; primary_repo: string };
+  const p = db.prepare('SELECT name, description, primary_repo, architecture FROM projects WHERE id = ?').get(imp.projectId) as
+    { name: string; description: string; primary_repo: string; architecture: string };
+  // The page is drawn FROM the notes, so the two say the same thing (the Architecture tab flags drift).
+  const notes = imp.parts.includes('architecture') ? (p.architecture || '').trim() : '';
   const repos = [...new Set([p.primary_repo, ...getProjectCartridges(imp.projectId)].filter(Boolean))];
   const listed = (db.prepare('SELECT name FROM goals WHERE project_id = ? ORDER BY position').all(imp.projectId) as { name: string }[]).map((g) => g.name);
   const logged = (db.prepare('SELECT title FROM project_changelog WHERE project_id = ?').all(imp.projectId) as { title: string }[]).map((e) => e.title);
@@ -329,6 +331,13 @@ export function buildImportPrompt(imp: ProjectImport): string {
     'GraphQL), package manifests. Where a document already says it, use it; where the code contradicts it, the code wins',
     'and you say so. Then read the code for what the documents do not cover.',
     '',
+    ...(notes ? [
+      'THE PROJECT\'S CURRENT ARCHITECTURE NOTES (the person may have written or edited them). Draw the page from them, and',
+      'return notes that say the same as the page: keep what they say, add what they miss, and where the code contradicts',
+      'them the code wins — say so in `message`.',
+      '<<<NOTES', notes, 'NOTES>>>',
+      '',
+    ] : []),
     `PRODUCE ONLY THESE PARTS (${imp.parts.join(', ')}):`,
     ...imp.parts.flatMap((x) => PART_INSTRUCTIONS[x]),
     '',
@@ -843,7 +852,9 @@ export function applyImport(id: string, input: ApplyInput): {
     }
     applyPlan(imp.projectId, imp.proposal!.plan, { vision, pickE, pickP, pickU, pickProject, decisions, now: t, listed, fresh, kept, epicIds, roadmap });
     if (architecture) db.prepare('UPDATE projects SET architecture = ?, updated_at = ? WHERE id = ?').run(architecture, t, imp.projectId);
-    if (page) db.prepare('UPDATE projects SET architecture_html = ?, updated_at = ? WHERE id = ?').run(page, t, imp.projectId);
+    // The page was drawn from the project's current notes (the request hands them over), so it is in
+    // sync with whatever notes the project has once this apply is done.
+    if (page) db.prepare('UPDATE projects SET architecture_html = ?, architecture_html_notes = architecture, updated_at = ? WHERE id = ?').run(page, t, imp.projectId);
     if (imp.proposal!.areas.length && (kept.features.length || kept.backlog.length)) {
       // A newer summary of a group replaces the older one; groups this proposal did not mention keep theirs.
       const merged = new Map(projectAreas(imp.projectId).map((a) => [a.name, a]));

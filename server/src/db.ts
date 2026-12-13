@@ -1618,6 +1618,17 @@ for (const [table, column, decl] of [
   }
 }
 
+// The planner notes the architecture page was drawn from. The page is out of date when the notes no
+// longer match — whoever changed them (an edit by hand, a plan import, a codebase import that kept the
+// notes but not the page). Pages that exist when the column arrives were written with their notes, so
+// they start in sync.
+try {
+  db.prepare('SELECT architecture_html_notes FROM projects LIMIT 1').get();
+} catch {
+  db.exec(`ALTER TABLE projects ADD COLUMN architecture_html_notes TEXT NOT NULL DEFAULT ''`);
+  db.exec(`UPDATE projects SET architecture_html_notes = architecture WHERE architecture_html != ''`);
+}
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_goals_project ON goals(project_id);
   CREATE INDEX IF NOT EXISTS idx_workflows_goal ON workflows(goal_id);

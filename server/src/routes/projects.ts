@@ -42,6 +42,9 @@ function normalizeProject(row: Record<string, unknown>, extra?: Partial<Project>
     qaCommand: (row.qa_command as string) || '',
     // The page itself is served by GET /:id/docs/architecture?format=html — too big for every list row.
     hasArchitecturePage: !!String(row.architecture_html || '').trim(),
+    // The notes changed since the page was drawn from them — the page shows something else now.
+    architecturePageStale: !!String(row.architecture_html || '').trim()
+      && String(row.architecture || '').trim() !== String(row.architecture_html_notes || '').trim(),
     docsAutoPublish: !!row.docs_auto_publish,
     docsPublishedAt: (row.docs_published_at as string) || '',
     docsPublishError: (row.docs_publish_error as string) || '',
