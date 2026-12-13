@@ -5,6 +5,7 @@
  *   run      --spec <file.json> --out <dir> [--state <file>]
  *   act      --spec <file.json> --out <dir> [--state <file>]
  *   snapshot --url <url> --allow <host,…> --out <dir> [--state <file>]
+ *   render   --html <file> --out <dir>            (a local page, offline: scripts off, no requests)
  *
  * Prints ONE JSON object to stdout. Exit 0 when it ran (passed or failed), 2 on bad input or a
  * guardrail refusal (status "blocked").
@@ -12,7 +13,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { actSpec, runSpec, snapshot } from './src/index.mjs';
+import { actSpec, runSpec, snapshot, render } from './src/index.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -44,8 +45,12 @@ try {
     const allowHosts = String(arg('allow') || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!url) out({ status: 'blocked', error: '--url is required' });
     else out(await snapshot({ url, allowHosts, outDir, state }));
+  } else if (cmd === 'render') {
+    const html = arg('html');
+    if (!html) out({ status: 'blocked', error: '--html <file> is required' });
+    else out(await render({ htmlFile: resolve(html), outDir }));
   } else {
-    out({ status: 'blocked', error: `unknown command "${cmd ?? ''}" (run, act or snapshot)` });
+    out({ status: 'blocked', error: `unknown command "${cmd ?? ''}" (run, act, snapshot or render)` });
   }
 } catch (err) {
   out({ status: 'blocked', error: `runner error: ${err.message}` });

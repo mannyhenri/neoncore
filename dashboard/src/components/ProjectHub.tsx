@@ -27,6 +27,7 @@ import type { Agent, Project, ProjectSpec, SpecFeature, SpecGroup, SpecAlignment
 import { plannerCandidates } from '../lib/goalPilot';
 import { AiWorkingBar } from './SectionTitle';
 import { EpicQaControls } from './EpicQaControls';
+import { MissionBriefing, isBriefingImport } from './MissionBriefing';
 
 const primaryBtn = 'inline-flex items-center justify-center whitespace-nowrap h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
 const quietBtn = 'inline-flex items-center justify-center whitespace-nowrap h-10 px-4 btn-ghost rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40';
@@ -512,6 +513,8 @@ export function RoadmapTab({ project, agents = [], version, onOpenFeature, onCha
         </RoadmapDeck>
       )}
       {view === 'board' && <>
+      <MissionBriefing project={project} agents={agents} imports={imports} loadImports={loadImports} onChanged={onChanged}
+        renderReview={(imp, done, cancel) => <ImportReview key={imp.id} imp={imp} onCancel={cancel} onApplied={done} />} />
       <PlanFromDocument project={project} agents={agents} imports={imports} load={loadImports} onChanged={onChanged} />
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {LANES.map((lane) => {
@@ -1247,7 +1250,8 @@ export function PlanFromDocument({ project, agents, imports, load, onChanged }: 
   useEffect(() => { if (!candidates.some((a) => a.id === agentId)) setAgentId(candidates[0]?.id ?? ''); }, [candidates, agentId]);
 
   const latest = imports?.[0] ?? null;
-  const mine = imports?.find((i) => i.status !== 'superseded' && i.parts.includes('plan')) ?? null;
+  // A Mission Briefing's plan is reviewed in the briefing.
+  const mine = imports?.find((i) => i.status !== 'superseded' && i.parts.includes('plan') && !isBriefingImport(i)) ?? null;
   const waiting = mine?.status === 'pending' && mine.id === latest?.id;
   const pick = (f: File | null | undefined) => {
     setErr('');

@@ -37,6 +37,7 @@ import { guardBusy } from './queue-if-busy.js';
 import { isCartridgeBusy } from './queue-runner.js';
 import { sendCommandToAgent, noChannel, inboxPending, whenInboxSettles } from './send-command.js';
 import { featureFilesBlock } from './feature-files.js';
+import { mockupGate, mockupStageContext } from './mockups.js';
 import { createFeatureWorkspace, launchWorkspaceCartridges, openFeaturePRs, mergeFeaturePRs, syncMergedWorkspaces } from './feature-workspace.js';
 import { cartridgeExists } from './cartridge-exists.js';
 import { agentIdForRepoAndType, normalizeRepoPath, setProjectCartridges, getProjectCartridges } from './resolve-agent.js';
@@ -58,7 +59,7 @@ import {
   involvementOf, templateIdForName, answerText, PLANNER_KINDS,
 } from './goal-pilot.js';
 import { buildScopePrompt, buildPipelinePrompt, buildReportPrompt, buildTestsPrompt, buildReviewPrompt } from './goal-pilot-prompts.js';
-import { getContract, createContract, testCriteria, checklistCriteria, contractBlocksWork } from './acceptance-contract.js';
+import { getContract, createContract, testCriteria, checklistCriteria, contractBlocksWork, featureSize, DEFAULT_FEATURE_SIZE } from './acceptance-contract.js';
 import {
   driveContract, verifyStage, advanceReviewStage, waiveTests, resetTestsRequest, contractView, type ContractView,
 } from './acceptance-runner.js';
@@ -357,6 +358,9 @@ export function startPilot(pilotId: string, input: StartInput): GoalPilot {
   if (!pilot) throw new PilotError('pilot not found', 404);
   if (pilot.phase !== 'staffing') throw new PilotError(`the pilot is ${pilot.phase} — accept a plan before starting it`);
   if (!pilot.plan) throw new PilotError('there is no accepted plan');
+  // Blueprint Bay (lib/mockups.ts): a medium or large feature waits for a mockup in progress.
+  const waitsOn = mockupGate(pilot.goalId, featureSize(pilot.plan.brief?.size ?? pilot.brief?.size ?? pilot.intake.size) || DEFAULT_FEATURE_SIZE);
+  if (waitsOn) throw new PilotError(`Not yet: ${waitsOn}.`);
 
   const repos: Staffing['repos'] = [];
   for (const r of Array.isArray(input.repos) ? input.repos : []) {
@@ -580,6 +584,9 @@ export function buildStageContext(pilot: GoalPilot, stage: PilotStage, stages: P
       + 'Commit your work to this branch as you go (small, clear commits). Do NOT switch branches, do NOT merge into the base branch, '
       + 'and do NOT open a pull request: NeonCore pushes the branch and opens one PR per repo when the whole pipeline is finished.');
   }
+  // The approved mockup (Blueprint Bay) — the file itself travels with the feature's files below.
+  const mockup = mockupStageContext(pilot.goalId);
+  if (mockup) parts.push(mockup);
   // The feature's files, in every repo this stage works in.
   const files = featureFilesBlock(pilot.goalId, [stage.repoPath, ...stage.participants.map((p) => p.repoPath)]).trim();
   if (files) parts.push(`## Files attached to the feature\n${files}`);

@@ -104,6 +104,7 @@ const AUTHORED_NOT_DISPATCHED: { column: string; why: string }[] = [
   { column: 'project_id', why: 'the project reaches the planner through goal-pilot-prompts projectContext (its repos, notes and sibling features), not through the per-goal brief' },
   { column: 'position', why: 'the feature\'s order on its project\'s list — what to pick up next, not how to do this one' },
   { column: 'roadmap_lane', why: 'its column on the Board (To do / In Progress / QA) — planning metadata for people, not an instruction' },
+  { column: 'mvp', why: 'above the MVP cut line a Mission Briefing set — release planning for people (an MVP badge), not how to build the feature' },
   { column: 'area', why: 'the capability group the spec files it under, so an executive reads the list by group — a heading, not an instruction' },
 ];
 

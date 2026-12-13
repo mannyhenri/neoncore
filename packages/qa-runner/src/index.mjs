@@ -4,6 +4,7 @@
  */
 export { runSpec, actSpec, runSpecProblem } from './run.mjs';
 export { snapshot } from './snapshot.mjs';
+export { render } from './render.mjs';
 export { isCheckSentence, invalidAction, ACTION_KINDS, EXPECT_KINDS, LOCATOR_KEYS, MAX_WAIT_MS } from './actions.mjs';
 export { DEFAULT_DENY, deniedBy, hostAllowed } from './guard.mjs';
 export { scrubZip, zipTexts } from './zip.mjs';

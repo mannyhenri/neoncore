@@ -1670,6 +1670,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_project_imports_project ON project_imports(project_id);
 `);
+// "Break this epic into features": a plan request for one epic only (lib/project-import.ts).
+try { db.prepare('SELECT focus_epic FROM project_imports LIMIT 1').get(); } catch { db.exec("ALTER TABLE project_imports ADD COLUMN focus_epic TEXT NOT NULL DEFAULT ''"); }
+// Mission Briefing: above the MVP cut line (lib/briefing.ts; read by the roadmap chart).
+try { db.prepare('SELECT mvp FROM goals LIMIT 1').get(); } catch { db.exec('ALTER TABLE goals ADD COLUMN mvp INTEGER NOT NULL DEFAULT 0'); }
 // ── QA SECTION (docs/plans/qa-section.md, lib/qa/) ─────────────────────────────────────────
 // Tests a web app with no hand-written scripts. Targets are the apps under test; tests are
 // plain-language sentences with a cached action list NeonCore replays itself (zero AI calls); a

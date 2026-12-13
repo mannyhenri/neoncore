@@ -401,6 +401,8 @@ export interface Goal {
   doneAt?: string;
   /** Where the person placed it on the board: '' = where its state puts it, else 'todo' | 'progress' | 'qa'. */
   roadmapLane?: '' | 'todo' | 'progress' | 'qa';
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp?: boolean;
   /** Its capability group on the spec: '<group> · <sub-area>', '<group>', or '' (unsorted). */
   area?: string;
   /** Where the feature's pipeline stands (its latest pilot); null when it was never started. */

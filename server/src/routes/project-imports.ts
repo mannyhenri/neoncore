@@ -8,6 +8,7 @@
 import { Router } from 'express';
 import { getImport, importPrompt, importDocument, submitImport, applyImport, ImportError } from '../lib/project-import.js';
 import { docsChanged } from '../lib/project-docs.js';
+import { briefingPlanApplied } from '../lib/briefing.js';
 
 const router = Router();
 
@@ -48,6 +49,8 @@ router.post('/:id/submit', (req, res) => {
 router.post('/:id/apply', (req, res) => {
   try {
     const out = applyImport(req.params.id, req.body ?? {});
+    // A Mission Briefing's plan: launched, and the kept features above its cut line marked MVP.
+    briefingPlanApplied(out.imp.id, out.created.roadmap);
     docsChanged(out.imp.projectId);
     res.json(out);
   } catch (err) { fail(res, err); }

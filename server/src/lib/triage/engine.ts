@@ -31,6 +31,7 @@ import {
 import { codeCheckPrompt, fixPrompt, reproducePrompt, triagePrompt } from './prompts.js';
 import { sandbox } from './sandbox.js';
 import { checkFix, isTestFile } from './guardrails.js';
+import { addTriagedFeature } from './backlog.js';
 
 // ── one run per issue ─────────────────────────────────────────────────────────────────────
 
@@ -248,7 +249,19 @@ async function actOn(issueId: string, req: TriageRequest, r: Record<string, unkn
     case 'triage': {
       const reason = str(r.reason);
       if (r.classification !== 'bug') {
-        await applyOutcome(issueId, 'not_a_bug', `${r.classification}: ${reason}`, { intended: r.classification === 'feature' ? 'this asks for something new rather than reporting something broken, so it goes to the team as a request' : 'this reads as a question rather than a fault', how: reason });
+        let intended = 'this reads as a question rather than a fault';
+        if (r.classification === 'feature') {
+          // A feature request lands on its project's backlog (lib/triage/backlog.ts) instead of only being closed.
+          const link = issue.origin === 'jira' && source.jiraBaseUrl ? `${source.jiraBaseUrl}/browse/${issue.issueKey}` : '';
+          const added = addTriagedFeature(issue, link);
+          intended = !added
+            ? 'this asks for something new rather than reporting something broken, so it goes to the team as a request'
+            : added.added
+              ? `this asks for something new rather than reporting something broken, so it was added to the ${added.projectName} backlog as a planned feature`
+              : `this asks for something new rather than reporting something broken; the ${added.projectName} backlog already has it`;
+          if (added) logEvent(issueId, 'decision', added.added ? `added to the ${added.projectName} backlog (feature ${added.goalId})` : `already on the ${added.projectName} backlog (feature ${added.goalId})`);
+        }
+        await applyOutcome(issueId, 'not_a_bug', `${r.classification}: ${reason}`, { intended, how: reason });
         return;
       }
       const dup = str(r.duplicateOf);

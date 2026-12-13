@@ -20,6 +20,8 @@
  *   neoncore_submit_qa          — answer a QA request: a test's actions (author), one repaired step (repair), or explorer findings
  *   neoncore_submit_triage      — answer a Bug Triage request: classification, code verdict, a reproduction, or a fix (each stage its own fields)
  *   neoncore_submit_design      — answer a design request: the four directions /design made, and the canvas link
+ *   neoncore_submit_briefing    — answer a Mission Briefing request: the next round of questions, or the vision document
+ *   neoncore_submit_mockup      — answer a mockup request (Blueprint Bay): one self-contained HTML page of a feature's screens
  *   neoncore_submit_goal_pilot  — answer a Goal Pilot request: scoping questions or brief + criteria, the pipeline, the report summary, acceptance tests, checklist verdicts
  *   neoncore_list_agents        — see sibling agents for coordination
  *   neoncore_message_agent      — send a message into another agent's session (confer/hand off)
@@ -403,6 +405,45 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         properties: {
           requestId: { type: 'string', description: 'The request id from the first line of the request you were given' },
           result: { type: 'object', description: '{ canvasUrl, variations: [4 × { name, rationale, tokens }] }' },
+        },
+        required: ['requestId', 'result'],
+      },
+    },
+    {
+      name: 'neoncore_submit_briefing',
+      description:
+        'Answer a NeonCore Mission Briefing request you were given (its header reads "[NeonCore mission briefing request …]"): an interview that turns an idea into a product vision. Submit EITHER the next round of questions — questions:[{id, topic:"problem|users|why-now|scope|non-goals|metrics|constraints|stack", text, why, suggested:"<your best answer>"}], at most 6, none already asked — OR the vision: vision:"<Markdown: # <Product> — Vision, ## Problem, ## Users, ## Why now, ## Scope (first release), ## Non-goals, ## Success metrics, ## Constraints, (## Platform & stack for a new product), ## Open questions>". When the request says to write the vision now, only the vision is accepted. Add message:"<one line to the person>". Change nothing in any repo. If rejected, the reply says why — fix it and submit again.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'The request id from the header of the request you were given' },
+          result: {
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+              questions: { type: 'array', items: { type: 'object', properties: {
+                id: { type: 'string' }, topic: { type: 'string' }, text: { type: 'string' }, why: { type: 'string' }, suggested: { type: 'string' },
+              }, required: ['text'] } },
+              vision: { type: 'string' },
+            },
+          },
+        },
+        required: ['requestId', 'result'],
+      },
+    },
+    {
+      name: 'neoncore_submit_mockup',
+      description:
+        'Answer a NeonCore mockup request you were given (its header reads "[NeonCore mockup request …]"): a mockup of ONE feature, drawn before it is built, on the project\'s design system (its CSS is in the request). Submit {html:"<ONE self-contained HTML page: every screen and state the feature adds, labelled; inline <style> only, NO <script>, nothing external>", pagePath:"<the app path where it will live, e.g. /settings/export, or \'\'>", canvasUrl:"<https link to a Claude design artifact if you published one, or \'\'>", notes:"<one or two lines for the person>"}. The person approves it and the build agents build to it. Change nothing in the repo. If rejected, the reply says why — fix it and submit again.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'The request id from the header of the request you were given' },
+          result: {
+            type: 'object',
+            properties: { html: { type: 'string' }, pagePath: { type: 'string' }, canvasUrl: { type: 'string' }, notes: { type: 'string' } },
+            required: ['html'],
+          },
         },
         required: ['requestId', 'result'],
       },
@@ -801,6 +842,33 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     } catch (err) {
       log(`submit_triage rejected: ${err}`);
       return text(`Bug triage request ${requestId} was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_submit_briefing') {
+    const { requestId, result } = args as { requestId?: string; result?: unknown };
+    if (!requestId) return text('ERROR: requestId is required.');
+    try {
+      const out = await post(`/api/briefings/${requestId}/submit`, { result }) as { status?: string; questions?: number };
+      return text(out?.status === 'vision'
+        ? `Mission briefing ${requestId}: the vision was accepted — the person reviews it next.`
+        : `Mission briefing ${requestId}: ${out?.questions ?? 0} question(s) accepted — the person answers them next.`);
+    } catch (err) {
+      log(`submit_briefing rejected: ${err}`);
+      return text(`Mission briefing ${requestId} was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_submit_mockup') {
+    const { requestId, result } = args as { requestId?: string; result?: unknown };
+    if (!requestId) return text('ERROR: requestId is required.');
+    try {
+      const out = await post(`/api/mockups/${requestId}/submit`, { result }) as { notes?: string[] };
+      const notes = out?.notes ?? [];
+      return text(`Mockup ${requestId} accepted — the person reviews it next.${notes.length ? ` Notes: ${notes.join('; ')}` : ''}`);
+    } catch (err) {
+      log(`submit_mockup rejected: ${err}`);
+      return text(`Mockup ${requestId} was NOT accepted. ${err}`);
     }
   }
 

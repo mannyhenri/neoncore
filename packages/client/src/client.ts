@@ -891,6 +891,40 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').RoadmapChart>(`/roadmap/${projectId}/vision`, { method: 'PUT', body: JSON.stringify({ vision }) }),
   createEpic: (projectId: string, data: { name: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[] }) =>
     request<import('./types').RoadmapChart>(`/roadmap/${projectId}/epics`, { method: 'POST', body: JSON.stringify(data) }),
+  /** "Break this epic into features": a plan request for this epic only (reviewed like "Plan from a document"). */
+  breakDownEpic: (epicId: string, agentId: string) =>
+    request<{ importId: string; queued: boolean }>(`/roadmap/epics/${epicId}/breakdown`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  /** "Start epic": its features run one after another, in roadmap order. */
+  startEpic: (epicId: string, agentId: string) =>
+    request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/start`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  stopEpic: (epicId: string) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/stop`, { method: 'POST' }),
+
+  // Mission Briefing
+  getBriefing: (projectId: string) => request<{ briefing: import('./types').Briefing | null }>(`/briefings/project/${projectId}`),
+  startBriefing: (projectId: string, agentId: string, idea: string) =>
+    request<{ briefing: import('./types').Briefing; queued: boolean }>(`/briefings/project/${projectId}`, { method: 'POST', body: JSON.stringify({ agentId, idea }) }),
+  answerBriefing: (id: string, answers: Record<string, { value?: string; delegated?: boolean }>, writeNow: boolean) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/answers`, { method: 'POST', body: JSON.stringify({ answers, writeNow }) }),
+  retryBriefing: (id: string, agentId?: string) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/retry`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  saveBriefingVision: (id: string, doc: string) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/vision`, { method: 'PUT', body: JSON.stringify({ doc }) }),
+  planFromBriefing: (id: string, agentId?: string) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/plan`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  prioritiseBriefing: (id: string, order: string[], cut: number) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/prioritise`, { method: 'POST', body: JSON.stringify({ order, cut }) }),
+  cancelBriefing: (id: string) => request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/cancel`, { method: 'POST' }),
+
+  // Blueprint Bay
+  getFeatureMockup: (goalId: string) =>
+    request<{ mockup: import('./types').MockupSummary | null; comparison: import('./types').MockupComparison | null }>(`/mockups/feature/${goalId}`),
+  requestMockup: (goalId: string, agentId: string, feedback?: string) =>
+    request<{ mockup: import('./types').MockupSummary; queued: boolean }>(`/mockups/feature/${goalId}`, { method: 'POST', body: JSON.stringify({ agentId, feedback }) }),
+  skipMockup: (goalId: string) => request<{ mockup: import('./types').MockupSummary | null }>(`/mockups/feature/${goalId}/skip`, { method: 'POST' }),
+  getMockup: (id: string) => request<{ mockup: import('./types').Mockup }>(`/mockups/${id}`),
+  approveMockup: (id: string) => request<{ mockup: import('./types').MockupSummary }>(`/mockups/${id}/approve`, { method: 'POST' }),
+  compareMockup: (goalId: string) => request<{ comparison: import('./types').MockupComparison }>(`/mockups/feature/${goalId}/compare`, { method: 'POST' }),
+
   /** Passed QA (true) or not (false) — its done features move to Done on the Board. */
   setEpicQa: (epicId: string, passed: boolean) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify({ qaPassed: passed }) }),
   updateEpic: (epicId: string, data: { name?: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[]; qaCommand?: string }) =>

@@ -844,6 +844,8 @@ export interface Goal {
   doneAt?: string;
   /** Where the person placed it on the board: '' = where its state puts it, else 'todo' | 'progress' | 'qa'. */
   roadmapLane?: '' | 'todo' | 'progress' | 'qa';
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp?: boolean;
   /** Its capability group on the spec: '<group> · <sub-area>', '<group>', or '' (unsorted). */
   area?: string;
   /** Where the feature's pipeline stands (its latest pilot); null when it was never started. */
@@ -1484,6 +1486,8 @@ export type RoadmapFeatureState = 'planned' | 'under-way' | 'delivered' | 'late'
 export interface RoadmapFeature {
   id: string;
   name: string;
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp?: boolean;
   slug: string;
   state: RoadmapFeatureState;
   /** '' when it is in no epic. */
@@ -1533,6 +1537,8 @@ export interface RoadmapEpic {
   progress: { done: number; total: number };
   /** The earliest feature of this epic that can start now, or null — always null while the epic is blocked. */
   nextUp: string | null;
+  /** Start epic: its next-up feature starts by itself when none is in progress. */
+  run?: { running: boolean; note: string };
   /** YYYY-MM-DD the epic is due; '' or absent when it has none. */
   targetDate?: string;
   /** Epics of this project it waits on. */
@@ -1726,4 +1732,28 @@ export interface BlockedHold {
   /** The agent that reported it. */
   by: string;
   at: string;
+}
+
+// ── Mission Briefing (idea → feature list) ────────────────────────────────────
+export type BriefingStatus = 'asking' | 'answering' | 'vision' | 'planned' | 'launched' | 'failed' | 'cancelled';
+export interface BriefingQuestion { id: string; topic: string; text: string; why: string; suggested: string }
+export interface BriefingAnswer { value: string; delegated: boolean }
+export interface BriefingRound { questions: BriefingQuestion[]; answers: Record<string, BriefingAnswer> }
+export interface Briefing {
+  id: string; projectId: string; agentId: string; idea: string; status: BriefingStatus;
+  rounds: BriefingRound[]; visionDoc: string; message: string; writeNow: boolean;
+  importId: string; mvp: string[]; error: string; createdAt: string; updatedAt: string;
+}
+
+// ── Blueprint Bay (mockups) ───────────────────────────────────────────────────
+export type MockupStatus = 'pending' | 'ready' | 'approved' | 'skipped' | 'failed' | 'superseded';
+export interface MockupSummary {
+  id: string; goalId: string; projectId: string; agentId: string; status: MockupStatus; round: number;
+  feedback: string; pagePath: string; canvasUrl: string; notes: string; error: string;
+  createdAt: string; completedAt: string; decidedAt: string; hasHtml: boolean;
+}
+export interface Mockup extends Omit<MockupSummary, 'hasHtml'> { html: string }
+export interface MockupComparison {
+  id: string; goalId: string; mockupId: string; runId: string; pageUrl: string;
+  hasMockupShot: boolean; hasPageShot: boolean; error: string; createdAt: string;
 }

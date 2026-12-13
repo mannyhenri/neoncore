@@ -28,6 +28,7 @@ import type { Goal, Project, Task, Agent, ServerEntry } from '../types';
 import { LaunchAllRepos } from './LaunchAllRepos';
 import { GoalDraftPanel } from './GoalDraftPanel';
 import { GoalPilotPanel } from './GoalPilotPanel';
+import { BlueprintBay } from './BlueprintBay';
 import {
   ProjectForm, FeatureForm, ProjectLearningsPanel, HeartbeatsPanel, LaunchFromProjectModal, Modal,
   INTENT_FIELDS, IntentBlock, TASK_STATUS_DOT, formatUsd, type ProjectFormData,
@@ -889,6 +890,9 @@ function FeatureDetail({ feature, project }: { feature: Goal; project: Project |
           </ol>
         </div>
       )}
+
+      {/* The mockup (Blueprint Bay): approved before a medium or large feature is built. */}
+      <BlueprintBay key={`bp-${feature.id}`} goalId={feature.id} agents={agents} projectRepos={repos} />
 
       {/* The pipeline: scope → workflows → repos → run. */}
       <GoalPilotPanel
