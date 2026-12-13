@@ -1176,7 +1176,7 @@ export function Modal({ title, children, onClose }: { title: string; children: R
   return createPortal(
     <div
       data-modal
-      className="fixed inset-0 z-overlay flex items-center justify-center p-4"
+      className="bridge-skin fixed inset-0 z-overlay flex items-center justify-center p-4"
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
       <div className="absolute inset-0 bg-ink/75 backdrop-blur-sm" onClick={onClose} />
