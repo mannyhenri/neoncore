@@ -783,6 +783,9 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/accept-plan`, { method: 'POST', body: JSON.stringify(data) }),
   reviseGoalPilotPlan: (id: string) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/revise`, { method: 'POST' }),
+  /** "How big is it?", changed: any size before the build (the plan is made again), only up once it runs. */
+  resizePilot: (id: string, size: string) =>
+    request<import('./types').GoalPilot>(`/goal-pilots/${id}/size`, { method: 'POST', body: JSON.stringify({ size }) }),
   /** `assignments`: stage key → repo path, or → several repo paths for a stage worked together (Confer). */
   startGoalPilot: (id: string, data: { repos: { repoPath: string; agentType: string }[]; assignments: Record<string, string | string[]>; isolate?: boolean }) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/start`, { method: 'POST', body: JSON.stringify(data) }),

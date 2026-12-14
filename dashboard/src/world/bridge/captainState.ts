@@ -23,13 +23,27 @@ export const CELEBRATE_MS = 3200;
  *   log        a feature is under way: he keeps the log
  *   idle       nothing to say
  */
-export function captainAnim(s: { needsYou: boolean; justDelivered?: boolean; justSelected: boolean; deadline?: 'ok' | 'tight' | 'overdue' | null; underWay?: boolean }): CaptainAnim {
+export function captainAnim(s: { needsYou: boolean; justDelivered?: boolean; justSelected: boolean; deadline?: 'ok' | 'tight' | 'overdue' | null; underWay?: boolean; briefing?: BriefingMood }): CaptainAnim {
   if (s.needsYou) return 'call';
+  // A Mission Briefing is his: its questions are waiting for you, so he calls for you.
+  if (s.briefing === 'questions') return 'call';
   if (s.justDelivered) return 'celebrate';
   if (s.justSelected) return 'brief';
+  if (s.briefing === 'open') return 'brief';
   if (s.deadline === 'tight' || s.deadline === 'overdue') return 'worry';
   if (s.underWay) return 'log';
   return 'idle';
+}
+
+/**
+ * A Mission Briefing in progress for the project on screen (NeonCore 2.0: "the captain who briefs you"):
+ * its questions waiting for you → 'questions'; asking, the vision, the plan → 'open'; done or dropped → null.
+ */
+export type BriefingMood = 'questions' | 'open' | null;
+export function briefingMood(b: { status: string } | null | undefined): BriefingMood {
+  if (!b) return null;
+  if (b.status === 'answering') return 'questions';
+  return ['asking', 'vision', 'planned'].includes(b.status) ? 'open' : null;
 }
 
 export type BridgeProject = Pick<Project, 'id' | 'name' | 'primaryRepo' | 'cartridges' | 'costUsd' | 'featureCount' | 'featuresDone' | 'featuresNeedYou' | 'featuresActive'>;

@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import db from '../src/db.js';
 import { createEpic, planFeature } from '../src/lib/roadmap.js';
 import { createPilotRow, setPhase } from '../src/lib/goal-pilot.js';
+import { insertEpicRun, finishEpicRun } from '../src/lib/qa/epic-qa-store.js';
+import '../src/lib/briefing.js';
 import { REWARD_FAMILIES, RANKS, COMMENDATION_NAMES, FAST_FIX_MS, NEW_MAPS, rewardCounts, projectRewards, allRewards, rewardLabel, worldProgress } from '../src/lib/project-rewards.js';
 
 let n = 0;
@@ -53,17 +55,36 @@ function release(projectId: string, version: string, entries: number): void {
   for (let k = 0; k < entries; k++) db.prepare(`INSERT INTO project_changelog (id, project_id, title, release, released_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`)
     .run(randomUUID(), projectId, `Entry ${k}`, version, version ? '2026-11-01' : null, 'x', 'x');
 }
+/** `n` Mission Briefings in `status` ('launched' = completed: its plan went to the roadmap). */
+function briefings(projectId: string, count: number, status = 'launched'): void {
+  for (let k = 0; k < count; k++) db.prepare(`INSERT INTO briefings (id, project_id, idea, status, created_at, updated_at) VALUES (?,?,?,?,?,?)`).run(randomUUID(), projectId, 'An idea', status, 'x', 'x');
+}
+/** The MVP: `done` of `of` MVP features delivered. */
+function mvp(projectId: string, done: number, of: number): void {
+  for (let k = 0; k < of; k++) db.prepare('UPDATE goals SET mvp = 1 WHERE id = ?').run(feature(projectId, k < done ? { doneOn: '2026-10-01' } : {}));
+}
+/** An epic whose QA runs went `statuses`, in order. */
+function epicQa(projectId: string, statuses: string[]): void {
+  const e = createEpic(projectId, { name: `QA ${++n}` }).id;
+  statuses.forEach((st, k) => {
+    const run = insertEpicRun(e, projectId, `2026-10-0${k + 1}`);
+    db.prepare('UPDATE epic_qa_runs SET started_at = ? WHERE id = ?').run(`2026-10-0${k + 1}T10:00:00Z`, run.id);
+    finishEpicRun(run.id, { status: st as 'passed', checks: [], summary: '' });
+  });
+}
 const counts = (p: string) => rewardCounts(p, NOW)!;
 const family = (p: string, id: string) => projectRewards(p, NOW)!.families.find((f) => f.id === id)!;
 
-test('the families: ten of them, each with rising thresholds and words for one and for many', () => {
-  assert.deepEqual(REWARD_FAMILIES.map((f) => f.id), ['features', 'epics', 'releases', 'bugs', 'qa', 'clean', 'streak', 'ontime', 'fastfix', 'commend']);
+test('the families: thirteen of them, each with rising thresholds and words for one and for many', () => {
+  // NeonCore 2.0, "Keep the game": "Add new medals for a completed briefing, a shipped MVP, and QA passed on the first try."
+  assert.deepEqual(REWARD_FAMILIES.map((f) => f.id), ['features', 'epics', 'releases', 'bugs', 'qa', 'clean', 'streak', 'ontime', 'fastfix', 'commend', 'briefing', 'mvp', 'firsttry']);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'features')!.tiers, [1, 5, 10, 25, 50, 75, 100]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epics')!.tiers, [1, 5, 10, 25]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'bugs')!.tiers, [1, 5, 10, 25, 50, 100]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'qa')!.tiers, [5, 25, 50, 100]);
   for (const f of REWARD_FAMILIES) {
-    assert.ok(f.tiers.length >= 3, f.id);
+    // A project has ONE MVP: its medal is a single one. Every other family has tiers to climb.
+    if (f.id === 'mvp') assert.deepEqual(f.tiers, [1]); else assert.ok(f.tiers.length >= 3, f.id);
     for (let i = 1; i < f.tiers.length; i++) assert.ok(f.tiers[i] > f.tiers[i - 1], `${f.id} thresholds rise`);
     assert.notEqual(rewardLabel(f, 1), rewardLabel(f, 2).replace('2', '1'), `${f.id}: one and many are worded differently`);
   }
@@ -94,6 +115,9 @@ test('every tier of every family is earned exactly when its count reaches the th
         if (fam.id === 'clean' || fam.id === 'streak') for (let k = 0; k < count; k++) feature(p, { doneOn: `2026-10-${String(k + 1).padStart(2, '0')}`, report: 'SUCCESS' });
         if (fam.id === 'ontime') for (let k = 0; k < count; k++) feature(p, { doneOn: '2026-10-01', target: '2026-10-01' });
         if (fam.id === 'fastfix') for (let k = 0; k < count; k++) bug(repo, 'fixed', { prAfterMs: FAST_FIX_MS });
+        if (fam.id === 'briefing') briefings(p, count);
+        if (fam.id === 'mvp' && count > 0) mvp(p, 2, 2);
+        if (fam.id === 'firsttry') for (let k = 0; k < count; k++) epicQa(p, ['passed']);
         if (fam.id === 'commend') for (let k = 0; k < count; k++) feature(p, { doneOn: '2026-10-01', epicId: createEpic(p, { name: `E${k}`, targetDate: '2026-10-01' }).id });
         const f = family(p, fam.id);
         assert.equal(f.count, count, `${fam.id} count for ${count}`);
@@ -124,7 +148,10 @@ test('what does NOT count, for each family', () => {
   qaRuns(p, ['running', 'waiting', 'error']);                                                     // not finished
   qaRuns(p, ['completed', 'completed'], 'explore');                                               // not test runs
   release(p, '', 3);                                                                              // entries not released yet
-  assert.deepEqual(counts(p), { features: 2, epics: 0, releases: 0, bugs: 1, qa: 0, clean: 0, streak: 0, ontime: 0, fastfix: 0, commend: 0 });
+  briefings(p, 1, 'vision'); briefings(p, 1, 'cancelled');                                       // a briefing not launched
+  mvp(p, 1, 2);                                                                                   // half the MVP delivered
+  epicQa(p, ['failed', 'passed']); epicQa(p, ['error', 'passed']); epicQa(p, ['unverified']);     // passed, but not the first time
+  assert.deepEqual(counts(p), { features: 3, epics: 0, releases: 0, bugs: 1, qa: 0, clean: 0, streak: 0, ontime: 0, fastfix: 0, commend: 0, briefing: 0, mvp: 0, firsttry: 0 });
 });
 
 test('the streak is the LONGEST run of clean deliveries in order of delivery — a gap ends a run, it does not erase it', () => {

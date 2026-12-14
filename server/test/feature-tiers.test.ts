@@ -3,7 +3,8 @@
  *
  * REQUESTED:
  *   - "Add Small / Medium / Large tiers that change the process, not just the number of criteria."
- *   - "Small: about 4–5 agent runs instead of ~18. Medium: about 8–10."
+ *   - "Small: about 4–5 agent runs instead of ~18. Medium: about 8–10." Medium is 6 (7 with its mockup):
+ *     verifying once took its suite gate out, and that was two of the runs the 8–10 counted.
  *   - "Remove duplicates: write tests once (today it's 2–3 times), verify once (4–5), report once (3)."
  *   - "Keep the CEO and eng plan reviews for Large features only."
  *   - "Keep at every size: server-run locked tests, rejection of an unverified 'done', and merge on done."
@@ -32,6 +33,7 @@ import { cloneTemplateAsRun } from '../src/lib/workflow-from-template.ts';
 import { TIER_ORDER, TIER_PROCESS, TIER_FIX_BUILD, tierOf, duplicateSkips } from '../src/lib/feature-tiers.ts';
 import { featureStageProblem } from '../src/lib/feature-stages.ts';
 import { clearChannels } from '../src/lib/channels.ts';
+import { pilotSummary } from '../src/routes/goals.ts';
 
 const io = installStubIO();
 const app = express();
@@ -98,7 +100,7 @@ function stageRuns(stages: PilotStage[]): string[] {
   });
 }
 
-test('every tier, counted from the real templates: small 4–5 agent runs, medium 7–10, large keeps the full process — all below today', async () => {
+test('every tier, counted from the real templates: small 4–5 agent runs, medium 6–8, large keeps the full process — all below today', async () => {
   const counts: Record<string, number> = {};
   for (const size of TIER_ORDER) {
     const { pilotId } = await started(size, [...ONE_TEST, ...ONE_CHECK]);
@@ -118,6 +120,15 @@ test('every tier, counted from the real templates: small 4–5 agent runs, mediu
     assert.equal(runs.filter((r) => r === 'tests' || /Write Failing Tests/.test(r)).length, 1, `${size}: the tests are written more than once`);
     // Reported ONCE per stage: no Build Summary next to the completion report.
     assert.ok(!runs.some((r) => /Build Summary/.test(r)), `${size}: a build summary next to the completion report`);
+    // Verified ONCE: by NeonCore running the locked tests itself — no agent gate re-running a suite
+    // (the build step runs it as part of building; the epic's QA command covers regressions).
+    if (size !== 'large') {
+      const gates = stages.filter((s) => s.kind === 'workflow').flatMap((s) => {
+        const runId = cloneTemplateAsRun(templateIdForName(s.template)!, null, '', { skipSteps: stageSkips(s, stages) })!;
+        return (db.prepare("SELECT name FROM workflow_steps WHERE workflow_id = ? AND executor_type IN ('quality-gate','review-gate')").all(runId) as { name: string }[]).map((x) => x.name);
+      });
+      assert.deepEqual(gates, [], `${size}: verified again by an agent gate`);
+    }
   }
 
   // Today, for the same feature: the planner proposes Phase 2 + Phase 3 at every size, nothing left out but Notify / Open PR.
@@ -127,8 +138,23 @@ test('every tier, counted from the real templates: small 4–5 agent runs, mediu
   }, 0);                                                              // scope, pipeline, tests, review, report + the two stages
   console.log(`# today: ${today} agent runs`);
   assert.ok(counts.small >= 4 && counts.small <= 5, `small runs ${counts.small} agent runs`);
-  assert.ok(counts.medium >= 7 && counts.medium <= 10, `medium runs ${counts.medium} agent runs`);
+  assert.ok(counts.medium >= 6 && counts.medium <= 8, `medium runs ${counts.medium} agent runs`);
   assert.ok(counts.small < counts.medium && counts.medium < counts.large && counts.large < today, JSON.stringify({ ...counts, today }));
+});
+
+// NeonCore 2.0 §7: "the gauges must read small pilots right" — the feature list's gauge is the pilot's
+// OWN stages, so a small feature is not shown as 1 of some larger, fixed number.
+test('every tier: the feature gauge counts the stages that pilot really has', async () => {
+  const totals: Record<string, number> = {};
+  for (const size of TIER_ORDER) {
+    const { pilotId } = await started(size, ONE_TEST);
+    const goalId = getPilot(pilotId)!.goalId;
+    const summary = pilotSummary(goalId)!;
+    assert.equal(summary.stagesTotal, stagesOf(pilotId).length, size);
+    assert.ok(summary.stagesDone <= summary.stagesTotal);
+    totals[size] = summary.stagesTotal;
+  }
+  assert.ok(totals.small <= totals.medium && totals.medium < totals.large, JSON.stringify(totals));
 });
 
 test('small and medium: NeonCore picks the build — no planner request for the pipeline; large still asks the planner', async () => {

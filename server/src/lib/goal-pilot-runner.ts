@@ -380,7 +380,8 @@ export function startPilot(pilotId: string, input: StartInput): GoalPilot {
   if (pilot.phase !== 'staffing') throw new PilotError(`the pilot is ${pilot.phase} — accept a plan before starting it`);
   if (!pilot.plan) throw new PilotError('there is no accepted plan');
   // Blueprint Bay (lib/mockups.ts): a medium or large feature waits for a mockup in progress.
-  const waitsOn = mockupGate(pilot.goalId, featureSize(pilot.plan.brief?.size ?? pilot.brief?.size ?? pilot.intake.size) || DEFAULT_FEATURE_SIZE);
+  const waitsOn = mockupGate(pilot.goalId, featureSize(pilot.plan.brief?.size ?? pilot.brief?.size ?? pilot.intake.size) || DEFAULT_FEATURE_SIZE,
+    !!(pilot.plan.brief?.screen ?? pilot.brief?.screen));
   if (waitsOn) throw new PilotError(`Not yet: ${waitsOn}.`);
 
   const repos: Staffing['repos'] = [];

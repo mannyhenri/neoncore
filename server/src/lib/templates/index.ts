@@ -41,11 +41,11 @@ export const NO_STANDARD_GATE_TEMPLATES = [
   'Deep Research', 'Product Strategy Session',
   'Engineering Architecture Review', 'Release Documentation', 'Jira Tasks Validation',
   'CE: Phase 2 — Plan', 'CE: Phase 7 — Compound', 'Super QA',
-  // A small feature's build (lib/feature-tiers.ts): it does change code, but NeonCore runs the locked
-  // acceptance tests itself after the stage, the build step still files its Work Standard report
-  // (the Stop hook), and a failed check moves the feature up to the medium build, which has its
-  // own test-suite gate. The check here would be a fourth verification of one step.
-  'Feature: Build',
+  // A small and a medium feature's build (lib/feature-tiers.ts): they do change code, but NeonCore
+  // runs the locked acceptance tests itself after the stage, the build step still files its Work
+  // Standard report (the Stop hook refuses a "done" without verification), and the checklist is
+  // reviewed independently. "Verify once": the check here would be one more verification of one step.
+  'Feature: Build', 'Feature: Plan & Build',
 ] as const;
 
 /**

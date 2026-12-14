@@ -45,9 +45,9 @@ router.post('/feature/:goalId/compare', asyncRoute(async (req, res) => {
   catch (err) { res.status(400).json({ error: err instanceof Error ? err.message : String(err) }); }
 }));
 
-/** A comparison's picture: the mockup as drawn, or the built page. */
+/** A comparison's picture: the mockup as drawn, the built page, or where they differ. */
 router.get('/comparisons/:id/:which', (req, res) => {
-  const which = req.params.which === 'mockup.png' ? 'mockup' : req.params.which === 'page.png' ? 'page' : null;
+  const which = req.params.which === 'mockup.png' ? 'mockup' : req.params.which === 'page.png' ? 'page' : req.params.which === 'diff.png' ? 'diff' : null;
   const file = which ? comparisonShot(req.params.id, which) : '';
   if (!file) return res.status(404).json({ error: 'no such picture' });
   res.sendFile(file);

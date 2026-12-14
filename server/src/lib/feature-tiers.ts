@@ -11,7 +11,7 @@
  *                     small                 medium                      large
  *   pipeline          NeonCore picks it     NeonCore picks it           the planner proposes it
  *   build             Feature: Build        Feature: Plan & Build       the planner's stages (CE plan
- *                     (one step)            (plan, build, suite gate)   with CEO + eng reviews allowed)
+ *                     (one step)            (plan, build)               with CEO + eng reviews allowed)
  *   tests written     once (stage 0)        once                        once ("Write Failing Tests" left out)
  *   report            the stage's own       the stage's own             + the planner's summary
  *
@@ -47,7 +47,7 @@ export const TIER_PROCESS: Record<FeatureSize, TierProcess> = {
   },
   medium: {
     plannerPlans: false, build: [MEDIUM_BUILD_TEMPLATE], plannerReport: false,
-    summary: 'Scope → tests → plan, build and the whole test suite → independent review. About 7-9 agent runs.',
+    summary: 'Scope → tests → plan and build → independent review. About 6-7 agent runs.',
   },
   large: {
     plannerPlans: true, build: null, plannerReport: true,
@@ -66,7 +66,7 @@ export const TIER_FIX_BUILD: Record<FeatureSize, string[]> = {
  * Steps of the standard templates that repeat what the pipeline already does — left out of every
  * feature stage. "Write Failing Tests" only when the feature has locked acceptance tests (they are
  * the failing tests); "Build Summary" always (the stage's completion report is its one report, and
- * the suite gate before it ran the tests).
+ * NeonCore runs the locked tests after it).
  */
 export function duplicateSkips(hasLockedTests: boolean): string[] {
   return [...(hasLockedTests ? ['Write Failing Tests'] : []), 'Build Summary'];

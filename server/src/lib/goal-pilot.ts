@@ -140,7 +140,7 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
  * (lib/goal-brief.ts). Fields with no column travel in each stage's launch context instead.
  */
 export interface BriefField {
-  key: Exclude<keyof PilotBrief, 'size'>;
+  key: Exclude<keyof PilotBrief, 'size' | 'screen'>;
   label: string;
   guidance: string;
   goalColumn: string | null;
@@ -212,6 +212,8 @@ export interface PilotBrief {
   assumptions: string;
   /** How big the work is — sets the criteria budget (acceptance-contract FEATURE_SIZES). */
   size?: FeatureSize;
+  /** It adds or changes a screen people see — a medium / large one gets its mockup (lib/mockups.ts). */
+  screen?: boolean;
 }
 
 export interface ProposedStage {
@@ -476,6 +478,11 @@ export function normalizeScopeResult(raw: unknown, alreadyAsked: ReadonlySet<str
     const over = overBudget(criteria.length, size);
     if (over) return fail(fixed ? over.replace(/ — or, if the work.*$/, ' (the person set the size, so it cannot be changed)') : over);
     brief.size = size;
+    // Blueprint Bay: does it add or change a screen? (A medium / large one then gets its mockup.)
+    const screenRaw = r.screen ?? b?.screen;
+    const screen = typeof screenRaw === 'boolean' ? screenRaw : /^(yes|true)$/i.test(str(screenRaw)) ? true : /^(no|false)$/i.test(str(screenRaw)) ? false : null;
+    if (screen === null) notes.push('no "screen" was sent — taken as no screen, so no mockup is drawn by itself');
+    brief.screen = screen === true;
     // One source of truth: the brief's text is written FROM the numbered criteria.
     brief.acceptanceCriteria = criteriaText(criteria);
     return { value: { status: 'complete', message, brief, criteria }, notes, error: '' };

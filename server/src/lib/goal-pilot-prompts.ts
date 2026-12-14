@@ -177,6 +177,10 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
       ? [`The person sized this feature ${featureSize(pilot.intake.size)}: at most ${FEATURE_SIZES.find((x) => x.value === featureSize(pilot.intake.size))!.maxCriteria} criteria. Send "size": "${featureSize(pilot.intake.size)}".`]
       : ['Pick the smallest size that honestly fits and send it as "size".']),
     '',
+    'THE SCREEN (`screen`): true when the feature adds or changes a screen people see (a page, a dialog, a form);',
+    'false for back-end, tooling or setup work. A medium or large feature with a screen gets a mockup drawn and',
+    'approved before its build.',
+    '',
     `THE ACCEPTANCE CRITERIA (\`criteria\`, never more than ${MAX_CRITERIA}) are what "done" is judged against — they become`,
     'a CONTRACT: tests are written for them BEFORE any work and locked, and NeonCore runs those checks itself.',
     ...CRITERION_RULES,
@@ -193,7 +197,7 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
     '  { "status": "questions", "message": "<one line to the person>", "questions": [ { "id": "<slug>", "text": "...",',
     '    "why": "<what it changes>", "kind": "choice|multi|text|boolean", "options": ["..."], "suggested": "...", "required": true } ] }',
     '  OR',
-    '  { "status": "complete", "message": "<one line>", "size": "small|medium|large", "brief": { "slug": "...", ' +
+    '  { "status": "complete", "message": "<one line>", "size": "small|medium|large", "screen": true|false, "brief": { "slug": "...", ' +
       BRIEF_FIELDS.filter((f) => f.key !== 'acceptanceCriteria').map((f) => `"${f.key}": "..."`).join(', ') + ' },',
     '    "criteria": [ { "text": "When …, the system shall …", "expect": "<inputs → exact result>", "verify": "test|command|checklist", "command": "<only for command>" } ] }',
     ...dataBlock({

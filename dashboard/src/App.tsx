@@ -310,8 +310,8 @@ export default function App() {
             /* Logs: every session's events, background terminal output and NeonCore's own console (server lib/log-stream.ts). */
             <div className="bridge-panel bridge-console h-full"><LogsPage /></div>
           ) : activeView === 'qa' ? (
-            /* QA: tests a web app with no hand-written scripts (components/qa, docs/plans/qa-section.md). */
-            <QaPage agents={agents} />
+            /* QA, on the bridge with the rest: tests a web app with no hand-written scripts (components/qa, docs/plans/qa-section.md). */
+            <div className="bridge-panel bridge-console"><QaPage agents={agents} /></div>
           ) : activeView === 'triage' ? (
             /* Triage: every new Jira bug checked, reproduced, fixed as a PR for review (components/triage, docs/plans/bug-triage.md). */
             <TriagePage agents={agents} />

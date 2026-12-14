@@ -132,3 +132,16 @@ export async function appsSettled(): Promise<void> {
 export async function stopAllApps(): Promise<void> {
   await Promise.all([...apps.keys()].map(stopApp));
 }
+
+/**
+ * The server is exiting (SIGINT/SIGTERM end in process.exit): every app QA started goes with it.
+ * They run detached, in their own process group, so nothing else would stop them. Synchronous —
+ * 'exit' waits for nothing — so a signal to each group, which ends a dev server cleanly.
+ */
+process.on('exit', () => {
+  for (const app of apps.values()) {
+    const pid = app.child.pid;
+    if (!pid || app.exited) continue;
+    try { process.platform === 'win32' ? app.child.kill('SIGTERM') : process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
+  }
+});

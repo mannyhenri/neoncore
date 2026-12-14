@@ -31,30 +31,38 @@ beforeEach(() => { vi.clearAllMocks(); state = { mockup: null, comparison: null 
 describe('Blueprint Bay', () => {
   it('asks a cartridge for a mockup, or builds without one', async () => {
     render(<BlueprintBay goalId="g1" agents={agents} />);
-    fireEvent.click(await screen.findByText('📐 Draw a mockup'));
+    fireEvent.click(await screen.findByText('📐 Draw a blueprint'));
     await waitFor(() => expect(api.requestMockup).toHaveBeenCalledWith('g1', 'a1'));
-    fireEvent.click(screen.getByText('Build without a mockup'));
+    fireEvent.click(screen.getByText('Build without a blueprint'));
     await waitFor(() => expect(api.skipMockup).toHaveBeenCalledWith('g1'));
   });
 
   it('shows the mockup sandboxed, and approves it or redraws it with notes', async () => {
     state = { mockup: summary(), comparison: null };
     render(<BlueprintBay goalId="g1" agents={agents} />);
-    const frame = await screen.findByTitle('Feature mockup');
+    const frame = await screen.findByTitle('Feature blueprint');
     expect(frame.getAttribute('sandbox')).toBe('');
     expect(frame.getAttribute('srcdoc')).toContain('Invoices');
     fireEvent.click(screen.getByText('Ask for changes'));
-    fireEvent.change(screen.getByLabelText('What to change in the mockup'), { target: { value: 'Make Export primary' } });
+    fireEvent.change(screen.getByLabelText('What to change in the blueprint'), { target: { value: 'Make Export primary' } });
     fireEvent.click(screen.getByText('Redraw with my notes'));
     await waitFor(() => expect(api.requestMockup).toHaveBeenCalledWith('g1', 'a1', 'Make Export primary'));
-    fireEvent.click(await screen.findByText('✓ Approve the mockup'));
+    fireEvent.click(await screen.findByText('✓ Approve the blueprint'));
     await waitFor(() => expect(api.approveMockup).toHaveBeenCalledWith('m1'));
   });
 
   it('puts the built page beside the approved mockup', async () => {
-    state = { mockup: summary({ status: 'approved' }), comparison: { id: 'c1', goalId: 'g1', mockupId: 'm1', runId: 'r', pageUrl: 'http://app/invoices', hasMockupShot: true, hasPageShot: true, error: '', createdAt: '' } };
+    state = { mockup: summary({ status: 'approved' }), comparison: { id: 'c1', goalId: 'g1', mockupId: 'm1', runId: 'r', pageUrl: 'http://app/invoices', hasMockupShot: true, hasPageShot: true, error: '', createdAt: '', similarity: -1, verdict: '', hasDiffShot: false } };
     render(<BlueprintBay goalId="g1" agents={agents} />);
-    expect((await screen.findByAltText('The approved mockup')).getAttribute('src')).toBe('/api/mockups/comparisons/c1/mockup.png');
+    expect((await screen.findByAltText('The approved blueprint')).getAttribute('src')).toBe('/api/mockups/comparisons/c1/mockup.png');
     expect(screen.getByAltText('The built page').getAttribute('src')).toBe('/api/mockups/comparisons/c1/page.png');
+  });
+
+  // REQUESTED: "have QA compare the result against it" — measured, with a verdict and where they differ.
+  it('says how alike the built page is, and shows where they differ', async () => {
+    state = { mockup: summary({ status: 'approved' }), comparison: { id: 'c2', goalId: 'g1', mockupId: 'm1', runId: 'r', pageUrl: 'http://app/invoices', hasMockupShot: true, hasPageShot: true, error: '', createdAt: '', similarity: 0.74, verdict: 'partly', hasDiffShot: true } };
+    render(<BlueprintBay goalId="g1" agents={agents} />);
+    expect(await screen.findByText(/Partly matches · 74% alike/)).toBeTruthy();
+    expect(screen.getByAltText('Where they differ').getAttribute('src')).toBe('/api/mockups/comparisons/c2/diff.png');
   });
 });

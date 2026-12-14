@@ -1641,7 +1641,7 @@ export interface DesignPublished { version: number; at: string; repos: DesignRep
 
 
 /** Project rewards (server lib/project-rewards.ts): thresholds a project's own counts have passed. */
-export type RewardFamilyId = 'features' | 'epics' | 'releases' | 'bugs' | 'qa' | 'clean' | 'streak' | 'ontime' | 'fastfix' | 'commend';
+export type RewardFamilyId = 'features' | 'epics' | 'releases' | 'bugs' | 'qa' | 'clean' | 'streak' | 'ontime' | 'fastfix' | 'commend' | 'briefing' | 'mvp' | 'firsttry';
 export interface RewardFamily {
   id: RewardFamilyId; label: string; count: number;
   tiers: { threshold: number; earned: boolean; label: string; /** A medal with a name of its own (commendations). */ name?: string }[];
@@ -1767,4 +1767,6 @@ export interface Mockup extends Omit<MockupSummary, 'hasHtml'> { html: string }
 export interface MockupComparison {
   id: string; goalId: string; mockupId: string; runId: string; pageUrl: string;
   hasMockupShot: boolean; hasPageShot: boolean; error: string; createdAt: string;
+  /** How alike the built page is to the blueprint, 0–1 (-1 = not measured), and the verdict for it. */
+  similarity: number; verdict: 'matches' | 'partly' | 'different' | ''; hasDiffShot: boolean;
 }

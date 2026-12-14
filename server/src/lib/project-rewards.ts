@@ -16,6 +16,10 @@
  *              the first four are each a promotion (RANKS)
  *   fastfix    bugs taken from report to pull request within an     1 · 5 · 10
  *              hour
+ *   briefing   Mission Briefings completed (launched to the roadmap) 1 · 3 · 10
+ *   mvp        the MVP shipped: every feature above the cut line      1
+ *              delivered (a project has one MVP)
+ *   firsttry   epics whose FIRST epic QA run passed                   1 · 5 · 10
  *
  * Imported ("already there") features are history, not deliveries: they earn nothing.
  */
@@ -36,6 +40,10 @@ export const REWARD_FAMILIES = [
   { id: 'ontime', label: 'On time', one: 'feature delivered on time', many: 'features delivered on time', tiers: [5, 10, 25] },
   { id: 'fastfix', label: 'Fast fixes', one: 'bug fixed within the hour', many: 'bugs fixed within the hour', tiers: [1, 5, 10] },
   { id: 'commend', label: 'Commendations', one: 'epic delivered on or before its date', many: 'epics delivered on or before their date', tiers: [1, 2, 3, 4, 10] },
+  // NeonCore 2.0, "Keep the game": a completed briefing, a shipped MVP, QA passed on the first try.
+  { id: 'briefing', label: 'Mission Briefings', one: 'briefing completed', many: 'briefings completed', tiers: [1, 3, 10] },
+  { id: 'mvp', label: 'MVP shipped', one: 'MVP shipped', many: 'MVPs shipped', tiers: [1] },
+  { id: 'firsttry', label: 'QA first try', one: 'epic passed QA on the first try', many: 'epics passed QA on the first try', tiers: [1, 5, 10] },
 ] as const;
 export type RewardFamilyId = (typeof REWARD_FAMILIES)[number]['id'];
 export const FAST_FIX_MS = 60 * 60_000;
@@ -88,6 +96,8 @@ export function rewardLabel(family: (typeof REWARD_FAMILIES)[number], threshold:
   return `${threshold} ${threshold === 1 ? family.one : family.many}`;
 }
 
+const hasTable = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+
 /** The counts, from the records. */
 export function rewardCounts(projectId: string, now = Date.now()): Record<RewardFamilyId, number> | null {
   const chart = chartOf(projectId, now);
@@ -125,6 +135,17 @@ export function rewardCounts(projectId: string, now = Date.now()): Record<Reward
 
   const releases = (db.prepare(`SELECT COUNT(DISTINCT release) AS n FROM project_changelog WHERE project_id = ? AND release != ''`).get(projectId) as { n: number }).n;
 
+  // A Mission Briefing is completed when its plan was launched to the roadmap (lib/briefing.ts).
+  const briefing = hasTable('briefings')
+    ? (db.prepare(`SELECT COUNT(*) AS n FROM briefings WHERE project_id = ? AND status = 'launched'`).get(projectId) as { n: number }).n : 0;
+  // The MVP shipped: the project has features above the cut line, and every one is delivered.
+  const mvpRows = db.prepare(`SELECT status FROM goals WHERE project_id = ? AND mvp = 1 AND COALESCE(origin, 'planned') != 'imported'`).all(projectId) as { status: string }[];
+  const mvp = mvpRows.length > 0 && mvpRows.every((g) => g.status === 'achieved') ? 1 : 0;
+  // QA on the first try: the epic's first epic QA run passed (lib/qa/epic-acceptance.ts).
+  const firsttry = hasTable('epic_qa_runs')
+    ? (db.prepare(`SELECT COUNT(*) AS n FROM epics e WHERE e.project_id = ? AND (
+         SELECT r.status FROM epic_qa_runs r WHERE r.epic_id = e.id ORDER BY r.started_at, r.rowid LIMIT 1) = 'passed'`).get(projectId) as { n: number }).n : 0;
+
   return {
     features: delivered.length,
     releases,
@@ -135,6 +156,7 @@ export function rewardCounts(projectId: string, now = Date.now()): Record<Reward
     ontime: delivered.filter((f) => f.targetDate && f.completedAt && f.completedAt.slice(0, 10) <= f.targetDate).length,
     fastfix,
     commend: chart.epics.filter((e) => e.onTime).length,
+    briefing, mvp, firsttry,
   };
 }
 

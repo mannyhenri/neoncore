@@ -1021,6 +1021,19 @@ function moveUpATier(pilotId: string, why: string, gaps: string[], like: PilotSt
 }
 
 /**
+ * The person moves a running feature UP a size (lib/feature-resize.ts): the same as a failed check
+ * does — the next tier's build before the review, the step recorded — with every criterion as the
+ * focus, since nothing failed yet. Answers what happened ('' when it is already large).
+ */
+export function raiseTierByHand(pilotId: string): string {
+  const c = getContract(pilotId);
+  const like = [...stagesOf(pilotId)].reverse().find((s) => s.kind === 'workflow');
+  if (!like) throw new PilotError('this feature has no build stage to model the next one on');
+  const gaps = (c?.criteria ?? []).map((x) => `### ${x.id}\n${x.text}\nExpected: ${x.expect}`);
+  return moveUpATier(pilotId, 'You moved it up a size, so it gets the scrutiny of a bigger feature.', gaps, like);
+}
+
+/**
  * "Create a fix workflow" — after a retest still shows gaps. One workflow stage is added to the
  * feature's pipeline, in front of the review, whose whole job is the criteria that do not pass:
  * each one with what it expects and the evidence against it. It is staffed like the last workflow

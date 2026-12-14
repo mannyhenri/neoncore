@@ -6,6 +6,10 @@
  * scripts off, no requests), and the built page at the project's QA target (`snapshot` of
  * baseUrl + the mockup's page path). One comparison per finished QA run; "Compare now" makes one on
  * demand. A comparison that fails records why and changes nothing else — QA's verdict is QA's.
+ *
+ * MEASURED, not just shown: the runner (`compare`) says how alike the two pictures are and draws
+ * where they differ. ≥ 90% alike → "matches", ≥ 70% → "partly", below → "different". Still advisory:
+ * a built page has real data and states a mockup does not, so it never fails QA.
  */
 import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
@@ -21,7 +25,17 @@ import { targetForProject } from './feature-link.js';
 export interface MockupComparison {
   id: string; goalId: string; mockupId: string; runId: string; pageUrl: string;
   hasMockupShot: boolean; hasPageShot: boolean; error: string; createdAt: string;
+  /** How alike the two pictures are, 0–1 (-1 = not measured). */
+  similarity: number;
+  verdict: MockupVerdict;
+  hasDiffShot: boolean;
 }
+export type MockupVerdict = 'matches' | 'partly' | 'different' | '';
+export function mockupVerdict(similarity: number): MockupVerdict {
+  if (!(similarity >= 0)) return '';
+  return similarity >= 0.9 ? 'matches' : similarity >= 0.7 ? 'partly' : 'different';
+}
+export type Differ = (input: { a: string; b: string; outDir: string }) => Promise<{ similarity?: number; diff?: string; error?: string }>;
 export type Shooter = (input: { html: string; url: string; allowHosts: string[]; outDir: string }) =>
   Promise<{ mockupShot?: string; pageShot?: string; error?: string }>;
 
@@ -39,6 +53,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_mockup_comparisons_goal ON mockup_comparisons(goal_id);
 `);
+for (const [column, type] of [['similarity', 'REAL NOT NULL DEFAULT -1'], ['diff_shot', "TEXT NOT NULL DEFAULT ''"]] as const) {
+  const has = (db.prepare('PRAGMA table_info(mockup_comparisons)').all() as { name: string }[]).some((c) => c.name === column);
+  if (!has) db.exec(`ALTER TABLE mockup_comparisons ADD COLUMN ${column} ${type}`);
+}
 
 export const comparisonsDir = (id: string) => path.join(qaDataDir(), 'mockups', id);
 
@@ -69,6 +87,14 @@ const spawnShooter: Shooter = async ({ html, url, allowHosts, outDir }) => {
   return { mockupShot: m.screenshot, pageShot: p.screenshot, error: errors.join('; ') };
 };
 
+const spawnDiffer: Differ = async ({ a, b, outDir }) => {
+  const r = await runCli(['compare', '--a', a, '--b', b, '--out', outDir]) as { status?: string; similarity?: number; diff?: string; error?: string };
+  return r.status === 'passed' ? { similarity: r.similarity, diff: r.diff } : { error: r.error ?? r.status ?? 'no result' };
+};
+let differ: Differ = spawnDiffer;
+/** Tests replace the measuring; returns the previous one. */
+export function setMockupDiffer(d: Differ | null): Differ { const prev = differ; differ = d ?? spawnDiffer; return prev; }
+
 let shooter: Shooter = spawnShooter;
 /** Tests replace the browser; returns the previous one. */
 export function setMockupShooter(s: Shooter | null): Shooter { const prev = shooter; shooter = s ?? spawnShooter; return prev; }
@@ -77,6 +103,7 @@ function row(r: Record<string, unknown>): MockupComparison {
   return {
     id: r.id as string, goalId: r.goal_id as string, mockupId: r.mockup_id as string, runId: r.run_id as string,
     pageUrl: r.page_url as string, hasMockupShot: !!r.mockup_shot, hasPageShot: !!r.page_shot, error: r.error as string, createdAt: r.created_at as string,
+    similarity: typeof r.similarity === 'number' ? r.similarity : -1, verdict: mockupVerdict(typeof r.similarity === 'number' ? r.similarity : -1), hasDiffShot: !!r.diff_shot,
   };
 }
 
@@ -89,9 +116,9 @@ export function mockupComparison(goalId: string): MockupComparison | null {
 }
 
 /** A comparison's picture file ('' when it has none). */
-export function comparisonShot(id: string, which: 'mockup' | 'page'): string {
-  const r = db.prepare('SELECT mockup_shot, page_shot FROM mockup_comparisons WHERE id = ?').get(id) as { mockup_shot: string; page_shot: string } | undefined;
-  const file = which === 'mockup' ? r?.mockup_shot : r?.page_shot;
+export function comparisonShot(id: string, which: 'mockup' | 'page' | 'diff'): string {
+  const r = db.prepare('SELECT mockup_shot, page_shot, diff_shot FROM mockup_comparisons WHERE id = ?').get(id) as { mockup_shot: string; page_shot: string; diff_shot: string } | undefined;
+  const file = which === 'mockup' ? r?.mockup_shot : which === 'page' ? r?.page_shot : r?.diff_shot;
   if (!file) return '';
   const root = path.resolve(comparisonsDir(id));
   const abs = path.resolve(file);
@@ -111,8 +138,18 @@ export async function compareWithMockup(goalId: string, runId = ''): Promise<Moc
   let shots: Awaited<ReturnType<Shooter>>;
   try { shots = await shooter({ html: m.html, url, allowHosts: target.allowHosts, outDir: comparisonsDir(id) }); }
   catch (err) { shots = { error: err instanceof Error ? err.message : String(err) }; }
-  db.prepare('INSERT INTO mockup_comparisons (id, goal_id, mockup_id, run_id, page_url, mockup_shot, page_shot, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, goalId, m.id, runId, url, shots.mockupShot ?? '', shots.pageShot ?? '', shots.error ?? '', new Date().toISOString());
+  // How alike: only with both pictures.
+  let similarity = -1, diffShot = '';
+  const errors = [shots.error ?? ''];
+  if (shots.mockupShot && shots.pageShot) {
+    try {
+      const d = await differ({ a: shots.mockupShot, b: shots.pageShot, outDir: comparisonsDir(id) });
+      if (typeof d.similarity === 'number') { similarity = Math.max(0, Math.min(1, d.similarity)); diffShot = d.diff ?? ''; }
+      else errors.push(`could not measure: ${d.error ?? 'no result'}`);
+    } catch (err) { errors.push(`could not measure: ${err instanceof Error ? err.message : String(err)}`); }
+  }
+  db.prepare('INSERT INTO mockup_comparisons (id, goal_id, mockup_id, run_id, page_url, mockup_shot, page_shot, error, created_at, similarity, diff_shot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, goalId, m.id, runId, url, shots.mockupShot ?? '', shots.pageShot ?? '', errors.filter(Boolean).join('; '), new Date().toISOString(), similarity, diffShot);
   return row(db.prepare('SELECT * FROM mockup_comparisons WHERE id = ?').get(id) as Record<string, unknown>);
 }
 

@@ -9,7 +9,10 @@
  * completion report every workflow ends with is the one report), and do not review themselves.
  *
  *   Feature: Build          Build → completion report
- *   Feature: Plan & Build   Plan the change → Build → Run Tests (the whole suite, regressions) → completion report
+ *   Feature: Plan & Build   Plan the change → Build → completion report
+ *
+ * VERIFIED ONCE: NeonCore runs the locked tests itself after the stage. The build step runs the
+ * suite as part of building; no agent gate runs it again (the epic's QA command covers regressions).
  */
 import { randomUUID } from 'crypto';
 import type { SeedKit } from './kit.js';
@@ -50,7 +53,7 @@ AC-1: [step N]
 \`\`\`
 Change nothing in the repo in this step.`;
 
-export function seedFeatureBuilds({ now, stableId, insertWorkflow, step, cc, gate }: SeedKit): void {
+export function seedFeatureBuilds({ now, stableId, insertWorkflow, step, cc }: SeedKit): void {
   {
     const wfId = stableId(SMALL_BUILD_TEMPLATE);
     insertWorkflow.run(wfId, SMALL_BUILD_TEMPLATE,
@@ -61,18 +64,14 @@ export function seedFeatureBuilds({ now, stableId, insertWorkflow, step, cc, gat
   }
   {
     const wfId = stableId(MEDIUM_BUILD_TEMPLATE);
-    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID();
+    const s1 = randomUUID(), s2 = randomUUID();
     insertWorkflow.run(wfId, MEDIUM_BUILD_TEMPLATE,
-      'A medium feature: plan the change, build it to its locked acceptance tests, then the whole test suite must pass.', now);
+      'A medium feature: plan the change, then build it to its locked acceptance tests. NeonCore runs the tests after it and has the checklist reviewed.', now);
     step(wfId, s1, 'Plan the change',
       'Map each acceptance criterion to the code that makes it true. Changes nothing.',
       300, 80, 'claude-code', { ...cc('architect'), workflowContext: true, prompt: PLAN_PROMPT }, []);
     step(wfId, s2, 'Build',
       'Make the locked acceptance tests pass without touching them, following the plan; commit.',
       300, 255, 'claude-code', { ...cc('backend'), prompt: `${BUILD_PROMPT}\n\nThe plan is above: follow it, and say where you deviated and why.` }, [s1]);
-    step(wfId, s3, 'Run Tests',
-      'The whole test suite — regressions included. Routes back to Build when anything fails (at most 2 more tries).',
-      300, 430, 'quality-gate',
-      { ...gate('test'), routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 2 }, [s2]);
   }
 }

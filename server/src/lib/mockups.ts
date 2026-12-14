@@ -8,7 +8,7 @@
  *   approve ──▶ the HTML is attached to the feature as approved-mockup.html, so every build stage gets it
  *               in its repo, and the stage context says to build to it; browser QA puts the built page
  *               beside it (lib/qa/mockup-compare.ts)
- *   skip    ──▶ "Build without a mockup"
+ *   skip    ──▶ "Build without a blueprint"
  *
  * The gate: a medium or large feature with a mockup waiting (drawing or for review) cannot start its
  * build until it is approved or skipped. A small feature never waits — its mockup is optional.
@@ -197,7 +197,7 @@ export function approveMockup(id: string): Mockup {
   return getMockup(id)!;
 }
 
-/** "Build without a mockup": the feature does not wait for one. */
+/** "Build without a blueprint": the feature does not wait for one. */
 export function skipMockup(goalId: string): Mockup | null {
   const m = currentMockup(goalId);
   if (!m) {
@@ -243,12 +243,33 @@ export function submitMockup(id: string, raw: unknown): { mockup: Mockup; notes:
  * Why the build may not start yet ('' = it may). Medium and large features wait for a mockup in
  * progress to be approved or skipped; a small feature never waits.
  */
-export function mockupGate(goalId: string, size: string): string {
+export function mockupGate(goalId: string, size: string, screen = false): string {
   if (size === 'small') return '';
   const m = currentMockup(goalId);
-  if (m?.status === 'pending') return 'its mockup is still being drawn — approve it, or choose "Build without a mockup", before the build starts';
-  if (m?.status === 'ready') return 'its mockup is waiting for your review — approve it, or choose "Build without a mockup", before the build starts';
-  return '';
+  if (m?.status === 'pending') return 'its mockup is still being drawn — approve it, or choose "Build without a blueprint", before the build starts';
+  if (m?.status === 'ready') return 'its mockup is waiting for your review — approve it, or choose "Build without a blueprint", before the build starts';
+  if (m?.status === 'approved' || m?.status === 'skipped' || !screen) return '';
+  // A feature with a screen is not built from no picture at all (the loophole: none ever drawn).
+  if (m?.status === 'failed') return 'its mockup could not be drawn — ask for it again, or choose "Build without a blueprint", before the build starts';
+  return 'it changes a screen and has no approved mockup — draw its blueprint in Blueprint Bay, or choose "Build without a blueprint", before the build starts';
+}
+
+/**
+ * The scope is settled: a medium or large feature with a screen gets its mockup asked for at once,
+ * from the cartridge that scoped it — nobody has to think of clicking "Draw a mockup". Answers what
+ * happened ('' when nothing was asked).
+ */
+export function mockupAfterScope(goalId: string, size: string, screen: boolean, agentId: string): string {
+  if (size === 'small' || !screen || !agentId) return '';
+  const m = currentMockup(goalId);
+  if (m && m.status !== 'failed') return '';
+  try {
+    const out = requestMockup(goalId, agentId);
+    return out.queued ? 'its mockup is queued for the cartridge that scoped it' : 'its mockup is being drawn';
+  } catch (err) {
+    console.warn(`[mockups] ${goalId.slice(0, 8)}: could not ask for its mockup:`, err instanceof Error ? err.message : err);
+    return '';
+  }
 }
 
 /** What a build stage is told about the approved mockup ('' when there is none). */
