@@ -127,7 +127,7 @@ async function drive(runId: string, answer: (name: string, k: number) => string 
         continue;
       }
       acted = true;
-      if (s.executor_type.endsWith('gate')) { await app.post(`/api/workflows/webhook/${s.id}/complete`, { result: 'PASS\nok', next: 'carry on' }); continue; }
+      if (s.executor_type.endsWith('gate') || s.executor_type === 'suite') { await app.post(`/api/workflows/webhook/${s.id}/complete`, { result: 'PASS\nok', next: 'carry on' }); continue; }
       // Every count this step owes — counts other steps read from it, and a coverage step's own.
       const owed = countsOwed({ name: s.name, config: cfg }, loopCountRequirements(s.name, all.map((x) => ({ name: x.name, config: JSON.parse(x.executor_config) }))));
       const k = Number(cfg._currentLoop) || 1;
@@ -215,14 +215,14 @@ test('a gate retry refers to the gate instructions it already has; the fetch pat
     for (const s of all) {
       if (s.status === 'completed' && !s.auto_advance && all.some((d) => d.status === 'pending' && JSON.parse(d.depends_on).includes(s.id))) await app.post(`/api/workflows/v2/${runId}/steps/${s.id}/advance`, {});
       if (s.status !== 'running') continue;
-      if (s.executor_type === 'quality-gate') {
+      if (s.executor_type === 'quality-gate' || s.executor_type === 'suite') {
         await app.post(`/api/workflows/webhook/${s.id}/complete`, { result: judged++ === 0 ? 'FAIL\ntests red' : 'PASS\nok' });
       } else {
         await app.post(`/api/workflows/webhook/${s.id}/complete`, verified(`${s.name} done`));
       }
     }
   }
-  const gate = stepsOf(runId).find((s) => s.executor_type === 'quality-gate')!;
+  const gate = stepsOf(runId).find((s) => s.executor_type === 'quality-gate' || s.executor_type === 'suite')!;
   const prompts = received(from).map((r) => r.text).filter((t) => t.includes(`[neoncore step ${gate.id} `));
   assert.equal(prompts.length, 2, 'the gate was not judged twice');
   assert.match(prompts[0], /You are a QA engineer\. Run the full test suite/, 'the first judgement lacked the preset');

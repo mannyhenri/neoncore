@@ -52,8 +52,8 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
 
     step(wfId, s6, 'Verify',
       'Run the full test suite to confirm all fixes are correct and nothing was broken.',
-      300, 1230, 'quality-gate',
-      { ...gate('test'), routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s5 }], maxCycles: 2 }, [s5]);
+      300, 1230, 'suite',
+      { ...gate('test'), fallbackGate: 'test', routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s5 }], maxCycles: 2 }, [s5]);
 
     step(wfId, s7, 'Notify',
       'System notification: Bug Hunter workflow complete.',
@@ -107,9 +107,9 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
     // Step 5: Run Tests — quality-gate loops back to implementation if tests fail
     step(wfId, s5, 'Run Tests',
       'Execute all tests from the Test Manifest. If any fail, the code is fixed — tests are never changed. Loops back to Code Implementation on failure (max 3 cycles).',
-      300, 1000, 'quality-gate',
+      300, 1000, 'suite',
       {
-        ...gate('test'),
+        ...gate('test'), fallbackGate: 'test',
         routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s4 }],
         maxCycles: 3,
         includeDepOutput: true,

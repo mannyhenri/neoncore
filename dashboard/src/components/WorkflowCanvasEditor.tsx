@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { CoverageChoice, BlockedChoice } from './RunProgress';
+import { SuiteChoice, SuiteConfig, SuiteOutcome, SuiteRunning, isSuiteResult, suiteWords } from './SuiteStep';
 import { BackgroundWork } from './BackgroundWork';
 import { createPortal } from 'react-dom';
 import {
@@ -170,6 +171,7 @@ const TYPE_FRAME: Record<string, string> = {
   deliberation: 'border-[#7C6CFF]/60',
   connector: 'border-gl-teal/50',
   'quality-gate': 'border-neon-500/50',
+  suite: 'border-neon-500/50',
   'review-gate': 'border-rose-400/50',
   command: 'border-white/[0.25]',
 };
@@ -321,6 +323,11 @@ function StepNode({ data, selected }: NodeProps<StepNode>) {
             {data.gateType || 'quality'}
           </span>
         )}
+        {data.executorType === 'suite' && (
+          <span className="text-[11px] text-neon-200 font-semibold px-2 py-0.5 rounded-full bg-neon-500/15">
+            suite
+          </span>
+        )}
         {data.executorType === 'command' && (
           <span className="text-[11px] text-gray-200 font-semibold px-2 py-0.5 rounded-full bg-white/[0.08]">
             command
@@ -331,7 +338,7 @@ function StepNode({ data, selected }: NodeProps<StepNode>) {
       {/* Prompt body */}
       {data.prompt ? (
         <div className="px-3.5 pb-2">
-          <p className="text-[12px] text-gray-400 leading-relaxed line-clamp-3 whitespace-pre-wrap">{data.prompt}</p>
+          <p className="text-[12px] text-gray-400 leading-relaxed line-clamp-3 whitespace-pre-wrap">{suiteWords(data.prompt)}</p>
         </div>
       ) : (
         <div className="px-3.5 pb-2">
@@ -1318,6 +1325,7 @@ function CanvasInner({ workflowId, agents, onClose, onSaved }: Props) {
         } else if (s.executorType === 'quality-gate') {
           if (cfg.gateType === 'custom' && !cfg.customPrompt) promptSteps.push({ stepId: s.id, stepName: s.name, field: 'customPrompt', label: 'Custom Quality Check' });
         }
+        // A suite step has no prompt: the server runs the project's test command.
       }
 
       if (agentSteps.length > 0 || promptSteps.length > 0) {
@@ -3494,6 +3502,7 @@ function SidePanel({
             <option value="claude-code">Standard (Cartridge Step)</option>
             <option value="command">Command Template</option>
             <option value="quality-gate">Quality Gate (Test / Lint / Security)</option>
+            <option value="suite">Full Suite (server runs the project's test command)</option>
             <option value="review-gate">Critic / Review Gate</option>
             <option value="deliberation">Multi-Cartridge Deliberation</option>
             <option value="connector">External Connector (Slack / GitHub / Linear / HTTP)</option>
@@ -3536,7 +3545,7 @@ function SidePanel({
         )}
 
         {/* ── Standard step config ── */}
-        {step.executorType !== 'review-gate' && step.executorType !== 'deliberation' && step.executorType !== 'quality-gate' && step.executorType !== 'command' && step.executorType !== 'connector' && step.executorType !== 'decision' && (
+        {step.executorType !== 'review-gate' && step.executorType !== 'deliberation' && step.executorType !== 'quality-gate' && step.executorType !== 'suite' && step.executorType !== 'command' && step.executorType !== 'connector' && step.executorType !== 'decision' && (
           <>
             {/* Expert role selector */}
             <div>
@@ -3669,6 +3678,11 @@ function SidePanel({
         {/* ── Quality gate config ── */}
         {step.executorType === 'quality-gate' && (
           <QualityGateConfig step={step} onUpdate={onUpdate} isExecuting={isExecuting} />
+        )}
+
+        {/* ── Suite config: the server runs the project's test command ── */}
+        {step.executorType === 'suite' && (
+          <SuiteConfig step={step} onUpdate={onUpdate} isExecuting={isExecuting} />
         )}
 
         {/* Loop */}
@@ -3805,7 +3819,7 @@ function SidePanel({
 
         {/* Message sent to agent */}
         {step.dispatchedPrompt && (
-          <DispatchedPromptSection prompt={step.dispatchedPrompt} />
+          <DispatchedPromptSection prompt={suiteWords(step.dispatchedPrompt)} />
         )}
 
         {/* Where this step actually ran, when that differs from where it was pinned.
@@ -3834,6 +3848,10 @@ function SidePanel({
               Result
               {step.status === 'failed' && <span className="ml-1.5 text-red-400">— {step.error}</span>}
             </label>
+            {/* A suite the server ran: what it did in each repo, before the full text. */}
+            {isSuiteResult(step.executorConfig, step.result) && (
+              <div className="mb-2"><SuiteOutcome config={step.executorConfig} result={step.result} /></div>
+            )}
             <TypedResultPanel
               result={step.result}
               schema={(step.executorConfig.outputSchema as OutputSchema) || 'free_text'}
@@ -3850,6 +3868,10 @@ function SidePanel({
               <span className="text-xs text-gray-300 capitalize">{step.status}</span>
             </div>
             {step.status === 'running' && <BackgroundWork agent={runningAgent} className="mt-1.5" />}
+            {/* A suite: the server runs it, then (when it stands for the Work Standard Check) the cartridge audits. */}
+            {step.status === 'running' && (
+              <div className="mt-1.5"><SuiteRunning config={step.executorConfig} cartridge={runningAgent?.name} /></div>
+            )}
             {/* Tasks still open and no further progress (server lib/coverage-loop.ts). */}
             {step.status === 'completed' && workflowId && (step.executorConfig as Record<string, unknown>)?._coverageHold ? (
               <div className="mt-2">
@@ -3863,11 +3885,21 @@ function SidePanel({
             {/* Blocked on a person (server holdStepBlocked): the ask, then continue or stop. */}
             {step.status === 'completed' && workflowId && (step.executorConfig as Record<string, unknown>)?._blockedHold ? (
               <div className="mt-2">
-                <BlockedChoice
-                  workflowId={workflowId}
-                  stepId={step.id}
-                  ask={String(((step.executorConfig as Record<string, unknown>)._blockedHold as { ask?: string }).ask ?? '')}
-                />
+                {/* A red suite has its own answers (run on base, run anyway, back to the work). */}
+                {(step.executorConfig as Record<string, unknown>)._serverSuite === true ? (
+                  <SuiteChoice
+                    workflowId={workflowId}
+                    stepId={step.id}
+                    ask={String(((step.executorConfig as Record<string, unknown>)._blockedHold as { ask?: string }).ask ?? '')}
+                    baseRun={(step.executorConfig as Record<string, unknown>)._baseRun as Record<string, unknown> | undefined}
+                  />
+                ) : (
+                  <BlockedChoice
+                    workflowId={workflowId}
+                    stepId={step.id}
+                    ask={String(((step.executorConfig as Record<string, unknown>)._blockedHold as { ask?: string }).ask ?? '')}
+                  />
+                )}
               </div>
             ) : null}
             {step.status === 'completed' && !step.autoAdvance && (

@@ -19,11 +19,15 @@
  *     timeout is killed with its whole process group.
  *   · Commands run with this machine's environment minus NEONCORE_* variables (tokens), with
  *     CI=1 so test runners do not wait for a watch-mode keypress.
+ *   · A fingerprint (the working tree as one git tree hash — so a check that already passed on
+ *     these exact bytes is not run again) is built in a COPY of the index: the repo's own index,
+ *     staged changes and `git status` are left exactly as they were.
  */
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { spawn, spawnSync } from 'child_process';
+import os from 'os';
+import { spawn, spawnSync, execFile } from 'child_process';
 
 export const READ_MAX_BYTES = 256 * 1024;
 export const OUTPUT_MAX_CHARS = 8000;
@@ -163,6 +167,67 @@ export function runRepoCommand(repoPath, command, timeoutMs = 5 * 60_000) {
   });
 }
 
+const FINGERPRINT_TIMEOUT_MS = 120_000;
+const NO_FINGERPRINT = { tree: '', head: '', changed: null };
+
+function git(repoPath, args, env) {
+  return new Promise((resolve) => {
+    execFile('git', args, { cwd: repoPath, env, timeout: FINGERPRINT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+      (err, stdout) => resolve(err ? null : String(stdout).trim()));
+  });
+}
+
+/**
+ * The working tree as one git tree hash: committed, uncommitted and untracked files, not gitignored
+ * ones. Never rejects — no answer is `{ tree: '' }` (not a git repo, git missing). The same steps as
+ * the server's own (server/src/lib/repo-access.ts → fingerprintLocal), tested against each other.
+ */
+export async function fingerprintRepo(repoPath, opts = {}) {
+  const ignore = [];
+  for (const p of Array.isArray(opts.ignore) ? opts.ignore : []) {
+    const safe = safeRelPath(p);
+    if (!safe || safe.startsWith(':')) return NO_FINGERPRINT;
+    ignore.push(safe);
+  }
+  if (!fs.existsSync(repoPath)) return NO_FINGERPRINT;
+  const env = { ...checkEnv(), GIT_OPTIONAL_LOCKS: '0' };
+  const index = await git(repoPath, ['rev-parse', '--git-path', 'index'], env);
+  if (index === null) return NO_FINGERPRINT;
+  const tmp = path.join(os.tmpdir(), `nc-fp-${crypto.randomUUID()}`);
+  try {
+    const real = path.resolve(repoPath, index);
+    if (fs.existsSync(real)) {
+      fs.copyFileSync(real, tmp);
+      // Keep the index's own timestamp: git trusts an entry's cached stat only when the file is
+      // older than the index, so a copy stamped "now" would hide a same-size edit made in the same
+      // second the entry was recorded.
+      const st = fs.statSync(real);
+      fs.utimesSync(tmp, st.atime, st.mtime);
+    }
+    const own = { ...env, GIT_INDEX_FILE: tmp };
+    const added = await git(repoPath, ['add', '-A', '--', ':/', ...ignore.map((p) => `:(top,exclude,glob)${p}`)], own);
+    const tree = added === null ? null : await git(repoPath, ['write-tree'], own);
+    if (!tree) return NO_FINGERPRINT;
+    const head = (await git(repoPath, ['rev-parse', '--verify', '-q', 'HEAD'], env)) ?? '';
+    let changed = null;
+    let changedPaths = [];
+    if (typeof opts.since === 'string' && /^[0-9a-f]{40,64}$/.test(opts.since)) {
+      if (opts.since === tree) changed = 0;
+      else {
+        const names = await git(repoPath, ['diff-tree', '-r', '--name-only', opts.since, tree], env);
+        const list = names === null ? null : names.split('\n').filter(Boolean);
+        changed = list ? list.length : null;
+        changedPaths = (list || []).slice(0, 50);
+      }
+    }
+    return { tree, head, changed, changedPaths };
+  } catch {
+    return NO_FINGERPRINT;
+  } finally {
+    for (const f of [tmp, `${tmp}.lock`]) try { fs.rmSync(f, { force: true }); } catch { /* nothing to remove */ }
+  }
+}
+
 /** The runner's handler for a `repo_op`: validate against the allowlist, then do it. */
 export async function handleRepoOp(payload, { repos }) {
   const p = payload || {};
@@ -177,6 +242,7 @@ export async function handleRepoOp(payload, { repos }) {
       if (typeof p.command !== 'string' || !p.command.trim()) return { ok: false, error: 'no command' };
       return { ok: true, run: await runRepoCommand(p.repoPath, p.command, p.timeoutMs) };
     }
+    if (p.op === 'fingerprint') return { ok: true, fingerprint: await fingerprintRepo(p.repoPath, { ignore: p.ignore, since: p.since }) };
     return { ok: false, error: `unknown op "${p.op}"` };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };

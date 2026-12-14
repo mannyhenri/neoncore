@@ -2,7 +2,7 @@
 
 ## Overview
 
-NeonCore seeds **21 workflow templates** on every server boot (`server/src/lib/templates/`). They
+NeonCore seeds **22 workflow templates** on every server boot (`server/src/lib/templates/`). They
 appear in the **Workflows** panel under **Templates**, filed under six tabs: Strategy, Plan, Dev,
 Quality, Delivery and Learn. Run any of them as many times as you like on any cartridge or project,
 or build your own with **+ New Workflow** in the canvas editor.
@@ -65,6 +65,11 @@ Standard Check** — see [below](#the-work-standard-check-and-the-completion-rep
 - **CE: Phase 3 — Implement** — git worktree → failing tests → implement → tests (loops back on
   failure) → build summary. When the build summary passes, **CE: Phase 4 — Review starts
   automatically** on the same project and cartridge.
+- **Fast Lane: Build to Green** — the default lane for a new feature, launched by the feature's
+  pilot once its acceptance tests are locked: build until every locked test passes → NeonCore runs
+  the full suite itself (a red suite goes back to the build). Three attempts in all, then you are
+  asked. It has no Work Standard Check and no completion-report step — the locked tests and the
+  suite are the verification, and NeonCore runs both.
 
 **Quality**
 - **Super QA** — one QA workflow for a change (branch, PR, files) or a product (feature, URL, the

@@ -64,7 +64,7 @@ function runCartridge(workflowId: string): string | undefined {
   const rows = db.prepare(
     `SELECT ws.executor_id AS id
        FROM workflow_steps ws JOIN agents a ON a.id = ws.executor_id
-      WHERE ws.workflow_id = ? AND ws.executor_type IN ('claude-code', 'quality-gate', 'review-gate', 'command')
+      WHERE ws.workflow_id = ? AND ws.executor_type IN ('claude-code', 'quality-gate', 'review-gate', 'command', 'suite')
       ORDER BY (ws.completed_at IS NULL), ws.completed_at DESC`,
   ).all(workflowId) as { id: string }[];
   return rows[0]?.id;

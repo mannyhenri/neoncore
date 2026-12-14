@@ -12,6 +12,7 @@ import { goalBriefForAgent, buildGoalBrief, goalForAgent } from './goal-brief.js
 import { activeContractForGoal, contractBlock } from './acceptance-contract.js';
 import { sessionLedger, alreadySent, noteSent, noteDispatch } from './session-ledger.js';
 import { noteBudgetOnDispatch } from './goal-budget.js';
+import { suiteWordingFor } from './suite-wording.js';
 
 /**
  * Shared command dispatch — used by the commands route.
@@ -94,6 +95,10 @@ export function sendCommandToAgent(
   const agentCheck = db.prepare('SELECT id, repo_name, repo_path, status, pending_question, agent_type, session_id, machine, inbox_pid, inbox_token FROM agents WHERE id = ?')
     .get(agentId) as { id: string; repo_name: string; repo_path: string; status: string; pending_question: string; agent_type: string; session_id: string; machine: string; inbox_pid: number; inbox_token: string } | undefined;
   if (!agentCheck) return null;
+
+  // One shared instruction about running tests, decided here for whatever reaches a cartridge
+  // (lib/suite-wording.ts). A no-op for a prompt with no marker — nearly all of them.
+  text = suiteWordingFor(text, agentCheck.repo_path, opts.goalId);
 
   // Driving an agent un-dismisses it. Sending it a prompt (from the dashboard, the phone, or
   // a workflow step) is an unambiguous "I'm working on this again" — it must not stay hidden

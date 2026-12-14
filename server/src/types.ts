@@ -507,7 +507,7 @@ export interface Project {
 }
 
 // Workflow Step types (V2 canvas workflows)
-export type StepExecutorType = 'claude-code' | 'review-gate' | 'deliberation' | 'confer' | 'quality-gate' | 'command' | 'connector' | 'decision';
+export type StepExecutorType = 'claude-code' | 'review-gate' | 'deliberation' | 'confer' | 'quality-gate' | 'command' | 'connector' | 'decision' | 'suite';
 export type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
 
 export interface WorkflowStep {
@@ -630,13 +630,15 @@ export type ClientToServerEvents = {
 export type RepoOpRequest =
   | { machineId: string; repoPath: string; op: 'read'; paths: string[] }
   | { machineId: string; repoPath: string; op: 'write'; path: string; content: string }
-  | { machineId: string; repoPath: string; op: 'run'; command: string; timeoutMs: number };
+  | { machineId: string; repoPath: string; op: 'run'; command: string; timeoutMs: number }
+  | { machineId: string; repoPath: string; op: 'fingerprint'; ignore: string[]; since: string };
 
 export interface RepoOpResult {
   ok: boolean;
   error?: string;
   files?: { path: string; exists: boolean; content: string; sha256: string; bytes: number; error?: string }[];
   run?: { exitCode: number | null; timedOut: boolean; output: string; durationMs: number };
+  fingerprint?: { tree: string; head: string; changed: number | null };
 }
 
 /** A directory the runner is allowed to launch a cartridge in. */

@@ -81,7 +81,7 @@ function templateWithStep(type: string): string {
 
 test('CONFER_FILL covers EVERY executor type — no type may be undecided', () => {
   const types = executorTypes();
-  assert.equal(types.length, 8, `expected 8 executor types, found ${types.length} — union changed`);
+  assert.equal(types.length, 9, `expected 9 executor types, found ${types.length} — union changed`);
 
   const missing = types.filter((t) => !(t in CONFER_FILL));
   assert.deepEqual(missing, [], `executor types with no confer disposition: ${missing.join(', ')}`);

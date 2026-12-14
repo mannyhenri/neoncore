@@ -43,6 +43,7 @@ export const IDLE_PROMPT_PATTERNS = [/\bwaiting\s+for\s+your\s+input\b/i];
  */
 export const WORKING_EVENTS = new Set([
   'PostToolUse',
+  'PostToolUseFailure', // a call that failed is still the agent acting
   'PreToolUse',
   'tool_use',
   'user_prompt',

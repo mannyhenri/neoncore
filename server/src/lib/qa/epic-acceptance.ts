@@ -20,7 +20,8 @@ import db from '../../db.js';
 import { pilotsForGoal, type GoalPilot } from '../goal-pilot.js';
 import { getContract, checklistCriteria, type AcceptanceContract } from '../acceptance-contract.js';
 import { runLockedChecks } from '../acceptance-runner.js';
-import { repoAccessFor, checkTimeoutMs } from '../repo-access.js';
+import { repoAccessFor } from '../repo-access.js';
+import { checkSession } from '../check-results.js';
 import { normalizeRepoPath } from '../resolve-agent.js';
 import { epicQaOf } from '../project-spec.js';
 import { QaError } from './types.js';
@@ -28,6 +29,7 @@ import {
   type EpicCheck, type EpicQaRun,
   currentEpicRun, epicFinishedAt, epicQaEnabledAt, finishEpicRun, insertEpicRun, qaCommandFor, saveEpicChecks,
 } from './epic-qa-store.js';
+import { ignoreFor } from '../project-checks.js';
 
 const inFlight = new Map<string, Promise<void>>();
 
@@ -85,7 +87,7 @@ function epicOrThrow(epicId: string): { id: string; name: string; project_id: st
  * Start the epic's QA run now ("Run QA", or the sweep). Refuses (409) while the epic is not finished,
  * while a run of it is in flight, and while a cartridge is working in one of its repos.
  */
-export function startEpicQa(epicId: string): EpicQaRun {
+export function startEpicQa(epicId: string, opts: { force?: boolean } = {}): EpicQaRun {
   const epic = epicOrThrow(epicId);
   const finishedAt = epicFinishedAt(epicId);
   if (!finishedAt) {
@@ -99,12 +101,12 @@ export function startEpicQa(epicId: string): EpicQaRun {
   const busy = busyRepo(repos);
   if (busy) throw new QaError(`A cartridge is working in ${busy} — QA runs when it is free.`, 409);
   const run = insertEpicRun(epicId, epic.project_id, finishedAt);
-  const job = execute(run.id, members, command, epic.primary_repo).finally(() => inFlight.delete(epicId));
+  const job = execute(run.id, epicId, members, command, epic.primary_repo, opts.force === true).finally(() => inFlight.delete(epicId));
   inFlight.set(epicId, job);
   return run;
 }
 
-async function execute(runId: string, members: Member[], command: string, projectRepo: string): Promise<void> {
+async function execute(runId: string, epicId: string, members: Member[], command: string, projectRepo: string, force: boolean): Promise<void> {
   const checks: EpicCheck[] = [];
   const save = () => saveEpicChecks(runId, checks);
   try {
@@ -113,7 +115,7 @@ async function execute(runId: string, members: Member[], command: string, projec
       if (!c) continue;
       const byId = new Map(c.criteria.map((cr) => [cr.id, cr]));
       if (runsTests(c)) {
-        const res = await runLockedChecks(c, repoAccessFor(m.repo));
+        const res = await runLockedChecks(c, repoAccessFor(m.repo), { repoPath: m.repo, site: 'epic', epicId, force });
         if (res.kind === 'tampered') {
           for (const f of res.tampered) {
             checks.push({
@@ -127,6 +129,7 @@ async function execute(runId: string, members: Member[], command: string, projec
             checks.push({
               kind: cr?.verify === 'command' ? 'command' : 'test', goalId: m.id, feature: m.name, criterionId: r.criterionId, text: cr?.text ?? '',
               command: r.command, passed: r.passed, exitCode: r.exitCode, timedOut: r.timedOut, output: r.output, durationMs: r.durationMs,
+              ...(r.reused ? { reused: true, reusedFrom: r.reusedFrom } : {}),
             });
           }
         }
@@ -144,10 +147,16 @@ async function execute(runId: string, members: Member[], command: string, projec
       }
     }
     if (command) {
-      const r = await repoAccessFor(projectRepo).run(command, checkTimeoutMs());
+      // The QA command exercises the whole epic: every member's repo is part of the code it ran against.
+      const also = members.map((m) => {
+        try { return { repoPath: m.repo, access: repoAccessFor(m.repo) }; } catch { return { repoPath: m.repo, access: null }; }
+      });
+      const projectId = (db.prepare('SELECT project_id FROM epics WHERE id = ?').get(epicId) as { project_id?: string } | undefined)?.project_id ?? '';
+      const r = await checkSession(repoAccessFor(projectRepo), projectRepo, { site: 'qa-command', epicId, projectId, ignore: ignoreFor(projectId), force, also }).run(command, []);
       checks.push({
         kind: 'qa-command', goalId: '', feature: '', criterionId: '', text: "The epic's QA command", command,
         passed: r.exitCode === 0 && !r.timedOut, exitCode: r.exitCode, timedOut: r.timedOut, output: r.output, durationMs: r.durationMs,
+        ...(r.reused ? { reused: true, reusedFrom: r.reusedFrom } : {}),
       });
     }
     const failed = checks.filter((c) => !c.passed).length;

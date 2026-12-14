@@ -32,8 +32,10 @@ test('brings the base in, resolves keeping both sides, re-tests (looping back on
   assert.match(prompts, /both/i, 'the resolution must keep both sides\' intent');
   assert.match(prompts, /never force-push|do not force-push|NOT force-push/i);
   assert.match(prompts, /do not merge the PR|never merge the PR|NOT merge the PR/i);
-  const gate = s.find((x) => x.type === 'quality-gate');
+  // The re-test is a suite step: the server runs the project's test command; with none set it is the test gate it replaced.
+  const gate = s.find((x) => x.type === 'suite');
   assert.ok(gate, 'there is no test gate');
+  assert.equal(gate!.config.fallbackGate, 'test');
   const loops = (gate!.config.routingRules as { nextStepId: string }[] | undefined) ?? [];
   assert.ok(loops.length > 0, 'a failing test gate must send the work back to the resolution');
 });

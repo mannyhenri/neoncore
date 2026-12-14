@@ -484,7 +484,12 @@ export interface GoalPilotMeta {
   workTypes: PilotChoiceOption[];
   briefFields: { key: Exclude<keyof PilotBrief, 'size'>; label: string; guidance: string; onGoal: boolean }[];
   engines: string[];
-  limits: { maxScopeRounds: number; maxQuestionsPerRound: number; maxStages: number; maxCriteria: number };
+  limits: { maxScopeRounds: number; maxQuestionsPerRound: number; maxStages: number; maxCriteria: number; fastLaneScopeRounds?: number; fastLaneMaxAttempts?: number };
+  /** How a feature gets built: the fast lane (criteria → locked tests → build to green) or the full pipeline. */
+  lanes?: PilotChoiceOption[];
+  /** The lane each work type takes when the person does not choose. */
+  defaultLane?: Record<string, string>;
+  fastLaneTemplate?: string;
   templates: { name: string; description: string }[];
   /** How a criterion is checked: an automated test written before the work, or a checklist item. */
   verifyMethods: { value: VerifyMethod; label: string; hint: string }[];
@@ -520,6 +525,10 @@ export interface ContractTest { criterionId: string; command: string; files: Con
 export interface ContractCheckResult {
   criterionId: string; command: string; exitCode: number | null; passed: boolean; timedOut: boolean;
   output: string; durationMs: number; at: string;
+  /** Not executed: an earlier run of this command PASSED on the identical code. The output is that run's. */
+  reused?: boolean;
+  /** When that earlier run happened. */
+  reusedFrom?: string;
 }
 
 export interface ContractVerification {
@@ -563,6 +572,8 @@ export interface AcceptanceContract {
   repoPath: string;
   agentType: string;
   status: 'drafting' | 'review' | 'locked' | 'waived';
+  /** Who checked the tests before they locked (the fast lane's independent check), or null. */
+  testReview?: { reviewerAgentId: string; reviewerName: string; engine: string; sameEngine: boolean; verdict: string; note: string; at: string } | null;
   version: number;
   criteria: PilotCriterion[];
   criteriaHash: string;
@@ -649,7 +660,7 @@ export interface PilotProposedStage {
 export interface PilotRequest {
   id: string;
   pilotId: string;
-  kind: 'scope' | 'pipeline' | 'report' | 'tests' | 'review';
+  kind: 'scope' | 'pipeline' | 'report' | 'tests' | 'review' | 'test-review';
   round: number;
   status: 'pending' | 'ready' | 'failed' | 'superseded';
   agentId: string;
@@ -687,6 +698,8 @@ export interface PilotStage {
   status: 'pending' | 'waiting' | 'running' | 'review' | 'verifying' | 'completed' | 'failed' | 'skipped' | 'cancelled';
   waitReason: string;
   resultSummary: string;
+  /** The stage's attempt budget (3 on the fast lane's build stage); null or absent where it has none. */
+  maxAttempts?: number | null;
   attempts: number;
   /** After a workflow stage: NeonCore's check of its work against the locked tests. */
   verifyState: '' | 'pending' | 'tampered' | 'error' | 'done';
@@ -1000,7 +1013,7 @@ export interface ProjectLearning {
 }
 
 // Workflow Step types (V2 canvas workflows)
-export type StepExecutorType = 'claude-code' | 'review-gate' | 'deliberation' | 'confer' | 'quality-gate' | 'command' | 'connector' | 'decision';
+export type StepExecutorType = 'claude-code' | 'review-gate' | 'deliberation' | 'confer' | 'quality-gate' | 'command' | 'connector' | 'decision' | 'suite';
 export type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
 
 export interface WorkflowStep {

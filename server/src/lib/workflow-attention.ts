@@ -24,6 +24,7 @@ import db from '../db.js';
 import {
   shouldExtendLoop, shouldStopLooping, remainingFrom, MAX_LOOP_EXTENSIONS, type LoopConfig,
 } from './workflow-loop.js';
+import { isServerRunConfig } from './server-run.js';
 
 /**
  * How long a cartridge must be quiet before a dispatched step counts as abandoned.
@@ -671,6 +672,9 @@ export function workflowNeedsAttention(workflowId: string): Attention | null {
        FROM workflow_steps WHERE workflow_id = ? ORDER BY position_y`,
   ).all(workflowId) as StepRow[];
   if (steps.length === 0) return null;
+  // A suite the server is running has no cartridge that could have gone quiet or lost its
+  // channel: nothing was sent to one. The detectors read "no executor" as exactly that.
+  for (const s of steps) if (s.status === 'running' && isServerRunConfig(s.executor_config)) s.executor_id = '';
 
   for (const def of ORDERED_REASONS) {
     const hit = def.detect({ workflowId, steps });

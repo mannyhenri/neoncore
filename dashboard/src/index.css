@@ -321,6 +321,7 @@ select.glass-input optgroup {
 .bridge.flow-canvas .flow-node[data-kind="deliberation"] { --flow-kind: #9C8CFF; }
 .bridge.flow-canvas .flow-node[data-kind="connector"] { --flow-kind: #2EE6D6; }
 .bridge.flow-canvas .flow-node[data-kind="quality-gate"] { --flow-kind: #7CC4FF; }
+.bridge.flow-canvas .flow-node[data-kind="suite"] { --flow-kind: #7CC4FF; }
 .bridge.flow-canvas .flow-node[data-kind="review-gate"] { --flow-kind: #FF8FA3; }
 .bridge.flow-canvas .flow-node[data-kind="command"] { --flow-kind: #7CC4FF; }
 .bridge.flow-canvas .flow-node[data-kind="confer"], .bridge.flow-canvas .flow-node[data-kind="deliberation"] { outline: 1px solid color-mix(in srgb, var(--flow-kind) 45%, transparent); outline-offset: 4px; }

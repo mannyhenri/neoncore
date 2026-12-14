@@ -18,8 +18,8 @@ import { AUTH_CURL_HEADER, getServerBaseUrl } from './server-url.js';
 import { availableTemplates } from './goal-decomposition.js';
 import { skippableStepNames } from './stage-steps.js';
 import {
-  BRIEF_FIELDS, INTAKE_QUESTIONS, MAX_QUESTIONS_PER_ROUND, MAX_SCOPE_ROUNDS, MAX_STAGES,
-  answerText, involvementOf, type GoalPilot, type PilotRequest,
+  BRIEF_FIELDS, INTAKE_QUESTIONS, MAX_QUESTIONS_PER_ROUND, MAX_STAGES,
+  answerText, involvementOf, laneOf, scopeRoundsOf, type GoalPilot, type PilotRequest,
 } from './goal-pilot.js';
 import {
   MAX_CRITERIA, MAX_FILES_PER_TEST, defaultVerify, criteriaToWrite, checklistCriteria,
@@ -121,7 +121,11 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
   // A project planned from a document (lib/plan-scope.ts): what it settled is decided, not asked.
   const documented = planScopeLines(pilot.goalId);
   const round = pilot.rounds.length + 1;
-  const last = round >= MAX_SCOPE_ROUNDS;
+  // A pipeline counts ROUNDS (the last one must be the brief), as it always has. The fast lane
+  // counts rounds of QUESTIONS — one by default — so its first round may still ask.
+  const maxRounds = scopeRoundsOf(pilot);
+  const fast = laneOf(pilot) === 'fast';
+  const last = fast ? pilot.rounds.length >= maxRounds : round >= maxRounds;
   const asked = decisions(pilot);
   const involvement = involvementOf(pilot.involvement);
 
@@ -146,7 +150,9 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
         ...asked.map((d) => `- ${d.question} → ${d.answer}`)]
       : []),
     '',
-    `THIS IS ROUND ${round} OF AT MOST ${MAX_SCOPE_ROUNDS}.${last ? ' It is the LAST round: you MUST submit status "complete", and list anything still open under assumptions.' : ''}`,
+    fast
+      ? `THIS IS ROUND ${round}. FAST LANE: questions may be asked in AT MOST ${maxRounds} round${maxRounds === 1 ? '' : 's'} — ask everything that matters at once, or nothing.${last ? ' It is the LAST round: you MUST submit status "complete", and list anything still open under assumptions.' : ''}`
+      : `THIS IS ROUND ${round} OF AT MOST ${maxRounds}.${last ? ' It is the LAST round: you MUST submit status "complete", and list anything still open under assumptions.' : ''}`,
     '',
     'HOW TO DECIDE',
     '- If you are in a repository that this goal concerns, read enough of it to ground your questions in',
@@ -197,7 +203,7 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
       BRIEF_FIELDS.filter((f) => f.key !== 'acceptanceCriteria').map((f) => `"${f.key}": "..."`).join(', ') + ' },',
     '    "criteria": [ { "text": "When …, the system shall …", "expect": "<inputs → exact result>", "verify": "test|command|checklist", "command": "<only for command>" } ] }',
     ...dataBlock({
-      requestId, kind: 'scope', round, maxRounds: MAX_SCOPE_ROUNDS, maxQuestions: MAX_QUESTIONS_PER_ROUND,
+      requestId, kind: 'scope', round, maxRounds, lane: laneOf(pilot), maxQuestions: MAX_QUESTIONS_PER_ROUND,
       goal: { id: pilot.goalId, name: goal.name ?? '' },
       project: project.data,
       intake: pilot.intake,
@@ -417,6 +423,52 @@ export function buildTestsPrompt(pilot: GoalPilot, contract: AcceptanceContract,
       locked: others.map((t) => ({ criterionId: t.criterionId, files: t.files.map((f) => f.path), command: t.command })),
       amending: contract.amending, feedback: contract.feedback,
       previous: previous.map((t) => ({ criterionId: t.criterionId, files: t.files.map((f) => f.path), command: t.command })),
+    }),
+  ].join('\n');
+}
+
+/**
+ * Before the tests lock (fast lane): a session that did NOT write them says whether each one
+ * really encodes its criterion. The tests then lock on its word, not on their author's.
+ */
+export function buildTestReviewPrompt(pilot: GoalPilot, contract: AcceptanceContract, requestId: string): string {
+  const goal = goalRow(pilot.goalId);
+  const brief = pilot.plan?.brief ?? pilot.brief;
+  const drafted = contract.draftTests;
+  const items = contract.criteria.filter((c) => drafted.some((t) => t.criterionId === c.id));
+  return [
+    requestHeader('test-review', requestId),
+    'You are CHECKING ACCEPTANCE TESTS for a NeonCore feature before they are locked. Another session wrote',
+    'them; you did not. Nothing has been built yet, so every test is expected to FAIL right now — that is',
+    'not what you are judging. Judge whether each test really encodes its criterion. Do NOT edit, fix,',
+    'create or delete anything: a reviewer who repairs the tests is no longer independent.',
+    '',
+    `FEATURE: ${goal.name ?? ''}`,
+    ...(brief ? [`SCOPE: ${brief.summary}`] : []),
+    '',
+    ...(contract.repoPath ? [`WHERE TO LOOK: ${contract.repoPath} — the test paths below are relative to that repository. If it is not`,
+      'the one you are in, read them from there.', ''] : []),
+    `THE CRITERIA (${items.length}):`,
+    ...criterionLines(items),
+    '',
+    'THE TESTS WRITTEN FOR THEM:',
+    ...drafted.map((t) => `- ${t.criterionId}: \`${t.command}\` [${t.files.map((f) => f.path).join(', ')}]`),
+    ...(contract.testNotes ? ['', `THE AUTHOR'S NOTES: ${contract.testNotes}`] : []),
+    '',
+    'APPROVE ONLY IF, FOR EVERY CRITERION',
+    '- the test asserts the EXACT expected result the criterion states (its concrete values), not merely',
+    '  that something exists or does not throw;',
+    '- it would FAIL if the behaviour were missing or wrong, and PASS once it is built as described —',
+    '  it does not test something else, and it cannot pass by accident;',
+    '- it tests only what the criterion says: nothing the person did not ask for is being locked in;',
+    '- its command runs that test, from the repository root.',
+    'Otherwise REJECT, and name each test that falls short and why — the person decides what happens next.',
+    '',
+    ...completion(requestId, '{ "verdict": "approve|reject", "note": "<what you checked and what you found, per criterion>" }'),
+    ...dataBlock({
+      requestId, kind: 'test-review', goal: { id: pilot.goalId, name: goal.name ?? '' }, repoPath: contract.repoPath ?? '',
+      criteria: items,
+      tests: drafted.map((t) => ({ criterionId: t.criterionId, files: t.files.map((f) => f.path), command: t.command })),
     }),
   ].join('\n');
 }

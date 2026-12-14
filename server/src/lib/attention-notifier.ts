@@ -35,7 +35,7 @@ import {
   unadvanceStep, undecideStep, executorConfigOf,
 } from './workflow-resolve.js';
 import { recoverStep } from './recovery.js';
-import { continueCoverageWork, acceptCoverage, continueBlocked } from './workflow-executor-v2.js';
+import { continueCoverageWork, acceptCoverage, continueBlocked, suiteHoldOf, rerunSuite, runSuiteOnBase } from './workflow-executor-v2.js';
 import { sendCommandToAgent } from './send-command.js';
 // The single decision path, reused rather than reimplemented. It lives under routes/ because
 // that is where a decision has always been recorded; a second copy is how the dashboard and a
@@ -49,6 +49,7 @@ import {
   getAutoResolution, isOverridable, markOverridden, OVERRIDE_WINDOW_MS,
   nudgeAllowed, NUDGE_POLICY, featureTakesDecisions, type AutonomyLevel,
 } from './autonomy.js';
+import { serverRunSql } from './server-run.js';
 
 /**
  * Action id prefixes. SHORT on purpose: button ids are capped at 100 characters and a
@@ -65,6 +66,8 @@ export const ACTION_PREFIX = {
   coverage: 'wfcover',
   /** Blocked on a person: `wfunblock:<stepId>` — "I did it, run the step again". */
   unblock: 'wfunblock',
+  /** A red suite waiting for you: `wfsuite:<stepId>:anyway` (run it anyway) or `:base` (run it on the base commit). */
+  suite: 'wfsuite',
 } as const;
 
 /** The action-id cap. Asserted in the test rather than discovered in production. */
@@ -117,6 +120,15 @@ export function actionsFor(attention: Attention): Notice['actions'] {
       ];
     case 'blocked-on-person':
       // Stopping the run stays on the dashboard: cancelling is not a one-tap from a phone.
+      // A red suite the server ran: "continue" re-runs it only if the code changed, so the two
+      // things only a person can ask for sit next to it.
+      if (!('error' in suiteHoldOf(attention.stepId))) {
+        return [
+          { id: `${ACTION_PREFIX.unblock}:${attention.stepId}`, label: 'Fixed — run again', style: 'primary' },
+          { id: `${ACTION_PREFIX.suite}:${attention.stepId}:base`, label: 'Run on base', style: 'primary' },
+          { id: `${ACTION_PREFIX.suite}:${attention.stepId}:anyway`, label: 'Run anyway', style: 'danger' },
+        ];
+      }
       return [{ id: `${ACTION_PREFIX.unblock}:${attention.stepId}`, label: 'Done — continue', style: 'primary' }];
     case 'interrupted':
       return [{ id: `${ACTION_PREFIX.recover}:${attention.stepId}`, label: 'Recover', style: 'primary' }];
@@ -237,7 +249,8 @@ export async function sweepAttention(): Promise<number> {
     `SELECT DISTINCT s.executor_id AS id
        FROM workflow_steps s JOIN workflows w ON w.id = s.workflow_id
       WHERE w.status = 'running' AND s.status = 'running'
-        AND s.executor_id != '' AND s.executor_id != '__deferred__'`,
+        AND s.executor_id != '' AND s.executor_id != '__deferred__'
+        AND NOT (${serverRunSql('s.executor_config')})`,
   ).all() as { id: string }[];
   observeChannels(executors.map((e) => e.id), hasActiveSocket);
 
@@ -583,6 +596,15 @@ export function registerAttentionActions(): void {
     if (!stepId) return reply('Malformed unblock action.');
     const r = continueBlocked(stepId);
     await reply(r.ok ? 'Unblocked — the step runs again.' : `Could not do that: ${r.error}`);
+  });
+
+  registerAction(ACTION_PREFIX.suite, async ({ payload, reply }) => {
+    const [stepId, choice] = payload.split(':');
+    if (!stepId || (choice !== 'anyway' && choice !== 'base')) return reply('Malformed suite action.');
+    const r = choice === 'base' ? runSuiteOnBase(stepId) : rerunSuite(stepId, { force: true });
+    await reply(r.ok
+      ? (choice === 'base' ? 'Running the suite on the base commit — the result lands on the step.' : 'Running the suite anyway.')
+      : `Could not do that: ${r.error}`);
   });
 
   registerAction(ACTION_PREFIX.recover, async ({ payload, reply }) => {

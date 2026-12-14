@@ -88,7 +88,7 @@ async function driveWithoutPolling(templateId: string, failGateOnce: boolean): P
       if (answered.has(key)) continue;
       answered.add(key);
       acted = true;
-      if (s.executor_type.endsWith('gate')) {
+      if (s.executor_type.endsWith('gate') || s.executor_type === 'suite') {
         const fail = failGateOnce && !judged.has(s.id);
         judged.add(s.id);
         await app.post(`/api/workflows/webhook/${s.id}/complete`, { result: fail ? 'FAIL\nnot yet' : 'PASS\nok' });

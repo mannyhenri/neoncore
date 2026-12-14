@@ -77,7 +77,7 @@ export function withStandardGate(
 ): Record<string, unknown>[] {
   if (opts.skip) return steps;
 
-  const GATE_TYPES = new Set(['quality-gate', 'review-gate']);
+  const GATE_TYPES = new Set(['quality-gate', 'review-gate', 'suite']);
   if (steps.some((s) => GATE_TYPES.has((s.executorType as string) || ''))) return steps;
 
   const WORK_TYPES = new Set(['claude-code', 'command', '']);
@@ -130,7 +130,7 @@ export function withStandardGateOnTemplateRows(
   opts: { skip?: boolean } = {},
 ): Record<string, unknown>[] {
   if (opts.skip) return rows;
-  const gateTypes = new Set(['quality-gate', 'review-gate']);
+  const gateTypes = new Set(['quality-gate', 'review-gate', 'suite']);
   if (rows.some((row) => gateTypes.has(String(row.executor_type || '')))) return rows;
 
   const configOf = (row: Record<string, unknown>) => {

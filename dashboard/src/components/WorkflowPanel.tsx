@@ -65,6 +65,7 @@ const TEMPLATE_CATEGORY: Record<string, TemplateTab> = {
   'Engineering Architecture Review':'planning',
   'CE: Phase 2 — Plan':             'planning',
   'Confer':                         'development',
+  'Fast Lane: Build to Green':      'development',
   'Bug Investigation':              'development',
   'Epic: Task by Task':             'development',
   'Epic: Two Repos':                'development',
@@ -891,6 +892,7 @@ function WorkflowRunCard({ workflow: wf, onAction, onOpen, compact, agents, temp
         } else if (s.executorType === 'quality-gate') {
           if (cfg.gateType === 'custom' && !cfg.customPrompt) promptSteps.push({ stepId: s.id, stepName: s.name, field: 'customPrompt', label: 'Custom Quality Check' });
         }
+        // A suite step has no prompt: the server runs the project's test command.
       }
 
       const { config: launchConfig, error: launchConfigError } = findWorkflowLaunchConfig(

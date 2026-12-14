@@ -1168,6 +1168,7 @@ db.exec(`
     amending TEXT NOT NULL DEFAULT '',
     approval TEXT NOT NULL DEFAULT '',
     baseline TEXT NOT NULL DEFAULT '',
+    test_review TEXT NOT NULL DEFAULT '',   -- who checked the draft tests before they locked (JSON, fast lane)
     verifications TEXT NOT NULL DEFAULT '[]',
     checklist TEXT NOT NULL DEFAULT '',
     amendments TEXT NOT NULL DEFAULT '[]',
@@ -1556,6 +1557,9 @@ for (const [table, column, decl] of [
   // engines of every participant, `[{ repoPath, agentType }]`. Empty = one cartridge, in
   // repo_path/agent_type as before. The first participant is also written to repo_path/agent_type.
   ['goal_pilot_stages', 'participants', "TEXT NOT NULL DEFAULT '[]'"],
+  // The fast lane's test check: who reviewed the draft acceptance tests before they locked
+  // (lib/acceptance-contract.ts TestReviewRecord, JSON). '' = nobody has.
+  ['acceptance_contracts', 'test_review', "TEXT NOT NULL DEFAULT ''"],
 
   // PROJECT → FEATURES (docs/FEATURES-PIPELINE.md). The hierarchy used to be goal → projects: a
   // goal was the objective and its projects were the repos serving it. It is now project →

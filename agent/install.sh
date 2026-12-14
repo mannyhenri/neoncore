@@ -74,6 +74,14 @@ post_hooks.append({
 })
 hooks['PostToolUse'] = post_hooks
 
+# PostToolUseFailure → reporter (a call that failed: the stuck detector's only failure signal)
+fail_hooks = [h for h in hooks.get('PostToolUseFailure', []) if not is_neoncore(h)]
+fail_hooks.append({
+    "matcher": "",
+    "hooks": [{"type": "command", "command": reporter_cmd}]
+})
+hooks['PostToolUseFailure'] = fail_hooks
+
 # PreToolUse → permission proxy (permissions, AskUser, PlanMode)
 pre_hooks = [h for h in hooks.get('PreToolUse', []) if not is_neoncore(h)]
 pre_hooks.append({
@@ -129,6 +137,17 @@ else
 {
   "hooks": {
     "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "NEONCORE_URL=$ORCHESTRATOR_URL ${TRUST_ENV}$HOOKS_DIR/reporter.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
       {
         "matcher": "",
         "hooks": [

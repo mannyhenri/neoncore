@@ -70,6 +70,8 @@ export const CONFER_FILL: Record<StepExecutorType, ConferFill> = {
   // mistake. So it keeps its single-judge shape and simply gets a judge.
   'quality-gate': 'single',
   'review-gate': 'single',
+  // Run by the server in the cartridge's checkout; the cartridge names the repo (and judges, where no test command is set).
+  'suite': 'single',
   // Not a no-agent step, whatever the old registries said. See the note above.
   'command': 'single',
   // Already multi-agent. Its own list wins when it has one; an unset list is what left the

@@ -345,7 +345,7 @@ function pilotRequestName(requestId: string): string {
   ).get(requestId) as { kind?: string; round?: number; name?: string } | undefined;
   if (!row) return `Goal Pilot request ${requestId.slice(0, 8)}`;
   const what = row.kind === 'scope' ? `scope (round ${row.round})`
-    : row.kind === 'tests' ? 'acceptance tests' : row.kind === 'review' ? 'checklist review' : row.kind === 'report' ? 'report summary' : 'pipeline';
+    : row.kind === 'tests' ? 'acceptance tests' : row.kind === 'review' ? 'checklist review' : row.kind === 'test-review' ? 'test check' : row.kind === 'report' ? 'report summary' : 'pipeline';
   return `Goal Pilot · ${what} · ${libelleContexte(row.name || '')}`;
 }
 

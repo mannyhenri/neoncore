@@ -64,6 +64,9 @@ export interface EpicCheck {
   /** The command's output (last 8000 chars), or the reason for a carried-forward checklist verdict. */
   output: string;
   durationMs: number;
+  /** Not executed now: an earlier run of this command passed on the identical code (lib/check-results.ts). */
+  reused?: boolean;
+  reusedFrom?: string;
 }
 
 export interface EpicQaRun {

@@ -37,6 +37,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { randomUUID } from 'crypto';
 import { RUN_REPORT_RESULT_MAX_CHARS, RUN_REPORT_TOTAL_MAX_CHARS } from './context-budget.js';
 import { STEP_X, STEP_SPACING_Y } from './workflow-layout.js';
+import { FAST_LANE_TEMPLATE } from './templates/fast-lane.js';
 
 export const REPORT_STEP_NAME = 'Workflow Completion Report';
 
@@ -135,7 +136,7 @@ scope = "<n>/8 fields filled"; verify = the commands you ran, with their real ou
 /** A run with at most this many agent steps (besides the report) gets the compact report spec. */
 export const SMALL_RUN_STEPS = 3;
 
-const AGENT_STEP_TYPES = new Set(['claude-code', 'command', '', 'quality-gate', 'review-gate', 'confer', 'deliberation']);
+const AGENT_STEP_TYPES = new Set(['claude-code', 'command', '', 'quality-gate', 'review-gate', 'suite', 'confer', 'deliberation']);
 
 /**
  * The report instructions to send for this run: the compact spec for a small run, else as stored.
@@ -283,6 +284,9 @@ function addReportSteps(db: DatabaseType): number {
       'SELECT id, executor_type, executor_id, executor_config, depends_on, position_y FROM workflow_steps WHERE workflow_id = ?',
     ).all(tpl.id) as Record<string, unknown>[];
     if (rows.length === 0) continue;
+    // The fast lane has no report step: NeonCore runs its locked tests and its suite itself, and
+    // that output is the report (lib/templates/fast-lane.ts).
+    if (tpl.name === FAST_LANE_TEMPLATE) continue;
 
     const parsed = rows.map((r) => {
       let cfg: Record<string, unknown> = {};

@@ -99,7 +99,8 @@ async function contractPilot(opts: { criteria?: unknown[]; templates?: string[];
   const repo = opts.repo ?? tmpRepo();
   const agent = cartridge(repo, { type: opts.agentType ?? 'claude' });
   const c = await post('/api/goal-pilots', {
-    intake: { goal: `Expenses ${++n}`, context: 'c', workType: opts.workType ?? 'feature', done: 'd', involvement: opts.involvement ?? 'hands-on' }, plannerAgentId: agent,
+    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
+    intake: { goal: `Expenses ${++n}`, context: 'c', workType: opts.workType ?? 'feature', done: 'd', involvement: opts.involvement ?? 'hands-on', lane: 'pipeline' }, plannerAgentId: agent,
   });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;

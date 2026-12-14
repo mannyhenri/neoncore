@@ -216,8 +216,13 @@ export interface CheckResult {
   passed: boolean;
   timedOut: boolean;
   output: string;
+  /** Time spent on it NOW — 0 when `reused`. */
   durationMs: number;
   at: string;
+  /** Not executed: an earlier run of this command PASSED on the identical code (lib/check-results.ts). The output is that run's. */
+  reused?: boolean;
+  /** When that earlier run happened. */
+  reusedFrom?: string;
 }
 
 export interface BaselineRun {
@@ -274,6 +279,23 @@ export interface Amendment {
   version: number;
 }
 
+/**
+ * Who checked the draft tests before they locked (the fast lane): never the session that wrote them.
+ * `sameEngine` says the reviewer ran on the author's engine — a fresh session, but not a second
+ * opinion from a different model; the project decides whether that may lock by itself
+ * (lib/project-checks.ts `sameEngineAutoLock`).
+ */
+export interface TestReviewRecord {
+  reviewerAgentId: string;
+  /** "Engine · repo", as the person reads it. */
+  reviewerName: string;
+  engine: string;
+  sameEngine: boolean;
+  verdict: 'approve' | 'reject';
+  note: string;
+  at: string;
+}
+
 export interface AcceptanceContract {
   id: string;
   pilotId: string;
@@ -300,6 +322,8 @@ export interface AcceptanceContract {
   /** `auto`: requested by NeonCore itself (not hands-on) — locks on a red baseline, asks otherwise. */
   approval: { requestedAt: string; confirmPassing: boolean; blocked: string; auto?: boolean } | null;
   baseline: BaselineRun | null;
+  /** The independent check of the CURRENT draft tests; null until a reviewer answered (reset with every new draft). */
+  testReview: TestReviewRecord | null;
   verifications: Verification[];
   checklist: ChecklistReview | null;
   amendments: Amendment[];
@@ -336,6 +360,7 @@ function rowToContract(row: Record<string, unknown>): AcceptanceContract {
     amending: parse<AcceptanceContract['amending']>(row.amending, null),
     approval: parse<AcceptanceContract['approval']>(row.approval, null),
     baseline: parse<BaselineRun | null>(row.baseline, null),
+    testReview: parse<TestReviewRecord | null>(row.test_review, null),
     verifications: parse<Verification[]>(row.verifications, []),
     checklist: parse<ChecklistReview | null>(row.checklist, null),
     amendments: parse<Amendment[]>(row.amendments, []),
@@ -362,6 +387,7 @@ const COLUMNS: Record<string, { col: string; json: boolean }> = {
   amending: { col: 'amending', json: true },
   approval: { col: 'approval', json: true },
   baseline: { col: 'baseline', json: true },
+  testReview: { col: 'test_review', json: true },
   verifications: { col: 'verifications', json: true },
   checklist: { col: 'checklist', json: true },
   amendments: { col: 'amendments', json: true },

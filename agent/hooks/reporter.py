@@ -24,7 +24,7 @@ from _fleet import auth_headers
 ORCHESTRATOR_URL = os.environ.get("NEONCORE_URL", "http://localhost:4040")
 
 # Hook events that mean the agent is acting (server WORKING_EVENTS, in Claude Code's hook names).
-WORKING_HOOKS = {"UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
+WORKING_HOOKS = {"UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop"}
 
 # Which engine these hooks report for. Every payload carries it, because a repo can
 # hold a Claude cartridge and a Codex cartridge at once and the server has to tell
@@ -84,6 +84,11 @@ def main():
     # Claude Code sends the output as `tool_response`; `tool_result` is the legacy name.
     tool_result = d.get("tool_response", d.get("tool_result", {}))
     hook_event = d.get("hook_event_name", "")
+    # A call that FAILED arrives as its own event with the error text, not a tool_response. The
+    # event name is the failure signal the stuck detector reads (server/src/stuck-detector.ts):
+    # it never guesses failure from what a successful call printed.
+    if hook_event == "PostToolUseFailure":
+        tool_result = {"error": str(d.get("error", "")), "interrupted": bool(d.get("is_interrupt"))}
     transcript_path = d.get("transcript_path", "")
     machine = get_machine_name()
 

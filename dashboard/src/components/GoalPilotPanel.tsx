@@ -21,6 +21,9 @@ import { celebrateFeature } from '../lib/celebrate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CoverageChoice, BlockedChoice, blockedAsk, RunProgressModal } from './RunProgress';
 import { BackgroundWork } from './BackgroundWork';
+import { SuiteHold } from './SuiteStep';
+import { LaneChoice, StageAttempts } from './FastLane';
+import { ledgerApi } from '../lib/ledgerApi';
 import { api } from '../lib/api';
 import { useSocket } from '../hooks/useSocket';
 import { WorkflowCanvasEditor } from './WorkflowCanvasEditor';
@@ -186,12 +189,14 @@ export function GoalPilotIntake({ agents, goal, projectId, preferRepos, onCreate
       {/* The required questions up front; the optional ones one click away, opened by themselves
           when any of them already has an answer (a feature that carries a date or a budget). */}
       {meta.intakeQuestions.filter((q) => q.required).map(renderQuestion)}
+      {/* The lane decides how much happens before any code: said here, not behind "More detail". */}
+      <LaneChoice meta={meta} workType={values.workType ?? ''} value={values.lane ?? ''} onChange={(v) => set('lane', v)} />
       <details className="group rounded-xl border border-white/[0.08] bg-gl-code/60" open={optionalOpen}>
         <summary className="cursor-pointer select-none px-3.5 py-2.5 text-[13px] text-gray-300 hover:text-gray-100">
           More detail <span className="text-gray-500">— who it is for, what must not change, target date, budget (optional)</span>
         </summary>
         <div className="px-3.5 pb-3.5 space-y-4">
-          {meta.intakeQuestions.filter((q) => !q.required).map(renderQuestion)}
+          {meta.intakeQuestions.filter((q) => !q.required && !(q.key === 'lane' && meta.lanes?.length)).map(renderQuestion)}
         </div>
       </details>
 
@@ -926,6 +931,11 @@ function StageRow({ pilot, stage, index, agent, onOpenRun, onChanged }: {
   const repoName = stage.repoPath.split(/[\\/]/).pop();
   const kindBadge = stage.kind === 'acceptance' ? '⚖ acceptance tests' : stage.kind === 'review' ? '⚖ independent review' : `⇉ ${stage.template}`;
   const checking = stage.status === 'verifying';
+  // The attention a click right here settles, shown in place of the plain "needs you" line.
+  const inlineChoice = stage.attention?.stepId && stage.runId
+    ? stage.attention.reason === 'blocked-on-person' ? 'blocked' as const
+      : stage.attention.reason === 'tasks-outstanding' ? 'coverage' as const : null
+    : null;
 
   return (
     <div className={`rounded-xl border px-3.5 py-3 ${stage.status === 'running' ? 'border-[rgba(124,108,255,0.5)] bg-[rgba(124,108,255,0.1)]' : 'border-white/[0.08] bg-gl-code/60'}`}>
@@ -940,7 +950,7 @@ function StageRow({ pilot, stage, index, agent, onOpenRun, onChanged }: {
                 ? `worked together by ${team.join(' + ')}`
                 : stage.agentName || (stage.kind === 'review' ? 'a cartridge that did not do the work' : `${ENGINE_LABEL[stage.agentType] ?? stage.agentType} · ${repoName}`)}
             </span>
-            {stage.attempts > 1 && <span className="text-[11px] text-gray-500">attempt {stage.attempts}</span>}
+            <StageAttempts stage={stage} />
           </div>
           {(stage.skipSteps?.length ?? 0) > 0 && (
             <p data-skip-steps className="text-[12px] text-gray-500 mt-0.5">Leaves out: {stage.skipSteps!.join(' · ')}</p>
@@ -955,10 +965,30 @@ function StageRow({ pilot, stage, index, agent, onOpenRun, onChanged }: {
               <span className="text-[11px] text-gray-500">{stage.progress!.completed}/{stage.progress!.total} steps{stage.runStatus === 'paused' ? ' · paused' : ''}</span>
             </div>
           )}
-          {stage.attention && (
+          {stage.attention && !inlineChoice && (
             <div className="mt-2 text-[13px] text-amber-200 bg-amber-900/25 border border-amber-700/40 rounded-md px-2.5 py-1.5">
               <span className="uppercase tracking-wider text-[11px] text-amber-400/90 mr-1.5">needs you · {stage.attention.reason.replace('-', ' ')}</span>
               {stage.attention.detail}
+            </div>
+          )}
+          {/* A held step is the one kind of "needs you" a single click settles — no reason to send
+              the person into the canvas for it. Decisions and questions need the run's own UI.
+              It sits in this column, full width, under the stage: in the narrow button column a
+              long ask stretched that column across the row and crushed the stage's title. */}
+          {inlineChoice === 'blocked' && (
+            <div data-stage-choice className="mt-2">
+              {/* A red full suite has its own answers (run on base, run anyway); any other hold keeps the generic one. */}
+              <SuiteHold compact workflowId={stage.runId} stepId={stage.attention!.stepId} ask={blockedAsk(stage.attention!.detail)} onDone={onChanged}>
+                <BlockedChoice compact workflowId={stage.runId} stepId={stage.attention!.stepId} ask={blockedAsk(stage.attention!.detail)} onDone={onChanged} />
+              </SuiteHold>
+            </div>
+          )}
+          {/* Tasks still open and no further progress: keep working, or accept — never decided
+              for you (server lib/coverage-loop.ts). */}
+          {inlineChoice === 'coverage' && (
+            <div data-stage-choice className="mt-2 space-y-1.5">
+              <p className="text-[13px] text-amber-200">{stage.attention!.detail}</p>
+              <CoverageChoice compact workflowId={stage.runId} stepId={stage.attention!.stepId} onDone={onChanged} />
             </div>
           )}
           {stage.status === 'running' && <BackgroundWork agent={agent} className="mt-1.5" />}
@@ -995,16 +1025,6 @@ function StageRow({ pilot, stage, index, agent, onOpenRun, onChanged }: {
           {error && <p className="text-[13px] text-amber-300 mt-1">{error}</p>}
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
-          {/* A held step is the one kind of "needs you" a single click settles — no reason to send
-              the person into the canvas for it. Decisions and questions need the run's own UI. */}
-          {/* Tasks still open and no further progress: keep working, or accept — never decided
-              for you (server lib/coverage-loop.ts). */}
-          {stage.attention?.reason === 'tasks-outstanding' && stage.attention.stepId && stage.runId && (
-            <CoverageChoice compact workflowId={stage.runId} stepId={stage.attention.stepId} onDone={onChanged} />
-          )}
-          {stage.attention?.reason === 'blocked-on-person' && stage.attention.stepId && stage.runId && (
-            <BlockedChoice compact workflowId={stage.runId} stepId={stage.attention.stepId} ask={blockedAsk(stage.attention.detail)} onDone={onChanged} />
-          )}
           {stage.runId && (
             <button onClick={() => setProgressOpen(true)} title="The run's progress document and what the engine has seen"
               className="text-[12px] px-2 py-1 rounded border border-white/10 text-sky-300 hover:bg-white/5">
@@ -1029,6 +1049,14 @@ function StageRow({ pilot, stage, index, agent, onOpenRun, onChanged }: {
           {live && checking && stage.verifyState === 'error' && (
             <button disabled={busy} onClick={() => act(() => api.verifyGoalPilotStageAgain(pilot.id, stage.id))} className="text-[12px] px-2 py-1 rounded border border-sky-600/50 text-sky-200 hover:bg-sky-900/30 disabled:opacity-40">
               Check again
+            </button>
+          )}
+          {/* The same check, but nothing answered from an earlier pass on the identical code: every test executes. */}
+          {live && checking && stage.verifyState === 'error' && (
+            <button data-verify-force disabled={busy} onClick={() => act(() => ledgerApi.verifyStage(pilot.id, stage.id, { force: true }))}
+              title="Check again does not run a test whose code has not changed since it last passed. This executes every one."
+              className="text-[12px] px-2 py-1 rounded border border-white/10 text-gray-400 hover:text-gray-200 disabled:opacity-40">
+              Run anyway
             </button>
           )}
           {live && ['failed', 'cancelled', 'waiting'].includes(stage.status) && (

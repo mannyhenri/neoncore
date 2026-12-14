@@ -107,7 +107,8 @@ router.post('/features/:goalId/run-epic', handle((req) => runEpicQa(id(req, 'goa
 
 // EPIC QA FOR ANY PROJECT (lib/qa/epic-acceptance.ts): the locked tests of every feature + the QA command.
 router.get('/epics/:epicId', handle((req) => ({ run: latestEpicRun(id(req, 'epicId')), current: epicQaRunSummary(id(req, 'epicId')) })));
-router.post('/epics/:epicId/run', handle((req) => startEpicQa(id(req, 'epicId'))));
+// `force`: "run anyway" — execute every command even where a pass on the identical code is on record.
+router.post('/epics/:epicId/run', handle((req) => startEpicQa(id(req, 'epicId'), { force: req.body?.force === true })));
 
 // evidence
 router.get('/evidence/:runId/*', handle((req, res) => {

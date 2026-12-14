@@ -75,7 +75,7 @@ test('tasks open: back to a fresh confer, told exactly what is left, with rounds
   if (named(runId, 'Confer & Build').status === 'pending') { tickWorkflowsOnce(); await settle(); }
   assert.equal(named(runId, 'Confer & Build').status, 'running', 'the run was not sent back to the confer');
   assert.ok(['pending', 'running'].includes(named(runId, 'Verify Coverage').status), 'Verify will not check again');
-  assert.equal(named(runId, 'Work Standard Check').status, 'pending', 'the run went on with a task open');
+  assert.equal(named(runId, 'Full Suite').status, 'pending', 'the run went on with a task open');
 
   assert.equal(confers(), before + 1, 'no new confer session started');
   const session = db.prepare('SELECT task, build_rounds FROM confer_sessions ORDER BY rowid DESC LIMIT 1').get() as { task: string; build_rounds: number };
@@ -90,7 +90,7 @@ test('every task done: no loop — the run goes on', async () => {
   const { runId } = runAtVerify();
   await verify(runId, 'COVERAGE: 3/3 · 0 never claimed · 0 blocked');
   assert.equal(named(runId, 'Confer & Build').status, 'completed', 'a finished epic was sent round again');
-  assert.notEqual(named(runId, 'Work Standard Check').status, 'pending', 'the run did not go on');
+  assert.notEqual(named(runId, 'Full Suite').status, 'pending', 'the run did not go on');
   assert.equal(workflowNeedsAttention(runId), null);
   db.prepare("UPDATE workflows SET status = 'completed' WHERE id = ?").run(runId);
 });
@@ -106,7 +106,7 @@ test('no progress since the last pass: the run HOLDS for a person — and no aut
   assert.equal(att?.reason, 'tasks-outstanding', `expected a hold, got ${JSON.stringify(att)}`);
   assert.match(att!.detail, /1 of 3 task\(s\) are still open/);
   tickWorkflowsOnce(); await settle();
-  assert.equal(named(runId, 'Work Standard Check').status, 'pending', 'a held run went on by itself');
+  assert.equal(named(runId, 'Full Suite').status, 'pending', 'a held run went on by itself');
   for (const level of ['manual', 'advance', 'full'] as const) {
     assert.equal(canAutoResolve(level, 'tasks-outstanding'), false, `"${level}" autonomy could accept open tasks for you`);
   }
@@ -136,7 +136,7 @@ test('"Keep working" goes back to the confer; "Accept as is" lets the run go on'
     const held = named(runId, 'Verify Coverage');
     assert.deepEqual(acceptCoverage(held.id), { ok: true });
     tickWorkflowsOnce(); await settle();
-    assert.notEqual(named(runId, 'Work Standard Check').status, 'pending', 'Accept as is did not let the run go on');
+    assert.notEqual(named(runId, 'Full Suite').status, 'pending', 'Accept as is did not let the run go on');
     assert.ok((cfgOf(runId, 'Verify Coverage')._coverageAccepted as { done: number }).done === 2, 'the acceptance is not on record');
     assert.equal(workflowNeedsAttention(runId)?.reason === 'tasks-outstanding', false);
     db.prepare("UPDATE workflows SET status = 'completed' WHERE id = ?").run(runId);

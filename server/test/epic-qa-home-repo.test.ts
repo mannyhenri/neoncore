@@ -22,12 +22,13 @@ import { latestEpicRun } from '../src/lib/qa/epic-qa-store.js';
 installStubIO();
 const asked: string[] = [];
 setRepoAccessForTests((repoPath: string): RepoAccess => {
-  asked.push(repoPath);
+  // Where the checks RUN. (A feature's other repos are also asked for their fingerprint — a read
+  // that runs nothing, lib/check-results.ts — and that is not what this file is about.)
   return {
     where: 'local', label: 'this machine',
-    async readFiles(paths) { return paths.map((p) => ({ path: p, exists: false, sha256: '', content: '' })); },
+    async readFiles(paths) { asked.push(repoPath); return paths.map((p) => ({ path: p, exists: false, sha256: '', content: '' })); },
     async writeFile() { /* never */ },
-    async run() { return { exitCode: 0, timedOut: false, output: 'ok', durationMs: 1 }; },
+    async run() { asked.push(repoPath); return { exitCode: 0, timedOut: false, output: 'ok', durationMs: 1 }; },
   } as RepoAccess;
 });
 

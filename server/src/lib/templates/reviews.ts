@@ -395,8 +395,8 @@ Coverage score: N/10 — [why]
 
     step(wfId, s6, 'Verify Fix',
       'Run the full test suite and confirm the bug no longer reproduces.',
-      300, 780, 'quality-gate',
-      { ...gate('test'), routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s5 }], maxCycles: 2 }, [s5]);
+      300, 780, 'suite',
+      { ...gate('test'), fallbackGate: 'test', routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s5 }], maxCycles: 2 }, [s5]);
 
     step(wfId, s7, 'Capture Learnings',
       'Save bug root cause and fix pattern to project learnings.',

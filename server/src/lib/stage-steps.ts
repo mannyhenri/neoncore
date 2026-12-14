@@ -21,7 +21,7 @@ import { isReportStep, REPORT_STEP_NAME } from './workflow-report.js';
 
 type StepRow = Record<string, unknown>;
 
-const NEVER_TYPES = new Set(['confer', 'deliberation', 'decision', 'quality-gate', 'review-gate']);
+const NEVER_TYPES = new Set(['confer', 'deliberation', 'decision', 'quality-gate', 'review-gate', 'suite']);
 const norm = (name: string) => name.trim().toLowerCase();
 
 function depsOf(s: StepRow): string[] {

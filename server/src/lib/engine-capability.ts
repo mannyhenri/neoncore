@@ -228,6 +228,10 @@ export const FUNCTIONS: AgentFunction[] = [
   f('claude-code', 'T4', 'interactive', 'executorType'),
   f('review-gate', 'T5', 'batch', 'executorType'),
   f('quality-gate', 'T5', 'batch', 'executorType'),
+  // The server runs the project's test command itself, with no model — but the step is also the
+  // gate it stands in for (no test command) and the audit that follows a green suite, so whoever is
+  // named on it must be able to judge.
+  f('suite', 'T5', 'batch', 'executorType'),
   f('deliberation', 'T5', 'batch', 'executorType'),
   // A confer step runs the confer conductor, so it needs whatever a confer participant needs.
   f('confer', 'T5', 'batch', 'executorType'),

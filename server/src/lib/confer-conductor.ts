@@ -85,7 +85,7 @@ function lastToolCallMs(agentIds: string[]): number {
   if (agentIds.length === 0) return 0;
   const ph = agentIds.map(() => '?').join(',');
   const row = db.prepare(
-    `SELECT MAX(timestamp) AS t FROM activity WHERE event_type = 'PostToolUse' AND agent_id IN (${ph})`,
+    `SELECT MAX(timestamp) AS t FROM activity WHERE event_type IN ('PostToolUse', 'PostToolUseFailure') AND agent_id IN (${ph})`,
   ).get(...agentIds) as { t?: string | null } | undefined;
   const t = Date.parse(row?.t || '');
   return Number.isNaN(t) ? 0 : t;

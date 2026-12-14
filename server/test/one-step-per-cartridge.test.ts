@@ -30,7 +30,7 @@ let app: WorkflowApp;
 before(async () => { app = await startWorkflowApp('one-step-agent'); });
 after(() => app.close());
 
-const AGENT_TYPES = new Set(['claude-code', 'command', 'quality-gate', 'review-gate']);
+const AGENT_TYPES = new Set(['claude-code', 'command', 'quality-gate', 'review-gate', 'suite']);
 
 /** Templates with a stage of two or more agent steps sharing the same dependencies. */
 function templatesWithParallelStages(): Array<{ id: string; name: string }> {
@@ -71,7 +71,7 @@ async function drive(runId: string, agents: string[]): Promise<{ maxRunningPerAg
       await app.post(`/api/workflows/v2/${runId}/steps/${s.id}/decide`, { optionId: cfg.options[0].id });
     }
     for (const s of running) {
-      const gate = s.executor_type.endsWith('gate');
+      const gate = s.executor_type.endsWith('gate') || s.executor_type === 'suite';
       const cfg = JSON.parse(s.executor_config);
       // Every count this step owes — counts other steps read from it, and a coverage step's own.
       const owed = countsOwed({ name: s.name, config: cfg }, loopCountRequirements(s.name, all.map((x) => ({ name: x.name, config: JSON.parse(x.executor_config) }))))

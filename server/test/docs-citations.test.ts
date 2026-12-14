@@ -64,7 +64,7 @@ test('every symbol the plan claims exists is really there', () => {
   // The load-bearing claims of the plan: if any of these are gone, the sequencing is wrong.
   const CLAIMS: { file: string; symbol: string }[] = [
     { file: 'server/src/lib/resolve-agent.ts', symbol: 'agentIdForRepoAndType' },
-    { file: 'server/src/stuck-detector.ts', symbol: 'ERROR_PATTERNS' },
+    { file: 'server/src/stuck-detector.ts', symbol: 'FAILURE_EVENTS' },
     { file: 'server/src/stuck-detector.ts', symbol: 'analyzeAgent' },
     { file: 'server/src/lib/workflow-executor-v2.ts', symbol: 'review-gate' },
     { file: 'server/src/lib/workflow-executor-v2.ts', symbol: 'quality-gate' },

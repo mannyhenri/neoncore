@@ -33,7 +33,8 @@ import db from '../db.js';
 import { featureStageProblem } from './feature-stages.js';
 import { randomUUID } from 'crypto';
 import { availableTemplates, templateIdForName } from './goal-decomposition.js';
-import { type Criterion, type FeatureSize, normalizeCriteria, acceptedCriteria, criteriaText, deleteContract, FEATURE_SIZES, DEFAULT_FEATURE_SIZE, featureSize, overBudget } from './acceptance-contract.js';
+import { type Criterion, type FeatureSize, normalizeCriteria, acceptedCriteria, criteriaText, deleteContract, FEATURE_SIZES, DEFAULT_FEATURE_SIZE, featureSize, overBudget, TESTABLE_WORK_TYPES } from './acceptance-contract.js';
+import { FAST_LANE_TEMPLATE, FAST_LANE_MAX_ATTEMPTS } from './templates/fast-lane.js';
 import { skippableStepNames } from './stage-steps.js';
 
 // ── registries ────────────────────────────────────────────────────────────────
@@ -74,6 +75,26 @@ export type Involvement = (typeof INVOLVEMENT_LEVELS)[number]['value'];
 
 export function involvementOf(v: unknown): (typeof INVOLVEMENT_LEVELS)[number] {
   return INVOLVEMENT_LEVELS.find((l) => l.value === v) ?? INVOLVEMENT_LEVELS[1];
+}
+
+/**
+ * THE LANE a feature travels. `fast` is the default for anything a test can decide:
+ * criteria → locked tests → build to green → suite → done, one round of scoping questions, no
+ * planner-proposed pipeline. `pipeline` is the explicit choice: the planner proposes workflow
+ * stages and everything behaves as it did before lanes existed.
+ */
+export const LANES: ChoiceOption[] = [
+  { value: 'fast', label: 'Fast lane', hint: 'Criteria → locked tests → build until they pass → full suite. One round of questions. The default for a new feature.' },
+  { value: 'pipeline', label: 'Full pipeline', hint: 'The planner proposes a pipeline of workflows (plan, build, review, QA…) and you accept it. Slower, for work that needs the stages.' },
+];
+export type Lane = 'fast' | 'pipeline';
+export { FAST_LANE_TEMPLATE, FAST_LANE_MAX_ATTEMPTS };
+/** Rounds of scoping questions on the fast lane unless the person asks for more. */
+export const FAST_LANE_SCOPE_ROUNDS = 1;
+
+/** The lane a NEW feature of this work type takes when the person does not say. */
+export function defaultLane(workType: unknown): Lane {
+  return TESTABLE_WORK_TYPES.has(String(workType ?? '')) ? 'fast' : 'pipeline';
 }
 
 export interface IntakeQuestion {
@@ -130,6 +151,16 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
     key: 'involvement', label: 'How involved do you want to be while it runs?', kind: 'choice', required: true,
     help: 'You can change a single run\'s posture later from its card.',
     options: INVOLVEMENT_LEVELS.map(({ value, label, hint }) => ({ value, label, hint })),
+  },
+  {
+    key: 'lane', label: 'Which lane?', kind: 'choice', required: false,
+    help: 'Leave it empty for the default: the fast lane for anything a test can decide, the full pipeline otherwise.',
+    options: LANES,
+  },
+  {
+    key: 'scopeRounds', label: 'Rounds of scoping questions, at most', kind: 'choice', required: false,
+    help: `Leave it empty for the default: ${FAST_LANE_SCOPE_ROUNDS} on the fast lane, up to 4 on the full pipeline.`,
+    options: [1, 2, 3, 4].map((n) => ({ value: String(n), label: `${n} round${n === 1 ? '' : 's'}`, hint: '' })),
   },
 ];
 
@@ -333,13 +364,13 @@ export interface ReportSummary {
 }
 
 /** Every kind of request a pipeline sends a cartridge — the registry tests iterate. */
-export const PILOT_REQUEST_KINDS = ['scope', 'pipeline', 'report', 'tests', 'review'] as const;
+export const PILOT_REQUEST_KINDS = ['scope', 'pipeline', 'report', 'tests', 'review', 'test-review'] as const;
 export type PilotRequestKind = (typeof PILOT_REQUEST_KINDS)[number];
 
 export interface PilotRequest {
   id: string;
   pilotId: string;
-  /** scope/pipeline/report go to the planner; tests to the test writer; review to the checklist reviewer. */
+  /** scope/pipeline/report go to the planner; tests to the test writer; review to the checklist reviewer; test-review to whoever checks the tests before they lock. */
   kind: PilotRequestKind;
   round: number;
   status: 'pending' | 'ready' | 'failed' | 'superseded';
@@ -379,6 +410,30 @@ export interface GoalPilot {
   /** The goal report, once built (lib/goal-pilot-report.ts GoalReport). */
   report: Record<string, unknown> | null;
   reportAt: string | null;
+}
+
+/**
+ * The pilot's lane. Only a pilot whose intake SAYS `fast` is on the fast lane: the route writes the
+ * default into the intake when a feature is created (routes/goal-pilots.ts), so a pilot from before
+ * lanes existed — or a row created without the route — stays the explicit pipeline it always was.
+ */
+export function laneOf(pilot: Pick<GoalPilot, 'intake'>): Lane {
+  return pilot.intake.lane === 'fast' ? 'fast' : 'pipeline';
+}
+
+/**
+ * How many rounds of scoping QUESTIONS this pilot may be asked before a brief is required: what
+ * the person asked for, else one on the fast lane and MAX_SCOPE_ROUNDS on a pipeline.
+ */
+export function scopeRoundsOf(pilot: Pick<GoalPilot, 'intake'>): number {
+  const asked = Number(pilot.intake.scopeRounds);
+  if (Number.isInteger(asked) && asked >= 1) return Math.min(asked, MAX_SCOPE_ROUNDS);
+  return laneOf(pilot) === 'fast' ? FAST_LANE_SCOPE_ROUNDS : MAX_SCOPE_ROUNDS;
+}
+
+/** A workflow stage that is built to green: the fast-lane template on a fast-lane pilot. */
+export function isFastLaneStage(pilot: Pick<GoalPilot, 'intake'>, stage: Pick<PilotStage, 'kind' | 'template'>): boolean {
+  return laneOf(pilot) === 'fast' && stage.kind === 'workflow' && stage.template === FAST_LANE_TEMPLATE;
 }
 
 export class PilotError extends Error {
@@ -772,8 +827,22 @@ export function failRequest(id: string, error: string): void {
     .run(error, now(), id);
   const req = getRequest(id);
   if (!req) return;
-  const who = req.kind === 'tests' ? 'The acceptance-test request' : req.kind === 'review' ? 'The checklist review request' : 'The planner request';
+  const who = req.kind === 'tests' ? 'The acceptance-test request' : req.kind === 'review' ? 'The checklist review request'
+    : req.kind === 'test-review' ? 'The test check request' : 'The planner request';
   setAttention(req.pilotId, `${who} failed: ${error}`);
+}
+
+/** The fast lane's whole plan: one stage, built until the locked tests and the suite are green. */
+export function fastLaneProposal(): PipelineProposal {
+  return {
+    message: `Fast lane: the acceptance tests are written and locked first, then one build runs until they pass (up to ${FAST_LANE_MAX_ATTEMPTS} attempts) and NeonCore runs the full suite.`,
+    stages: [{
+      key: 's1', template: FAST_LANE_TEMPLATE, title: 'Build to green',
+      why: 'One build stage judged by the locked acceptance tests and the full suite — no separate plan, review or report stages.',
+      focus: '', optional: false, skipSteps: [],
+    }],
+    alternatives: [],
+  };
 }
 
 // ── transitions driven by the planner ─────────────────────────────────────────
@@ -832,7 +901,7 @@ export function submitPlannerResult(requestId: string, raw: unknown): SubmitOutc
       .run(status, JSON.stringify(result ?? null), JSON.stringify(notes), error, now(), req.id);
   };
 
-  if (req.kind === 'tests' || req.kind === 'review') {
+  if (req.kind === 'tests' || req.kind === 'review' || req.kind === 'test-review') {
     throw new PilotError('acceptance submissions are handled by lib/acceptance-runner.ts', 500);
   }
 
@@ -850,10 +919,13 @@ export function submitPlannerResult(requestId: string, raw: unknown): SubmitOutc
       // Not recorded as a failure: the planner is told why and may submit again.
       throw new PilotError(`submission rejected: ${out.error}${out.notes.length ? ` (${out.notes.join('; ')})` : ''}`, 422);
     }
-    if (out.value.status === 'questions' && pilot.rounds.length >= MAX_SCOPE_ROUNDS) {
-      throw new PilotError(`submission rejected: ${MAX_SCOPE_ROUNDS} rounds of questions have been asked — submit status "complete" with a brief, and list anything still open under assumptions`, 422);
+    const maxRounds = scopeRoundsOf(pilot);
+    if (out.value.status === 'questions' && pilot.rounds.length >= maxRounds) {
+      throw new PilotError(`submission rejected: ${maxRounds} round${maxRounds === 1 ? '' : 's'} of questions ${maxRounds === 1 ? 'has' : 'have'} been asked — submit status "complete" with a brief, and list anything still open under assumptions`, 422);
     }
     const v = out.value;
+    // Without the template there is nothing to build on: fall back to asking the planner.
+    const fastLane = laneOf(pilot) === 'fast' && !!templateIdForName(FAST_LANE_TEMPLATE);
     const tx = db.transaction(() => {
       finish('ready', v, out.notes, '');
       if (v.status === 'questions') {
@@ -863,13 +935,18 @@ export function submitPlannerResult(requestId: string, raw: unknown): SubmitOutc
         }];
         db.prepare(`UPDATE goal_pilots SET rounds = ?, phase = 'clarifying', attention = '', updated_at = ? WHERE id = ?`)
           .run(JSON.stringify(rounds), now(), pilot.id);
+      } else if (fastLane) {
+        // The fast lane has ONE shape, so nobody is asked to propose it: the brief and its plan
+        // arrive together, and the person accepts both as they would a planner's proposal.
+        db.prepare(`UPDATE goal_pilots SET brief = ?, criteria = ?, proposal = ?, phase = 'proposed', attention = '', updated_at = ? WHERE id = ?`)
+          .run(JSON.stringify(v.brief), JSON.stringify(v.criteria), JSON.stringify(fastLaneProposal()), now(), pilot.id);
       } else {
         db.prepare(`UPDATE goal_pilots SET brief = ?, criteria = ?, phase = 'planning', attention = '', updated_at = ? WHERE id = ?`)
           .run(JSON.stringify(v.brief), JSON.stringify(v.criteria), now(), pilot.id);
       }
     });
     tx();
-    return { request: getRequest(req.id)!, pilot: getPilot(pilot.id)!, needsPipeline: v.status === 'complete' };
+    return { request: getRequest(req.id)!, pilot: getPilot(pilot.id)!, needsPipeline: v.status === 'complete' && !fastLane };
   }
 
   const out = normalizePipelineResult(raw, { size: pilot.brief?.size });

@@ -56,9 +56,9 @@ import {
   type GoalPilot, type PilotStage, type PilotRequest, type Staffing, type StageStatus, type FeatureWorkspace,
   PilotError, BRIEF_FIELDS, getPilot, getStage, getRequest, requestPrompt, stagesOf, requestsOf, pilotsInPhase, pilotsForGoal,
   createRequestRow, setRequestPrompt, failRequest, setPhase, setAttention, updateStage,
-  involvementOf, templateIdForName, answerText, PLANNER_KINDS,
+  involvementOf, templateIdForName, answerText, PLANNER_KINDS, laneOf, isFastLaneStage, FAST_LANE_MAX_ATTEMPTS,
 } from './goal-pilot.js';
-import { buildScopePrompt, buildPipelinePrompt, buildReportPrompt, buildTestsPrompt, buildReviewPrompt } from './goal-pilot-prompts.js';
+import { buildScopePrompt, buildPipelinePrompt, buildReportPrompt, buildTestsPrompt, buildReviewPrompt, buildTestReviewPrompt } from './goal-pilot-prompts.js';
 import { getContract, createContract, testCriteria, checklistCriteria, contractBlocksWork } from './acceptance-contract.js';
 import {
   driveContract, verifyStage, advanceReviewStage, waiveTests, resetTestsRequest, contractView, type ContractView,
@@ -154,12 +154,14 @@ export function dispatchPlannerRequest(pilotId: string, kind: PilotRequest['kind
   if (!cartridgeExists(agentId)) return fail(planner ? 'the planner cartridge no longer exists — pick another one and retry' : 'that cartridge no longer exists');
 
   const fresh = getPilot(pilot.id)!;
-  const contract = kind === 'tests' || kind === 'review' ? getContract(pilot.id) : null;
-  if ((kind === 'tests' || kind === 'review') && !contract) return fail('this pilot has no acceptance contract');
+  const onContract = kind === 'tests' || kind === 'review' || kind === 'test-review';
+  const contract = onContract ? getContract(pilot.id) : null;
+  if (onContract && !contract) return fail('this pilot has no acceptance contract');
   const prompt = kind === 'scope' ? buildScopePrompt(fresh, request.id)
     : kind === 'pipeline' ? buildPipelinePrompt(fresh, request.id)
     : kind === 'tests' ? buildTestsPrompt(fresh, contract!, request.id)
     : kind === 'review' ? buildReviewPrompt(fresh, contract!, request.id, workDone(pilot.id))
+    : kind === 'test-review' ? buildTestReviewPrompt(fresh, contract!, request.id)
     : buildReportPrompt(fresh, request.id, fresh.report ?? {});
 
   const guard = guardBusy({ kind: 'goal-pilot', targets: [agentId], payload: { requestId: request.id, agentId } });
@@ -506,6 +508,9 @@ export function stageKindLabel(s: Pick<PilotStage, 'kind' | 'template'>): string
   return s.kind === 'acceptance' ? 'acceptance tests' : s.kind === 'review' ? 'independent review' : s.template;
 }
 
+/** How much of a failed fast-lane attempt's output its retry is handed. */
+const CONTEXT_FAILING_MAX = 8000;
+
 function clipText(text: string, max: number): string {
   const t = text.trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
@@ -552,6 +557,19 @@ export function buildStageContext(pilot: GoalPilot, stage: PilotStage, stages: P
     parts.push(`## Acceptance contract\n${contract.tests.length} acceptance test${contract.tests.length === 1 ? '' : 's'} were written before any work and LOCKED by the person — `
       + 'they are listed in the [NeonCore acceptance contract] block. They define "done": make them pass by changing the product code, never the tests. '
       + 'NeonCore checks the files are unchanged and runs every one of them when this stage finishes.');
+  }
+  // BUILD TO GREEN (fast lane): the criteria and the locked tests ARE the prompt — and, on a retry,
+  // the output of what is still red.
+  if (contract && isFastLaneStage(pilot, stage) && contract.status !== 'waived') {
+    const attempt = Math.min(stage.attempts + 1, FAST_LANE_MAX_ATTEMPTS);
+    const criteria = testCriteria(contract).map((c) => `- ${c.id}: ${c.text}\n  Expected: ${c.expect}`);
+    const tests = contract.tests.map((t) => `- ${t.criterionId}: \`${t.command}\`\n${t.files.map((f) => `    ${f.path}`).join('\n')}`);
+    parts.push(`## Build to green — attempt ${attempt} of ${FAST_LANE_MAX_ATTEMPTS}\nThis stage is finished when EVERY locked test below passes — not most of them. `
+      + `NeonCore runs them itself when you finish; anything still red comes back to you with its output, ${FAST_LANE_MAX_ATTEMPTS} attempts in all, and then the person is asked.`
+      + `\n\n### Criteria\n${criteria.join('\n')}\n\n### Locked tests (command, then its files — do not edit them)\n${tests.join('\n')}`);
+    if (stage.attempts > 0 && stage.resultSummary) {
+      parts.push(`## Still failing after the previous attempt\n${clipText(stage.resultSummary, CONTEXT_FAILING_MAX)}`);
+    }
   }
   parts.push(`## This stage — ${stage.template}\n${stage.focus || stage.why || 'Run this workflow for the scope above.'}`);
   // ONE JOB PER STAGE. What another stage of this pipeline does is not done here as well.
@@ -667,6 +685,24 @@ function stageTeam(stage: PilotStage): { ids: string[] } | { wait: string; needs
   return { ids };
 }
 
+const suiteSteps = (runId: string) => (db.prepare(`SELECT id, executor_config FROM workflow_steps WHERE workflow_id = ? AND executor_type = 'suite'`)
+  .all(runId) as { id: string; executor_config: string }[]).map((r) => {
+  let cfg: Record<string, unknown> = {};
+  try { cfg = JSON.parse(r.executor_config || '{}'); } catch { /* an unreadable config has no retries to count */ }
+  return { id: r.id, cfg };
+});
+
+function setSuiteRetries(runId: string, maxRetries: number): void {
+  for (const s of suiteSteps(runId)) {
+    db.prepare('UPDATE workflow_steps SET executor_config = ? WHERE id = ?').run(JSON.stringify({ ...s.cfg, maxRetries }), s.id);
+  }
+}
+
+/** Times a run's suite step sent the build round again — each one an attempt the stage has spent. */
+function suiteRetriesUsed(runId: string): number {
+  return suiteSteps(runId).reduce((n, s) => n + (Number(s.cfg.currentRetry) || 0), 0);
+}
+
 function launchStage(pilot: GoalPilot, stage: PilotStage, stages: PilotStage[]): void {
   const repoName = path.basename(stage.repoPath);
   const engine = ENGINE_LABEL[stage.agentType] ?? stage.agentType;
@@ -734,6 +770,9 @@ function launchStage(pilot: GoalPilot, stage: PilotStage, stages: PilotStage[]):
     stopPilot(pilot.id, `Stage ${stage.position + 1} (${stage.title}) could not be launched.`);
     return;
   }
+  // ONE budget of attempts (fast lane): the run's suite step may send the build round again only
+  // as often as the stage has attempts left after this one.
+  if (isFastLaneStage(pilot, stage)) setSuiteRetries(runId, Math.max(0, FAST_LANE_MAX_ATTEMPTS - (stage.attempts + 1)));
   updateStage(stage.id, {
     status: 'running', wait_reason: '', run_id: runId, agent_id: agentId, started_at: nowIso(),
     completed_at: null, result_summary: '', attempts: stage.attempts + 1,
@@ -825,7 +864,12 @@ export function advancePilot(pilotId: string): void {
           // then every criterion's test run (lib/acceptance-runner.ts).
           const c = getContract(pilot.id);
           if (c && c.tests.length && c.status !== 'waived') {
-            updateStage(stage.id, { status: 'verifying', verify_state: 'pending', result_summary: runSummary(stage.runId) });
+            // Fast lane: what the run's suite step already sent back counts against the same three.
+            const spent = isFastLaneStage(pilot, stage) ? suiteRetriesUsed(stage.runId) : 0;
+            updateStage(stage.id, {
+              status: 'verifying', verify_state: 'pending', result_summary: runSummary(stage.runId),
+              ...(spent ? { attempts: Math.min(FAST_LANE_MAX_ATTEMPTS, stage.attempts + spent) } : {}),
+            });
             emitPilotUpdate(pilot.id);
             verifyStage(pilot.id, stage.id);
             return;
@@ -1050,7 +1094,9 @@ export function retryStage(pilotId: string, stageId: string): GoalPilot {
   if (!['failed', 'cancelled', 'waiting'].includes(stage.status)) throw new PilotError(`stage is ${stage.status} — only a failed, cancelled or waiting stage can be retried`);
   // Stage 0 asks for the tests afresh; the review stage asks a reviewer afresh.
   if (stage.kind === 'acceptance') resetTestsRequest(pilot.id);
-  updateStage(stage.id, { status: 'pending', wait_reason: '', completed_at: null, request_id: '' });
+  // A fast-lane build the person sends round again gets its three attempts afresh (the failing
+  // output of the last one stays in its summary, and goes with it).
+  updateStage(stage.id, { status: 'pending', wait_reason: '', completed_at: null, request_id: '', ...(isFastLaneStage(pilot, stage) ? { attempts: 0, verify_state: '' } : {}) });
   setPhase(pilot.id, 'running');
   advancePilot(pilot.id);
   emitPilotUpdate(pilot.id);
@@ -1085,6 +1131,8 @@ export interface StageView extends PilotStage {
   progress: { completed: number; total: number } | null;
   attention: Attention | null;
   agentName: string;
+  /** Fast-lane build only: how many attempts it gets before the person is asked (`attempts` = used). null otherwise. */
+  maxAttempts: number | null;
 }
 
 export interface PilotView extends GoalPilot {
@@ -1093,6 +1141,8 @@ export interface PilotView extends GoalPilot {
   projectId: string;
   projectName: string;
   plannerName: string;
+  /** 'fast' (criteria → locked tests → build to green) or 'pipeline' (the planner's stages). */
+  lane: 'fast' | 'pipeline';
   stages: StageView[];
   /** The acceptance contract with every criterion's evidence (lib/acceptance-runner.ts contractView). */
   acceptance: ContractView | null;
@@ -1123,6 +1173,7 @@ export function pilotView(pilot: GoalPilot): PilotView {
       ...s, runStatus, progress,
       attention: s.status === 'running' && s.runId ? workflowNeedsAttention(s.runId) : null,
       agentName: agentName(s.agentId),
+      maxAttempts: isFastLaneStage(pilot, s) ? FAST_LANE_MAX_ATTEMPTS : null,
     };
   });
   const g = db.prepare('SELECT g.name, g.project_id, p.name AS project_name FROM goals g LEFT JOIN projects p ON p.id = g.project_id WHERE g.id = ?')
@@ -1133,6 +1184,7 @@ export function pilotView(pilot: GoalPilot): PilotView {
     projectId: g?.project_id ?? '',
     projectName: g?.project_name ?? '',
     plannerName: agentName(pilot.plannerAgentId),
+    lane: laneOf(pilot),
     stages,
     acceptance: contractView(getContract(pilot.id)),
     currentRequest: pilot.currentRequestId ? getRequest(pilot.currentRequestId) : null,

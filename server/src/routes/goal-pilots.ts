@@ -18,6 +18,7 @@ import { cartridgeExists } from '../lib/cartridge-exists.js';
 import { normalizeRepoPath } from '../lib/resolve-agent.js';
 import {
   INTAKE_QUESTIONS, INVOLVEMENT_LEVELS, WORK_TYPES, BRIEF_FIELDS, MAX_SCOPE_ROUNDS, MAX_STAGES, MAX_QUESTIONS_PER_ROUND,
+  LANES, defaultLane, FAST_LANE_SCOPE_ROUNDS, FAST_LANE_MAX_ATTEMPTS, FAST_LANE_TEMPLATE,
   PilotError, normalizeIntake, involvementOf, getPilot, pilotsForGoal, activePilotForGoal, createPilotRow,
   getRequest, requestPrompt, submitPlannerResult, recordAnswers, acceptPlan, revisePlan, deletePilotRows,
 } from '../lib/goal-pilot.js';
@@ -37,6 +38,7 @@ import {
   restoreTests, acceptTestChange, verifyAgain, confirmChecklist, retestAcceptance, addFixStage,
 } from '../lib/acceptance-runner.js';
 import { asyncRoute } from '../lib/async-route.js';
+import { checkStats, recentChecks } from '../lib/check-results.js';
 import { createFeature, deleteFeatureCascade } from './goals.js';
 import { goalRepos } from '../lib/goal-scope.js';
 import { docsChangedForGoal } from '../lib/project-docs.js';
@@ -61,7 +63,14 @@ router.get('/meta', (_req, res) => {
     workTypes: WORK_TYPES,
     briefFields: BRIEF_FIELDS.map(({ key, label, guidance, goalColumn }) => ({ key, label, guidance, onGoal: !!goalColumn })),
     engines: [...PILOT_ENGINES],
-    limits: { maxScopeRounds: MAX_SCOPE_ROUNDS, maxQuestionsPerRound: MAX_QUESTIONS_PER_ROUND, maxStages: MAX_STAGES, maxCriteria: MAX_CRITERIA },
+    limits: {
+      maxScopeRounds: MAX_SCOPE_ROUNDS, maxQuestionsPerRound: MAX_QUESTIONS_PER_ROUND, maxStages: MAX_STAGES, maxCriteria: MAX_CRITERIA,
+      fastLaneScopeRounds: FAST_LANE_SCOPE_ROUNDS, fastLaneMaxAttempts: FAST_LANE_MAX_ATTEMPTS,
+    },
+    // The lane a new feature takes when the person does not pick one (intake.lane).
+    lanes: LANES,
+    defaultLane: Object.fromEntries(WORK_TYPES.map((w) => [w.value, defaultLane(w.value)])),
+    fastLaneTemplate: FAST_LANE_TEMPLATE,
     verifyMethods: VERIFY_METHODS,
     featureSizes: FEATURE_SIZES,
     defaultVerify: Object.fromEntries(WORK_TYPES.map((w) => [w.value, defaultVerify(w.value)])),
@@ -140,7 +149,7 @@ router.post('/requests/:requestId/submit', asyncRoute(async (req, res) => {
   // The test writer and the checklist reviewer answer here too. Tests are async: NeonCore reads
   // and hashes the files the submission names before accepting it.
   const kind = getRequest(req.params.requestId)?.kind;
-  if (kind === 'tests' || kind === 'review') {
+  if (kind === 'tests' || kind === 'review' || kind === 'test-review') {
     try {
       const out = await submitAcceptanceResult(req.params.requestId, raw);
       res.json({ ok: true, phase: getPilot(out.pilotId)?.phase, notes: out.notes, request: out.request });
@@ -230,6 +239,8 @@ router.post('/', (req, res) => {
   };
   const { intake, missing } = normalizeIntake(rawIntake);
   if (missing.length) return res.status(400).json({ error: `please answer: ${missing.join('; ')}` });
+  // A new feature takes the fast lane unless the person chose otherwise (or its kind of work has no tests to build to).
+  if (!intake.lane) intake.lane = defaultLane(intake.workType);
   if (!plannerAgentId) return res.status(400).json({ error: 'pick the cartridge that does the planning' });
   if (!cartridgeExists(plannerAgentId)) return res.status(400).json({ error: 'that planner cartridge no longer exists' });
 
@@ -385,7 +396,7 @@ const acceptanceRoute = (fn: (id: string, body: Record<string, unknown>) => unkn
   });
 
 /** Run the tests under review now (before any work they should FAIL). Answers at once; results follow by socket. */
-router.post('/:id/acceptance/run', acceptanceRoute((id) => { void runBaseline(id).catch((e) => console.warn('[acceptance] baseline:', e)); }, 202));
+router.post('/:id/acceptance/run', acceptanceRoute((id, b) => { void runBaseline(id, { force: b.force === true }).catch((e) => console.warn('[acceptance] baseline:', e)); }, 202));
 
 /** Approve & lock — locks once a fresh run shows every test red (or `confirmPassing`). */
 router.post('/:id/acceptance/approve', acceptanceRoute((id, b) => approveTests(id, { confirmPassing: b.confirmPassing === true })));
@@ -408,13 +419,22 @@ router.post('/:id/acceptance/accept-change', acceptanceRoute((id, b) => acceptTe
 
 router.post('/:id/acceptance/checklist', acceptanceRoute((id, b) => confirmChecklist(id, b.confirmations)));
 
+/**
+ * What NeonCore ran for this feature and what it did not have to: every check command with whether
+ * it was executed or answered from an earlier pass on the identical code, and the time each took.
+ */
+router.get('/:id/acceptance/checks', asyncRoute(async (req, res) => {
+  const pilotId = String(req.params.id);
+  res.json({ stats: checkStats({ pilotId }), checks: recentChecks({ pilotId }) });
+}));
+
 /** A delivered feature, checked again: the locked tests now, then a fresh checklist review. Answers at once; results follow by socket. */
-router.post('/:id/acceptance/retest', acceptanceRoute((id) => { void retestAcceptance(id).catch((e) => console.warn('[acceptance] retest:', e)); }, 202));
+router.post('/:id/acceptance/retest', acceptanceRoute((id, b) => { void retestAcceptance(id, { force: b.force === true }).catch((e) => console.warn('[acceptance] retest:', e)); }, 202));
 /** After a retest that still shows gaps: one workflow stage for exactly those criteria, then the checks again. */
 router.post('/:id/acceptance/fix', acceptanceRoute((id) => { addFixStage(id); }));
 
 router.post('/:id/stages/:stageId/verify', asyncRoute(async (req, res) => {
-  try { verifyAgain(req.params.id, req.params.stageId); res.json(view(req.params.id)); } catch (err) { fail(res, err); }
+  try { verifyAgain(req.params.id, req.params.stageId, { force: req.body?.force === true }); res.json(view(req.params.id)); } catch (err) { fail(res, err); }
 }));
 
 /** Delete the pilot record. A live pipeline is cancelled first; its runs and projects stay as history. */

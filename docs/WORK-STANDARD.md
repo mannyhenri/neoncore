@@ -91,8 +91,10 @@ The default expectation is `deferred: none`.
 
 Run the exact test defined in SCOPE. Paste the actual output, including the counts.
 
-Then run the surrounding suite, the type check, and the linter — a fix that breaks three
-other tests is not a fix.
+Then run the tests affected by your change, the type check, and the linter — a fix that breaks
+three other tests is not a fix. The full suite runs once, by the server, where the project has
+one configured (its test command, in the project's check settings); where it has none, run the
+surrounding suite yourself.
 
 The verdict is the observed output. Not "should now work," not "the change looks correct."
 If you did not run it, the task is not verified, and saying it is verified is a false
@@ -172,7 +174,7 @@ The standard scales with the work; it is never waived.
 |---|---|---|---|
 | Typo / copy change | one line: what's affected | none if not code | screenshot or `tsc` |
 | Bug fix | full enumeration + count | set-based failing test | test output pasted |
-| Feature | enumeration of cases + acceptance test | failing test per case | full suite |
+| Feature | enumeration of cases + acceptance test | failing test per case | the tests affected by your change; the full suite runs once, by the server, where the project has one configured |
 | Refactor | every call site, counted | existing tests must be green before AND after | before/after both pasted |
 
 The one part that is never proportional: **the completion block**. Every task ends with it,

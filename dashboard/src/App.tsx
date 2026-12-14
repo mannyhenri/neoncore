@@ -105,7 +105,7 @@ export default function App() {
   // SOUND (lib/sound): one cue per kind of thing that just happened, and the interface sounds.
   useSoundEvents({ agents, pendingPermissions, stuckAlerts: stuckAlertsArray, workflowNotifications, tasks });
   // What waits on you, from state — the bell's events can be missed (server lib/needs-you.ts).
-  const needsYou = useNeedsYou(workflowNotifications[0]?.id);
+  const { items: needsYou, dismiss: dismissNeedsYou } = useNeedsYou(workflowNotifications[0]?.id);
 
   const [typeFilter, setTypeFilter] = useState<AgentType | 'all'>('all');
   // Status selection lives here so it can render in the rail; the counts come back up
@@ -266,6 +266,7 @@ export default function App() {
         <NotificationCenter
           pendingPermissions={pendingPermissions}
           needsYou={needsYou}
+          onDismissNeedsYou={dismissNeedsYou}
           stuckAlerts={stuckAlertsArray}
           workflowNotifications={workflowNotifications}
           agents={agents}

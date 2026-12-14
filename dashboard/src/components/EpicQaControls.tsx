@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { ledgerApi } from '../lib/ledgerApi';
 import type { EpicQaRunSummary } from '../types';
 
 /**
@@ -72,11 +73,12 @@ export function EpicQaControls({ epicId, epicName, qa, run, onPassQa, onChanged,
 
   const chip = epicQaChip(current);
   const block = passQaBlock(current);
-  const runQa = async () => {
+  /** `force`: execute every test, even where the code has not changed since it last passed. */
+  const runQa = async (force = false) => {
     setErr('');
     setStarting(true);
     try {
-      await api.runEpicQa(epicId);
+      await (force ? ledgerApi.runEpicQa(epicId, { force: true }) : api.runEpicQa(epicId));
       setFetched({ ...(current ?? { id: '', passing: 0, total: 0, at: new Date().toISOString(), finishedAt: '', failing: [] }), status: 'running', blockedReason: 'QA is still running.' } as EpicQaRunSummary);
       onChanged?.();
     } catch (e) {
@@ -94,6 +96,13 @@ export function EpicQaControls({ epicId, epicName, qa, run, onPassQa, onChanged,
             title={`Run every acceptance test of ${epicName}'s features, and the project's QA command`}
             className={`${pill} inline-flex items-center border border-neon-500/45 font-semibold text-neon-200 hover:bg-neon-500/10 disabled:opacity-40`}>
             {current ? 'Run QA again' : 'Run QA'}
+          </button>
+        )}
+        {current && current.status !== 'running' && (
+          <button type="button" data-epic-qa-force disabled={starting} onClick={() => void runQa(true)}
+            title="Run QA again skips a test whose code has not changed since it last passed. This executes every one."
+            className={`${pill} inline-flex items-center border border-white/15 font-semibold text-gray-300 hover:bg-white/[0.06] disabled:opacity-40`}>
+            Run anyway
           </button>
         )}
         <button type="button" data-epic-pass-qa disabled={busy || block !== null} onClick={onPassQa}

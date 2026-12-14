@@ -11,6 +11,7 @@ import {
   DEFAULT_GRACE_MS,
   type RecoverResult,
 } from './recovery-core.js';
+import { serverRunSql } from './server-run.js';
 
 /**
  * Crash-recovery wiring — binds the pure core to the real db, sockets, and
@@ -99,7 +100,8 @@ export function continueAfterResume(agentId: string): number {
   const owed = db.prepare(
     `SELECT s.id, s.name, w.name AS workflow, w.run_number FROM workflow_steps s JOIN workflows w ON w.id = s.workflow_id
       WHERE w.status IN ('running', 'paused') AND s.status = 'running'
-        AND s.executor_type IN ('claude-code', 'command', 'quality-gate', 'review-gate', '')
+        AND s.executor_type IN ('claude-code', 'command', 'quality-gate', 'review-gate', 'suite', '')
+        AND NOT (${serverRunSql('s.executor_config')})
         AND (s.dispatch_agent_id = ? OR (COALESCE(s.dispatch_agent_id, '') = '' AND s.executor_id = ?))`,
   ).all(agentId, agentId) as Array<{ id: string; name: string; workflow: string; run_number: number }>;
 

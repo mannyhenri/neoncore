@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import db from '../src/db.ts';
+import { legacySuiteWording } from '../src/lib/suite-wording.ts';
 
 const FIXTURE: Record<string, Record<string, string[]>> = JSON.parse(readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/template-output-markers.json'), 'utf8'));
@@ -32,7 +33,9 @@ function promptOf(template: string, step: string): string | undefined {
   ).get(template, step) as { cfg: string } | undefined;
   if (!row) return undefined;
   const cfg = JSON.parse(row.cfg || '{}');
-  return String(cfg.prompt || cfg.customPrompt || '');
+  // Measured as dispatched: a [[FULL_SUITE|…]] marker is not sent (lib/suite-wording.ts) — with no
+  // test command the agent gets the words inside it, which is the prompt this file has always sized.
+  return legacySuiteWording(String(cfg.prompt || cfg.customPrompt || ''));
 }
 
 test('the fixture covers the templates it was taken from', () => {

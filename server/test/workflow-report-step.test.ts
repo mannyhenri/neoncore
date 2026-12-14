@@ -41,6 +41,7 @@ import {
 import { withStandardGate, withStandardGateOnTemplateRows } from '../src/routes/workflows.ts';
 import workflowsRouter from '../src/routes/workflows.ts';
 import { installStubIO } from './helpers/stub-io.ts';
+import { FAST_LANE_TEMPLATE } from '../src/lib/templates/fast-lane.ts';
 
 installStubIO();
 
@@ -74,6 +75,7 @@ test('EVERY template in the database ends in a Workflow Completion Report', () =
 
   let covered = 0;
   let skippedNoWork = 0;
+  let exempt = 0;
 
   for (const wf of all) {
     const steps = stepsOf(wf.id as string);
@@ -85,6 +87,14 @@ test('EVERY template in the database ends in a Workflow Completion Report', () =
       assert.equal(reports.length, 0,
         `"${wf.name}" has no work step but was given a report step`);
       skippedNoWork++;
+      continue;
+    }
+
+    // The one deliberate exception (Phase 2, fast lane): its verification is the locked tests and
+    // the server-run suite, so it carries no report step — and must not be given one.
+    if (wf.name === FAST_LANE_TEMPLATE) {
+      assert.equal(reports.length, 0, `"${wf.name}" is exempt but was given a report step`);
+      exempt++;
       continue;
     }
 
@@ -132,9 +142,11 @@ test('EVERY template in the database ends in a Workflow Completion Report', () =
   // Every template is accounted for by exactly one category — a template falling through both
   // would be silently uncovered, which is the failure this whole file exists to catch. (A third,
   // "report-exempt", went with the daily digests, the only templates that were.)
-  assert.equal(covered + skippedNoWork, all.length);
-  assert.ok(covered >= STANDARD_TEMPLATE_NAMES.length,
-    `only ${covered} templates covered; expected at least ${STANDARD_TEMPLATE_NAMES.length}`);
+  assert.equal(exempt, 1, 'exactly one template is exempt from the report step: the fast lane');
+  assert.equal(covered + skippedNoWork + exempt, all.length);
+  // Every standard template but the exempt fast lane.
+  assert.ok(covered >= STANDARD_TEMPLATE_NAMES.length - exempt,
+    `only ${covered} templates covered; expected at least ${STANDARD_TEMPLATE_NAMES.length - exempt}`);
 });
 
 test('the pass is idempotent — re-seeding and re-running adds nothing', () => {

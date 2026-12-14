@@ -139,7 +139,8 @@ test('files picked in the intake form reach the planner\'s very first scoping re
   const plannerRepo = repo('intake');
   const planner = cartridge(plannerRepo);
   const out = await call('POST', '/api/goal-pilots', {
-    intake: { goal: 'Import invoices', context: 'They arrive as CSV today.', workType: 'feature', done: 'Imported', involvement: 'balanced' },
+    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
+    intake: { goal: 'Import invoices', context: 'They arrive as CSV today.', workType: 'feature', done: 'Imported', involvement: 'balanced', lane: 'pipeline' },
     plannerAgentId: planner,
     files: FILES.map((f) => ({ name: f.name, mimeType: f.mimeType, size: f.content.length, dataBase64: b64(f.content) })),
   });
@@ -151,7 +152,8 @@ test('files picked in the intake form reach the planner\'s very first scoping re
 test('a bad file in the intake form creates nothing', async () => {
   const before = (db.prepare('SELECT COUNT(*) AS n FROM goals').get() as { n: number }).n;
   const out = await call('POST', '/api/goal-pilots', {
-    intake: { goal: 'Broken upload', context: 'x', workType: 'feature', done: 'y', involvement: 'balanced' },
+    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
+    intake: { goal: 'Broken upload', context: 'x', workType: 'feature', done: 'y', involvement: 'balanced', lane: 'pipeline' },
     plannerAgentId: cartridge(repo('bad')),
     files: [{ name: 'empty.txt', mimeType: 'text/plain', size: 0, dataBase64: '' }],
   });

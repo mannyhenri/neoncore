@@ -20,7 +20,8 @@ function freshDb() {
       id TEXT PRIMARY KEY, workflow_id TEXT DEFAULT 'w1', name TEXT DEFAULT 's',
       status TEXT NOT NULL, executor_id TEXT NOT NULL DEFAULT '', started_at TEXT,
       native_session_id TEXT NOT NULL DEFAULT '', interrupted_at TEXT,
-      recovery_status TEXT NOT NULL DEFAULT '', recovery_attempts INTEGER NOT NULL DEFAULT 0
+      recovery_status TEXT NOT NULL DEFAULT '', recovery_attempts INTEGER NOT NULL DEFAULT 0,
+      executor_config TEXT NOT NULL DEFAULT '{}'
     );
     CREATE TABLE agents (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'idle', last_seen TEXT);
     CREATE TABLE messages (
@@ -193,6 +194,35 @@ test('markAgentStepsInterrupted: flags only the agent\'s running unflagged steps
   assert.deepEqual(marked, ['s1']);
   assert.equal(db.prepare('SELECT recovery_status FROM workflow_steps WHERE id=?').get('s1').recovery_status, 'interrupted');
   assert.equal(db.prepare('SELECT recovery_status FROM workflow_steps WHERE id=?').get('s3').recovery_status, '');
+});
+
+// A step the SERVER is running itself (a suite — lib/server-run.ts) names a cartridge, but nothing
+// was dispatched to it. Both detectors leave it alone, whatever the mark's neighbours look like.
+test('server-run steps: neither detector reads an idle or dead cartridge as an interrupted step', () => {
+  const CONFIGS = [
+    ['{"_serverSuite":true}', false],
+    ['{"gateType":"test","_serverSuite":true,"maxRetries":2}', false],
+    ['{"_serverSuite":false}', true],
+    ['{"gateType":"test"}', true],
+    ['{}', true],
+    ['not json', true],
+    ['', true],
+  ];
+  const db = freshDb();
+  addAgent(db, 'a1', 'offline', new Date(NOW - EXECUTOR_STALE_MS - 1000).toISOString());
+  CONFIGS.forEach(([cfg], i) => {
+    addStep(db, { id: `s${i}`, status: 'running', executor_id: 'a1', started_at: oldStart });
+    db.prepare('UPDATE workflow_steps SET executor_config = ? WHERE id = ?').run(cfg, `s${i}`);
+  });
+  const expected = CONFIGS.flatMap(([, flagged], i) => (flagged ? [`s${i}`] : []));
+  assert.equal(expected.length, 5);
+  assert.deepEqual(detectInterruptedSteps(db, { now: NOW, graceMs: GRACE, isAlive: aliveNo }).sort(), expected);
+
+  db.prepare("UPDATE workflow_steps SET recovery_status = '', interrupted_at = NULL").run();
+  assert.deepEqual(markAgentStepsInterrupted(db, 'a1', { now: NOW }).sort(), expected);
+  for (const id of ['s0', 's1']) {
+    assert.equal(db.prepare('SELECT recovery_status FROM workflow_steps WHERE id = ?').get(id).recovery_status, '', `${id} is the server's own run`);
+  }
 });
 
 // ── recoverStep ─────────────────────────────────────────────────────────────

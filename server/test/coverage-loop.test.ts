@@ -112,7 +112,7 @@ test('tasks open: the work loop runs again, once per task LEFT, told which ones'
   const wcfg = JSON.parse(work.executor_config);
   assert.equal(wcfg._resolvedLoopCount, 2, 'the loop was not sized to the 2 tasks left');
   assert.match(String(wcfg._routingFeedback), /R-3 Refund email/, 'the work step is not told which tasks are open');
-  assert.equal(named(runId, 'Work Standard Check').status, 'pending', 'the run went on with tasks open');
+  assert.equal(named(runId, 'Full Suite').status, 'pending', 'the run went on with tasks open');
 
   // The engine's own record of it.
   const events = db.prepare("SELECT verdict, done, total FROM run_progress WHERE workflow_id = ? AND kind = 'coverage'").all(runId);

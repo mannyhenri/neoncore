@@ -72,8 +72,8 @@ export function seedCompoundEngineering({ now, stableId, insertWorkflow, step, c
 
     step(wfId, s3, 'Run Tests',
       'Execute full test suite. Routes back to CE Implement if any tests fail (max 3 cycles).',
-      300, 605, 'quality-gate',
-      { ...gate('test'), routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 3 }, [s2]);
+      300, 605, 'suite',
+      { ...gate('test'), fallbackGate: 'test', routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 3 }, [s2]);
 
     step(wfId, s4, 'Build Summary',
       'Run type check, lint, and coverage check. Write todos/[slug]/build-summary.md. STATUS: PASS starts Phase 4.',

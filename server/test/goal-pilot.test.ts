@@ -105,6 +105,10 @@ const INTAKE = {
   deadline: '2027-03-01',
   budgetUsd: '40',
   involvement: 'balanced',
+  // This file exercises the explicit, planner-staged pipeline: a new feature now defaults to the
+  // fast lane (one round of scoping, one build stage) — covered by test/fast-lane.test.ts.
+  lane: 'pipeline',
+  scopeRounds: '4',
 };
 
 const QUESTIONS = {

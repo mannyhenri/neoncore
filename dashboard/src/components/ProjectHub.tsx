@@ -27,6 +27,10 @@ import type { Agent, Project, ProjectSpec, SpecFeature, SpecGroup, SpecAlignment
 import { plannerCandidates } from '../lib/goalPilot';
 import { AiWorkingBar } from './SectionTitle';
 import { EpicQaControls } from './EpicQaControls';
+import { CheckSettings } from './checks/CheckSettings';
+import { ProjectTimeStats } from './checks/ProjectTimeStats';
+import { DeliveryProfile } from './checks/DeliveryProfile';
+import { TestBuilds } from './checks/TestBuilds';
 
 const primaryBtn = 'inline-flex items-center justify-center whitespace-nowrap h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
 const quietBtn = 'inline-flex items-center justify-center whitespace-nowrap h-10 px-4 btn-ghost rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40';
@@ -462,6 +466,7 @@ export function RoadmapTab({ project, agents = [], version, onOpenFeature, onCha
                 {ready && <EpicQaControls compact epicId={epicId} epicName={epicName} qa="waiting" onPassQa={() => void passQa(epicId)} onChanged={onChanged} />}
               </div>
               {!ready && <p className="text-[11px] text-gray-500 px-1">{left} feature{left === 1 ? '' : 's'} still to finish</p>}
+              <EpicTime epicId={epicId} />
               {mine.map((f) => card(f, laneKey))}
             </div>
           );
@@ -1388,6 +1393,33 @@ export function ArchitectureTab({ project, agents, version, onChanged }: { proje
           ) : null}
         </div>
       </details>
+    </div>
+  );
+}
+
+/** Where an epic's time went — read only when opened, so a board of epics asks for nothing. */
+function EpicTime({ epicId }: { epicId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="px-1" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer select-none text-[11px] text-gray-400 hover:text-gray-200">Where the time went</summary>
+      {open && <div className="mt-2"><ProjectTimeStats compact scope={{ kind: 'epic', id: epicId }} /></div>}
+    </details>
+  );
+}
+
+/**
+ * CHECKS & TEST BUILDS — how the project is checked, what that cost and saved, and what goes to a
+ * tester. Each part is its own component (components/checks/); cutting a build re-reads nothing else.
+ */
+export function ChecksTab({ project }: { project: Project }) {
+  const [profileVersion, setProfileVersion] = useState(0);
+  return (
+    <div className="space-y-4">
+      <ProjectTimeStats scope={{ kind: 'project', id: project.id }} />
+      <TestBuilds projectId={project.id} version={profileVersion} />
+      <DeliveryProfile projectId={project.id} onSaved={() => setProfileVersion((n) => n + 1)} />
+      <CheckSettings projectId={project.id} />
     </div>
   );
 }

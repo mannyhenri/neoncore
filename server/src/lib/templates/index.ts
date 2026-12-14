@@ -14,6 +14,7 @@ import { seedEpics } from './epics.js';
 import { seedReviews } from './reviews.js';
 import { seedCompoundEngineering } from './compound-engineering.js';
 import { seedPrConflicts } from './pr-conflicts.js';
+import { seedFastLane, FAST_LANE_TEMPLATE } from './fast-lane.js';
 
 /**
  * The standard templates, by name. Exported so the id-stability test iterates the real
@@ -24,7 +25,7 @@ import { seedPrConflicts } from './pr-conflicts.js';
 // (the executor falls back to `description || name`). They looked like the real templates in the
 // picker, which is most of why the list read as convoluted. Both are in `deprecatedNames` below
 // so they are deleted from existing databases too, not merely unlisted.
-export const STANDARD_TEMPLATE_NAMES = ['Confer', 'QA Testing Guide', 'Release Documentation', 'Bug Hunter', 'Feature Validation', 'Deep Research', 'Jira Tasks Validation', 'Epic: Task by Task', 'CE Develop and Optimize', 'Epic: Two Repos', 'Product Strategy Session', 'Engineering Architecture Review', 'Super QA', 'Bug Investigation', 'CE: Phase 2 — Plan', 'CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'CE: Phase 5 — QA', 'CE: Phase 6 — Ship', 'CE: Phase 7 — Compound', 'Resolve PR Conflicts'] as const;
+export const STANDARD_TEMPLATE_NAMES = ['Confer', 'QA Testing Guide', 'Release Documentation', 'Bug Hunter', 'Feature Validation', 'Deep Research', 'Jira Tasks Validation', 'Epic: Task by Task', 'CE Develop and Optimize', 'Epic: Two Repos', 'Product Strategy Session', 'Engineering Architecture Review', 'Super QA', 'Bug Investigation', 'CE: Phase 2 — Plan', 'CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'CE: Phase 5 — QA', 'CE: Phase 6 — Ship', 'CE: Phase 7 — Compound', 'Resolve PR Conflicts', FAST_LANE_TEMPLATE] as const;
 
 /**
  * Templates launched WITHOUT the auto-added Work Standard Check (workflows.standard_gate = 'off').
@@ -40,6 +41,9 @@ export const NO_STANDARD_GATE_TEMPLATES = [
   'Deep Research', 'Product Strategy Session',
   'Engineering Architecture Review', 'Release Documentation', 'Jira Tasks Validation',
   'CE: Phase 2 — Plan', 'CE: Phase 7 — Compound', 'Super QA',
+  // Changes code, but is verified by what NeonCore runs itself — the locked acceptance tests and
+  // the suite step — so the audit step would be a second, slower opinion on the same thing.
+  FAST_LANE_TEMPLATE,
 ] as const;
 
 /**
@@ -112,7 +116,7 @@ export function runStandardTemplateSeed(db: DatabaseType): void {
 
   // Agent-based types need __deferred__ so the user picks a cartridge at run time.
   // Connector/command steps run without a cartridge.
-  const DEFERRED_TYPES = new Set(['claude-code', 'quality-gate', 'review-gate', 'deliberation', 'confer']);
+  const DEFERRED_TYPES = new Set(['claude-code', 'quality-gate', 'review-gate', 'suite', 'deliberation', 'confer']);
 
   function step(
     wfId: string,
@@ -151,6 +155,7 @@ export function runStandardTemplateSeed(db: DatabaseType): void {
   seedReviews(kit);
   seedCompoundEngineering(kit);
   seedPrConflicts(kit);
+  seedFastLane(kit);
 
   const noGate = db.prepare("UPDATE workflows SET standard_gate = 'off' WHERE name = ? AND template_id IS NULL");
   for (const name of NO_STANDARD_GATE_TEMPLATES) noGate.run(name);

@@ -19,7 +19,7 @@ import { countsOwed } from '../lib/coverage-loop.js';
 import { libelleContexte } from '../lib/context-label.js';
 import { agentIdForRepoAndType } from '../lib/resolve-agent.js';
 import { recoverStep } from '../lib/recovery.js';
-import { completeStepFromSignal, recordPanelResult, advanceWorkflowsSoon, stepInstructionsText, continueCoverageWork, acceptCoverage, holdStepBlocked, continueBlocked, blockedRunOf } from '../lib/workflow-executor-v2.js';
+import { completeStepFromSignal, recordPanelResult, advanceWorkflowsSoon, stepInstructionsText, continueCoverageWork, acceptCoverage, holdStepBlocked, continueBlocked, blockedRunOf, rerunSuite, runSuiteOnBase } from '../lib/workflow-executor-v2.js';
 import { emitRunFinished } from '../lib/run-events.js';
 import { recordJournal } from '../lib/workflow-journal.js';
 import { materializeForRepos, parseAttachmentsInput } from '../lib/attachments.js';
@@ -1208,6 +1208,25 @@ router.post('/v2/:id/steps/:stepId/blocked', (req, res) => {
     return res.json({ ok: true });
   }
   const r = continueBlocked(req.params.stepId, typeof req.body?.note === 'string' ? req.body.note : '');
+  if (!r.ok) return res.status(409).json({ error: r.error });
+  emitWorkflowUpdate(req.params.id);
+  res.json({ ok: true });
+});
+
+// A red suite waiting for you (lib/workflow-executor-v2.ts, executeSuiteStep). "continue" is the
+// blocked route above: the suite runs again only if the code changed.
+//   run-anyway   — execute the command although nothing changed since it failed
+//   back-to-work — give the trips back: a red result goes to the work step again
+//   run-on-base  — the full command on the base commit, in a throwaway checkout (a note, no verdict)
+router.post('/v2/:id/steps/:stepId/suite', (req, res) => {
+  const row = db.prepare('SELECT id FROM workflow_steps WHERE id = ? AND workflow_id = ?').get(req.params.stepId, req.params.id);
+  if (!row) return res.status(404).json({ error: 'Step not found' });
+  const action = req.body?.action;
+  if (action !== 'run-anyway' && action !== 'back-to-work' && action !== 'run-on-base') {
+    return res.status(400).json({ error: 'action must be "run-anyway", "back-to-work" or "run-on-base"' });
+  }
+  const r = action === 'run-on-base' ? runSuiteOnBase(req.params.stepId)
+    : rerunSuite(req.params.stepId, { force: action === 'run-anyway', backToWork: action === 'back-to-work' });
   if (!r.ok) return res.status(409).json({ error: r.error });
   emitWorkflowUpdate(req.params.id);
   res.json({ ok: true });

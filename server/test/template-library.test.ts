@@ -184,9 +184,13 @@ test('Confer with a Jira epic looks the epic up FIRST and keeps going until ever
   assert.match(scopePrompt, /TASK_COUNT:/, 'Scope does not report the task count the confer is sized from');
   assert.match(scopePrompt, /docs\/progress\//, 'Scope does not write the progress document');
 
-  // …and Confer keeps the Work Standard Check: a gate of its own would switch it off.
+  // …and Confer keeps the Work Standard Check: no gate of its own beside the suite step that
+  // carries it (the server's suite first where the project has a test command, then that audit).
   assert.ok(!full.some((s) => s.executor_type === 'quality-gate' || s.executor_type === 'review-gate'),
-    'Confer has its own gate, so it is launched without the Work Standard Check');
+    'Confer has a second gate of its own');
+  const suite = full.filter((s) => s.executor_type === 'suite');
+  assert.equal(suite.length, 1);
+  assert.equal(JSON.parse(suite[0].executor_config).fallbackGate, 'standard', 'Confer is launched without the Work Standard Check');
 });
 
 test('the launch form and the template agree on the epic line', () => {

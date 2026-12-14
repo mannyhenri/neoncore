@@ -790,6 +790,8 @@ export function createClient(config: ClientConfig = {}) {
   getActiveFeatures: () => request<import('./types').ActiveFeature[]>('/goal-pilots/active'),
   /** Everything waiting on the person right now, derived from state (server lib/needs-you.ts). */
   getNeedsYou: () => request<import('./types').NeedsYouItem[]>('/needs-you'),
+  /** Clear one item without acting on it — it stays cleared while the same thing waits. */
+  dismissNeedsYou: (key: string) => request<{ ok: boolean }>('/needs-you/dismiss', { method: 'POST', body: JSON.stringify({ key }) }),
   /** Merge automatically at the end, or not (a feature with its own worktrees). */
   setFeatureMergeMyself: (id: string, mergeMyself: boolean) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/workspace`, { method: 'PUT', body: JSON.stringify({ mergeMyself }) }),

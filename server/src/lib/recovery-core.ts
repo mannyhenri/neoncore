@@ -1,4 +1,5 @@
 import type { Database } from 'better-sqlite3';
+import { serverRunSql } from './server-run.js';
 
 /**
  * Crash-recovery core — pure, dependency-injected logic.
@@ -246,6 +247,7 @@ export function detectInterruptedSteps(
     FROM workflow_steps
     WHERE status = 'running' AND recovery_status = ''
       AND executor_id != '' AND executor_id != '__deferred__'
+      AND NOT (${serverRunSql()})
   `).all() as RunningStepRow[];
 
   const marked: string[] = [];
@@ -303,7 +305,7 @@ export function markAgentStepsInterrupted(
 ): string[] {
   const nowIso = new Date(opts.now).toISOString();
   const rows = database.prepare(
-    `SELECT id FROM workflow_steps WHERE executor_id = ? AND status = 'running' AND recovery_status = ''`
+    `SELECT id FROM workflow_steps WHERE executor_id = ? AND status = 'running' AND recovery_status = '' AND NOT (${serverRunSql()})`
   ).all(agentId) as { id: string }[];
   if (rows.length === 0) return [];
   const sessionId = resolveSessionId(database, agentId);

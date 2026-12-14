@@ -117,6 +117,17 @@ export function openInTerminal(repoPath: string, argv: string[], sessionId: stri
 
   setTimeout(() => { try { fs.unlinkSync(scriptPath); } catch { /* ignore */ } }, 60_000);
 
+  // NEONCORE_TERMINAL=log: run the same script with no window. The test suite sets it — without
+  // this, every run of the suite opened a real terminal window on the machine running it.
+  if (process.env.NEONCORE_TERMINAL === 'log') {
+    try {
+      spawn('bash', [scriptPath], { detached: true, stdio: 'ignore' }).unref();
+      return null;
+    } catch (err) {
+      return `Failed to run the launch script: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
   // `bash <script>`, not the bare path: a fresh executable waits on macOS's malware scan (and can be killed).
   if (process.platform === 'darwin') {
     let iterm2Running = false;

@@ -30,9 +30,11 @@ export function seedConfer({ now, stableId, insertWorkflow, step, cc }: SeedKit)
   // SIZED TO THE EPIC. The confer's build rounds come from Scope's TASK_COUNT — two tasks per
   // participant per round, up to 20 rounds (lib/confer-sizing.ts) — instead of a fixed 3.
   //
-  // No quality gate of its own ON PURPOSE: a template with one is launched without the Work
-  // Standard Check (withStandardGate: "don't stack two critics"), and Confer changes code in
-  // every participant's repo — it keeps the check.
+  // ITS ONE GATE IS THE SUITE STEP. A template with a gate is launched without the Work Standard
+  // Check (withStandardGate: "don't stack two critics"). Where the project has a test command the
+  // server runs every participant repo's suite there (lib/suite-step.ts); where it has none, the
+  // step IS that Check (`fallbackGate: 'standard'`), in the place the launch used to append it —
+  // Confer changes code in every participant's repo, so it never runs without one or the other.
   //
   // WHEN TO USE THIS AND WHEN "Epic: Two Repos". If you already know who owns what, Two Repos is
   // faster and the boundary is explicit. If the split is the hard part — usually true when an epic
@@ -44,7 +46,7 @@ export function seedConfer({ now, stableId, insertWorkflow, step, cc }: SeedKit)
   // one cartridge's job even in a confer run (`conferFill: 'single'`).
   {
     const wfId = stableId('Confer');
-    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID(), s4 = randomUUID();
+    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID(), s4 = randomUUID(), sSuite = randomUUID();
     insertWorkflow.run(wfId, 'Confer',
       'Two or more cartridges work together — they agree an approach, split it between themselves, and build in rounds. Put the task in the context, or add a Jira epic: the epic is looked up first and the run keeps going until every task in it is done. Pick the cartridges under "Run on" at launch.', now);
 
@@ -101,7 +103,7 @@ ORDERING: <what genuinely must come first, or "none">
 - Work only in your own repo; ask its owner for changes elsewhere.
 - Agree the interface between repos first, in writing. Tell peers the moment you change something they depend on.
 - Disagree out loud, and name who you are blocked on.
-- Tests first; your repo's full suite green before you call anything done.
+- [[FULL_SUITE|Tests first; your repo's full suite green before you call anything done.]]
 - One commit per task, id in the message; mark it DONE in the STATE doc.
 
 Report the tasks you took, finished and are waiting on.`,
@@ -117,7 +119,7 @@ Report the tasks you took, finished and are waiting on.`,
         prompt: `The confer has finished. **Do not implement anything — this step reports.** A confer can end tidily with the work half done (one side finishes, the other runs out of rounds), and pieces that each work alone can still not fit. This step is what notices.
 
 1. Take the task list from "Scope the Work" — re-read the STATE doc (in EPIC mode, each task's Jira status too). For EVERY task: owned by whom, and done, skipped, blocked or never claimed.
-2. Run the full suite in EVERY repo involved and paste the real result. All must be green.
+2. [[FULL_SUITE|Run the full suite in EVERY repo involved and paste the real result. All must be green.]]
 3. \`git log --oneline\` in each repo: one commit per completed task, in the repo that owns it. A commit for repo A's task inside repo B means the boundary broke.
 4. For each shared contract the participants touched (types, API shapes, schemas, env vars), check both sides agree. Name the file on each side.
 
@@ -134,7 +136,13 @@ OUTSTANDING — one line each: id, title, the repo that should own it, and why i
 Count a task as done only if it is DONE, its repo's suite is green and the interface it touches matches on both sides. The engine reads COVERAGE: while tasks are open the run goes back to the confer with your OUTSTANDING list, so make each line something a participant can pick up.`,
       }, [s1, s2]);
 
+    step(wfId, sSuite, 'Full Suite',
+      'The server runs each participant repo\u0027s configured test command once, on the finished work — no agent runs it. Red goes back to the confer with the output. Green, the Work Standard Check follows here on a cartridge, told the suite passed. With no test command configured, this is the Work Standard Check alone.',
+      300, 490, 'suite',
+      { fallbackGate: 'standard', conferFill: 'single', includeDepOutput: true, routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 3 },
+      [s3]);
+
     step(wfId, s4, 'Notify', 'Confer complete.', 300, 575, 'connector',
-      { connectorType: 'system-notify', title: 'Confer — Done', message: 'The cartridges have finished conferring. Check NeonCore for the coverage report.' }, [s3]);
+      { connectorType: 'system-notify', title: 'Confer — Done', message: 'The cartridges have finished conferring. Check NeonCore for the coverage report.' }, [sSuite]);
   }
 }

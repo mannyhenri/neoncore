@@ -33,8 +33,8 @@ export function seedPrConflicts({ now, stableId, insertWorkflow, step, cc, gate 
 
   step(wfId, s3, 'Re-test',
     'Run the full test suite on the merged result; failures go back to the resolution.',
-    300, 430, 'quality-gate',
-    { ...gate('test'), routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 3 }, [s2]);
+    300, 430, 'suite',
+    { ...gate('test'), fallbackGate: 'test', routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 3 }, [s2]);
 
   step(wfId, s4, 'Push and report',
     'Push the branch (never force) and comment on the PR with what was resolved.',

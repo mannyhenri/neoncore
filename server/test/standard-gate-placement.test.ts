@@ -112,7 +112,10 @@ test('every seeded template that gets the check: it audits work steps, never a c
     const tpl = db.prepare('SELECT id, standard_gate FROM workflows WHERE name = ? AND template_id IS NULL').get(name) as { id: string; standard_gate: string };
     const rows = db.prepare('SELECT * FROM workflow_steps WHERE workflow_id = ?').all(tpl.id) as Record<string, unknown>[];
     const out = withStandardGateOnTemplateRows(rows, { skip: tpl.standard_gate === 'off' });
-    const gate = out.find((r) => String(r.executor_config).includes('"gateType":"standard"'));
+    // The check is the gate the launch appends — or, where a template has a suite step that stands
+    // in its place (fallbackGate: standard), that step: the same audit, after the server's suite.
+    const gate = out.find((r) => String(r.executor_config).includes('"gateType":"standard"'))
+      ?? out.find((r) => r.executor_type === 'suite' && String(r.executor_config).includes('"fallbackGate":"standard"'));
     if (!gate) continue;
     gated++;
     const by = new Map(out.map((r) => [String(r.id), r]));

@@ -40,5 +40,15 @@ class ToolResponseReported(unittest.TestCase):
         self.assertTrue(activity['toolResult']['result'].endswith('...truncated'))
         self.assertLess(len(activity['toolResult']['result']), 8100)
 
+    def test_a_failed_call_is_reported_as_a_failure_with_its_error(self):
+        [activity] = run_hook(self.base(hook_event_name='PostToolUseFailure', error='Exit code 1\nboom', is_interrupt=False))
+        self.assertEqual(activity['eventType'], 'PostToolUseFailure')
+        self.assertEqual(activity['toolResult'], {'error': 'Exit code 1\nboom', 'interrupted': False})
+        self.assertEqual(activity['toolInput'], {'command': 'ls'})
+
+    def test_an_interrupted_call_says_so(self):
+        [activity] = run_hook(self.base(hook_event_name='PostToolUseFailure', error='interrupted', is_interrupt=True))
+        self.assertIs(activity['toolResult']['interrupted'], True)
+
 
 unittest.main()

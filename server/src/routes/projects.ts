@@ -20,6 +20,8 @@ import { cartridgeExists } from '../lib/cartridge-exists.js';
 import { deleteProjectCascade } from '../lib/project-delete.js';
 import { cleanQaCommand } from '../lib/qa/epic-qa-store.js';
 import '../lib/roadmap.js';   // its migrations add projects.qa_command
+import { checkSettings, saveCheckSettings, SUGGESTED_IGNORE, SUITE_TIMEOUT_DEFAULT_MS } from '../lib/project-checks.js';
+import { RUN_TIMEOUT_MAX_MS } from '../lib/repo-access.js';
 import { documentText, DocumentError } from '../lib/document-text.js';
 
 const router = Router();
@@ -456,6 +458,41 @@ router.post('/:id/imports', (req, res) => {
     void whenInboxSettles(cmd!.id)?.then((out) => { if (!out.ok) failImport(imp.id, `the cartridge's inbox refused the request (${out.detail})`); });
   }
   res.status(202).json({ import: getImport(imp.id), queued: false });
+});
+
+// ─── Check settings: test commands per repo, the ignore list, the suite timeout ───
+// (lib/project-checks.ts). Nothing here is filled in for the person: the ignore list is empty
+// until they add to it, and `suggestedIgnore` is only what the screen offers.
+const checksPayload = (projectId: string) => {
+  const settings = checkSettings(projectId);
+  const p = db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(projectId) as { primary_repo?: string } | undefined;
+  const cartridgeRepos = getProjectCartridges(projectId);
+  return {
+    settings,
+    suggestedIgnore: SUGGESTED_IGNORE.filter((s) => !settings.ignore.includes(s)),
+    // Repos the screen can offer a row for: the project's own, its cartridges', and any already configured.
+    knownRepos: [...new Set([p?.primary_repo ?? '', ...cartridgeRepos, ...Object.keys(settings.repos)].filter(Boolean))],
+    suiteTimeoutDefaultMs: SUITE_TIMEOUT_DEFAULT_MS,
+    suiteTimeoutMaxMs: RUN_TIMEOUT_MAX_MS,
+  };
+};
+
+router.get('/:id/checks', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Project not found' });
+  res.json(checksPayload(req.params.id));
+});
+
+router.put('/:id/checks', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Project not found' });
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  for (const k of ['ignore', 'addIgnore'] as const) {
+    if (b[k] !== undefined && !Array.isArray(b[k])) return res.status(400).json({ error: `${k} must be a list of repo-relative paths` });
+  }
+  if (b.repos !== undefined && (!b.repos || typeof b.repos !== 'object' || Array.isArray(b.repos))) {
+    return res.status(400).json({ error: 'repos must be an object of { "<repo path>": { testCommand, deltaTestCommand } }' });
+  }
+  saveCheckSettings(req.params.id, { repos: b.repos, ignore: b.ignore, addIgnore: b.addIgnore, suiteTimeoutMs: b.suiteTimeoutMs, sameEngineAutoLock: b.sameEngineAutoLock });
+  res.json(checksPayload(req.params.id));
 });
 
 export default router;

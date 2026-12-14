@@ -41,6 +41,10 @@ import {
   noteSessionCleared, LEDGER_REFRESH_DISPATCHES, type SessionLedger,
 } from './session-ledger.js';
 import { agentReportOf } from './workflow-loop.js';
+import { suitePlan, runSuite, mergeBase, type SuiteResult } from './suite-step.js';
+import { suiteWordingForAgent } from './suite-wording.js';
+import { isServerRunConfig } from './server-run.js';
+import { repoAccessFor, NO_FINGERPRINT, type RepoAccess } from './repo-access.js';
 // Re-exported for the modules that already import it from here. The DEFINITION lives in
 // lib/workflow-normalize.ts — a serializer is not the executor's to own, and it having been
 // owned by two modules at once is what let the copies drift.
@@ -335,6 +339,12 @@ function emitWorkflowUpdate(workflowId: string) {
 function emitStepUpdate(stepId: string) {
   const row = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(stepId) as Record<string, unknown> | undefined;
   if (row) getIO().emit('workflow_step_updated', normalizeStep(row));
+  // A finished step's agent-active / waiting split is stored now, while the activity behind it
+  // still exists (lib/step-time.ts). Never allowed to disturb the step itself.
+  if (row && ['completed', 'failed', 'skipped'].includes(String(row.status))) {
+    // Loaded on use: step-time reads the roadmap, whose imports lead back here through goal-pilot.
+    void import('./step-time.js').then((m) => m.recordStepTime(stepId)).catch(() => { /* the split is a measurement, not a dependency */ });
+  }
 }
 
 function emitStepLog(
@@ -652,7 +662,7 @@ async function executeStandardStep(step: WorkflowStep): Promise<void> {
   console.log(`[workflow-v2] Step "${step.name}" prompt (${finalPrompt.length} chars): role=${role}, webhook=true, memory=${includeMemory}, deps=${step.dependsOn.length}`);
 
   // Line 1 marks this dispatch so the session guard can see the engine received it.
-  const markedFinalPrompt = markStepPrompt(step.id, finalPrompt);
+  const markedFinalPrompt = markStepPrompt(step.id, suiteWordingForAgent(finalPrompt, step.executorId, runGoalId(step.workflowId)));
   db.prepare(
     // The session is recorded WITH the prompt: a dispatch the guard cannot attribute to a
     // session is a dispatch it can never judge (see lib/step-session-guard.ts).
@@ -673,9 +683,14 @@ async function executeStandardStep(step: WorkflowStep): Promise<void> {
  * reference to them (GET /api/workflows/steps/:id/instructions) and no longer has them.
  */
 export function stepInstructionsText(step: WorkflowStep): string {
+  return suiteWordingForAgent(rawStepInstructions(step), step.executorId, runGoalId(step.workflowId));
+}
+
+function rawStepInstructions(step: WorkflowStep): string {
   const cfg = step.executorConfig as Record<string, unknown>;
-  if (step.executorType === 'quality-gate') {
-    const preset = QUALITY_GATE_PRESETS[(cfg.gateType as string) || 'test'];
+  if (step.executorType === 'quality-gate' || step.executorType === 'suite') {
+    // A suite step only ever has instructions when it ran as the agent gate it stands in for.
+    const preset = QUALITY_GATE_PRESETS[agentGateOf(step).gateType];
     return (cfg.customPrompt as string) || (preset?.prompt ?? QUALITY_GATE_PRESETS.test.prompt);
   }
   if (step.executorType === 'review-gate') {
@@ -768,7 +783,7 @@ async function executeReviewGate(step: WorkflowStep): Promise<void> {
   emitStepLog(step.workflowId, step.id, step.name, `Dispatching critic review to "${agentName}" (retry ${currentRetry}/${maxRetries})`, 'info');
 
   // Line 1 marks this dispatch so the session guard can see the engine received it.
-  const markedReviewPrompt = markStepPrompt(step.id, reviewPrompt);
+  const markedReviewPrompt = markStepPrompt(step.id, suiteWordingForAgent(reviewPrompt, reviewAgentId, runGoalId(step.workflowId)));
   db.prepare(
     // The session is recorded WITH the prompt: a dispatch the guard cannot attribute to a
     // session is a dispatch it can never judge (see lib/step-session-guard.ts).
@@ -1347,12 +1362,9 @@ async function executeQualityGate(step: WorkflowStep): Promise<void> {
   const agentId = step.executorId;
   if (!agentId) throw new Error('Quality gate requires an agent ID');
 
-  const gateType = (step.executorConfig.gateType as string) || 'test';
+  const { gateType, maxRetries } = agentGateOf(step);
   const customPrompt = (step.executorConfig.customPrompt as string) || '';
   const currentRetry = (step.executorConfig.currentRetry as number) || 0;
-  // Zero is meaningful for terminal evidence gates: one failed evaluation must stop rather
-  // than resetting its dependency and manufacturing a second report from unchanged evidence.
-  const maxRetries = (step.executorConfig.maxRetries as number | undefined) ?? 2;
 
   const ledger = sessionLedger(agentId);
 
@@ -1375,6 +1387,12 @@ async function executeQualityGate(step: WorkflowStep): Promise<void> {
   const feedbackBlock = (lastFeedback
     ? `\n\n[FEEDBACK FROM PREVIOUS ATTEMPT — address these issues]\n${lastFeedback}\n\n---\n\n`
     : '') + (routedBack ? `${routedBack}\n\n---\n\n` : '');
+  // A suite step whose other half is the Work Standard Check: the server already ran the suite on
+  // this code and it passed — the auditor is told so, and told not to run it again.
+  const suiteGreen = (step.executorConfig._suiteGreen as string) || '';
+  const suiteBlock = suiteGreen
+    ? `[THE FULL SUITE ALREADY PASSED on exactly this code — the NeonCore server ran it. Do not run it again; audit the work.]\n${suiteGreen}\n\n---\n\n`
+    : '';
 
   const depContext = gatherDependencyContext(step, ledger);
   // Name where a FAIL sends the work. A retry otherwise resets only the gate's direct
@@ -1385,7 +1403,7 @@ async function executeQualityGate(step: WorkflowStep): Promise<void> {
     ? `\n\nIf FAIL: add a line \`RETRY FROM: <step name>\` naming the step in this run that must redo the work — `
       + `it and every step after it re-run with your feedback. Choose from: ${upstream.map((s) => `"${s}"`).join(', ')}.`
     : '';
-  const finalPrompt = depContext + feedbackBlock + basePrompt + retryHint
+  const finalPrompt = depContext + suiteBlock + feedbackBlock + basePrompt + retryHint
     + buildCompletionSuffix(step.id, false, ledger)
     + `\n\nThe \`result\` you report MUST begin with PASS or FAIL on its first line — the gate verdict is read from it.`;
 
@@ -1394,7 +1412,7 @@ async function executeQualityGate(step: WorkflowStep): Promise<void> {
   emitStepLog(step.workflowId, step.id, step.name, `Dispatching quality gate [${gateLabel}] to "${agentName}" (attempt ${currentRetry + 1}/${maxRetries + 1})`, 'info');
 
   // Line 1 marks this dispatch so the session guard can see the engine received it.
-  const markedFinalPrompt = markStepPrompt(step.id, finalPrompt);
+  const markedFinalPrompt = markStepPrompt(step.id, suiteWordingForAgent(finalPrompt, agentId, runGoalId(step.workflowId)));
   db.prepare(
     // The session is recorded WITH the prompt: a dispatch the guard cannot attribute to a
     // session is a dispatch it can never judge (see lib/step-session-guard.ts).
@@ -1406,6 +1424,239 @@ async function executeQualityGate(step: WorkflowStep): Promise<void> {
   ).run(markedFinalPrompt, agentId, agentId, step.id);
   const includeMemory = isMemoryEnabled(agentId);
   if (dispatchStepCommand(step, agentId, markedFinalPrompt, includeMemory)) noteStepDispatched(ledger, step.id, step.workflowId);
+}
+
+/**
+ * A gate's type and retry budget as an AGENT judges it. A `suite` step is one only when no repo of
+ * the run has a test command (see executeSuiteStep): then it is the gate it replaced —
+ * `fallbackGate: 'test'` for a former test gate, `'standard'` for the Work Standard Check a run
+ * without any gate would have been given (one retry, as that gate has).
+ */
+function agentGateOf(step: WorkflowStep): { gateType: string; maxRetries: number; label: string } {
+  const cfg = step.executorConfig;
+  const gateType = step.executorType === 'suite'
+    ? ((cfg.fallbackGate as string) || 'test')
+    : ((cfg.gateType as string) || 'test');
+  // Zero is meaningful for terminal evidence gates: one failed evaluation must stop rather
+  // than resetting its dependency and manufacturing a second report from unchanged evidence.
+  const maxRetries = step.executorType === 'suite'
+    ? (gateType === 'standard' ? 1 : 2)
+    : ((cfg.maxRetries as number | undefined) ?? 2);
+  return { gateType, maxRetries, label: QUALITY_GATE_PRESETS[gateType]?.label ?? gateType };
+}
+
+/** Is this step being run by the server right now (or about to be), rather than judged by an agent? */
+function runsOnServer(step: WorkflowStep): boolean {
+  if (step.executorType === 'suite') return suitePlan(step.id).serverRun;
+  // A plain test gate in a project that has a test command: asking an agent to run the suite is
+  // exactly the instruction the project's settings retire.
+  if (step.executorType !== 'quality-gate') return false;
+  const cfg = step.executorConfig;
+  if (((cfg.gateType as string) || 'test') !== 'test' || (cfg.customPrompt as string)) return false;
+  return suitePlan(step.id).serverRun;
+}
+
+/** Suite steps whose command is executing in THIS process. A `running` one not in here was cut off by a restart. */
+const runningSuites = new Set<string>();
+
+const SUITE_DEFAULT_CYCLES = 3;
+
+/** A red server suite's retry budget: its own `maxRetries`, else its loop's `maxCycles`. */
+function suiteBudget(step: WorkflowStep): { maxRetries: number; label: string } {
+  const cfg = step.executorConfig;
+  if (step.executorType === 'quality-gate') return { maxRetries: (cfg.maxRetries as number | undefined) ?? 2, label: 'Suite' };
+  const n = Number(cfg.maxRetries ?? cfg.maxCycles ?? SUITE_DEFAULT_CYCLES);
+  return { maxRetries: Number.isFinite(n) && n >= 0 ? n : SUITE_DEFAULT_CYCLES, label: 'Suite' };
+}
+
+function writeConfig(stepId: string, change: (cfg: Record<string, unknown>) => Record<string, unknown>): Record<string, unknown> {
+  const row = db.prepare('SELECT executor_config FROM workflow_steps WHERE id = ?').get(stepId) as { executor_config?: string } | undefined;
+  let cfg: Record<string, unknown> = {};
+  try { cfg = JSON.parse(row?.executor_config || '{}') as Record<string, unknown>; } catch { /* start clean */ }
+  const next = change(cfg);
+  db.prepare('UPDATE workflow_steps SET executor_config = ? WHERE id = ?').run(JSON.stringify(next), stepId);
+  return next;
+}
+
+/** What a suite run leaves on its step for the dashboard and the ledger: ran or reused, and how long. */
+function suiteRecord(res: SuiteResult): Record<string, unknown> {
+  return {
+    passed: res.passed, durationMs: res.durationMs, at: new Date().toISOString(),
+    repos: res.repos.map((r) => ({
+      home: r.home, checkout: r.checkout, command: r.command, mode: r.mode, base: r.base, outcome: r.outcome,
+      ...(r.reusedAt ? { reusedAt: r.reusedAt } : {}),
+      passed: r.passed, timedOut: r.timedOut, exitCode: r.exitCode, durationMs: r.durationMs,
+      changedFiles: r.changedFiles, changedPaths: r.changedPaths.slice(0, 20),
+    })),
+  };
+}
+
+/**
+ * A suite step. Where a repo of the run has a test command, the SERVER runs it — no prompt, no
+ * cartridge — and the result is read as a gate verdict: green completes, red goes back to the work
+ * with the output. Where none has, the step is the agent gate it replaced, dispatched as before.
+ */
+async function executeSuiteStep(step: WorkflowStep): Promise<void> {
+  const plan = suitePlan(step.id);
+  if (!plan.serverRun || !plan.settings) {
+    if (!step.executorId || step.executorId === '__deferred__') {
+      throw new Error(`Step "${step.name}" has no cartridge assigned and the project has no test command for the server to run. Set one in the project's check settings, or pick a cartridge.`);
+    }
+    step.executorConfig = writeConfig(step.id, (cfg) => { const { _serverSuite, ...rest } = cfg; void _serverSuite; return { ...rest, _asAgentGate: true }; });
+    await executeQualityGate(step);
+    return;
+  }
+
+  runningSuites.add(step.id);
+  try {
+    const force = step.executorConfig._force === true;
+    step.executorConfig = writeConfig(step.id, (cfg) => { const { _asAgentGate, _suiteGreen, ...rest } = cfg; void _asAgentGate; void _suiteGreen; return { ...rest, _serverSuite: true }; });
+    // Nothing is dispatched: no prompt for the session guard to chase, no cartridge that owes a report.
+    db.prepare("UPDATE workflow_steps SET dispatched_prompt = '', dispatch_agent_id = '', dispatch_session_id = '' WHERE id = ?").run(step.id);
+    const startedAt = (db.prepare('SELECT started_at FROM workflow_steps WHERE id = ?').get(step.id) as { started_at?: string } | undefined)?.started_at ?? null;
+    const named = plan.targets.filter((t) => t.commands);
+    emitStepLog(step.workflowId, step.id, step.name,
+      `Running the suite on the server in ${named.length} repo${named.length === 1 ? '' : 's'}${force ? ' (run anyway)' : ''} — no cartridge is asked`, 'info');
+
+    const res = await runSuite(plan.targets, { projectId: plan.projectId, settings: plan.settings, force });
+
+    // The step was cancelled, skipped or restarted while the command ran: this result is not its verdict.
+    const row = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(step.id) as Record<string, unknown> | undefined;
+    if (!row || row.status !== 'running' || ((row.started_at as string | null) ?? null) !== startedAt) return;
+    writeConfig(step.id, (cfg) => { const { _force, ...rest } = cfg; void _force; return { ...rest, _suite: suiteRecord(res) }; });
+    for (const r of res.repos) {
+      if (r.outcome === 'skipped') continue;
+      emitStepLog(step.workflowId, step.id, step.name,
+        `${r.home}: ${r.outcome === 'reused' ? 'passed earlier on exactly this code — not run again'
+          : r.outcome === 'unchanged' ? 'failed, and nothing changed since — not run again'
+          : `${r.passed ? 'passed' : r.timedOut ? 'timed out' : 'failed'} in ${(r.durationMs / 1000).toFixed(1)}s (${r.mode})`}`,
+        r.passed ? 'success' : 'warn');
+    }
+    const fresh = normalizeStep(db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(step.id) as Record<string, unknown>);
+    const allSteps = (db.prepare('SELECT * FROM workflow_steps WHERE workflow_id = ?').all(step.workflowId) as Record<string, unknown>[]).map(normalizeStep);
+    // Out of trips back to the work: the run does not fail and nothing after the suite starts — it
+    // waits for a person (Needs You), who can change the code and continue, run the suite on the
+    // base commit to see whether it was red before this work, or run it anyway.
+    const budget = suiteBudget(fresh);
+    if (!res.passed && ((fresh.executorConfig.currentRetry as number) || 0) >= budget.maxRetries) {
+      const unchanged = res.repos.some((r) => r.outcome === 'unchanged');
+      holdStepBlocked(step.id,
+        `The suite is still red after ${budget.maxRetries} trip${budget.maxRetries === 1 ? '' : 's'} back to the work`
+        + `${unchanged ? ' — and nothing has changed since it last failed, so it was not run again' : ''}. `
+        + 'Fix it and continue, run it on the base commit to see whether it was already red, or run it anyway.',
+        res.text, 'server');
+      return;
+    }
+    // Green, and this suite stands where the Work Standard Check goes: the suite proves the tests
+    // pass, not that the work covered the whole set — so the audit still runs, on a cartridge, told
+    // the suite is green. (A suite that replaced a plain test gate has nothing more to ask.)
+    if (res.passed && fresh.executorConfig.fallbackGate === 'standard' && fresh.executorId && fresh.executorId !== '__deferred__') {
+      fresh.executorConfig = writeConfig(step.id, (cfg) => {
+        const { _serverSuite, ...rest } = cfg; void _serverSuite;
+        return { ...rest, _asAgentGate: true, _suiteGreen: res.text.slice(0, 1500) };
+      });
+      emitStepLog(step.workflowId, step.id, step.name, 'The suite is green — now the Work Standard Check on the work itself', 'info');
+      await executeQualityGate(fresh);
+      return;
+    }
+    processQualityGateResult(step.workflowId, fresh, res.text, allSteps, budget);
+  } finally {
+    runningSuites.delete(step.id);
+    advanceWorkflowsSoon();
+  }
+}
+
+/** Is this a suite the server ran, now waiting for a person because it stayed red? */
+export function suiteHoldOf(stepId: string): { step: WorkflowStep } | { error: string } {
+  const row = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(stepId) as Record<string, unknown> | undefined;
+  if (!row) return { error: 'Step not found' };
+  const step = normalizeStep(row);
+  if (!blockedHoldOf(step.executorConfig) || !isServerRunConfig(step.executorConfig)) return { error: 'This step is not a red suite waiting for you' };
+  return { step };
+}
+
+/**
+ * "Run anyway" on a red suite that is waiting for you: the command executes even though nothing
+ * changed since it failed. (Plain "continue" is continueBlocked — it runs only if the code changed.)
+ */
+export function rerunSuite(stepId: string, opts: { force?: boolean; backToWork?: boolean } = {}): CoverageActionResult {
+  const held = suiteHoldOf(stepId);
+  if ('error' in held) return { ok: false, error: held.error };
+  const r = continueBlocked(stepId, opts.force ? 'Run the suite anyway.' : '');
+  if (!r.ok) return r;
+  // "Back to the work": the trips are given again, so a red result goes to the work step with the
+  // output instead of straight back to you.
+  if (opts.force || opts.backToWork) {
+    writeConfig(stepId, (cfg) => ({ ...cfg, ...(opts.force ? { _force: true } : {}), ...(opts.backToWork ? { currentRetry: 0 } : {}) }));
+  }
+  return { ok: true };
+}
+
+const baseRuns = new Set<string>();
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * "Run suite on base": the full command, in a throwaway checkout of the commit the work started
+ * from — was it red before this work? Changes nothing about the step except a `_baseRun` note.
+ *
+ * The throwaway checkout has only what git tracks: a project whose suite needs installed
+ * dependencies or build output (node_modules, a venv) fails there for that reason, and the note
+ * says so rather than calling the base red.
+ */
+export function runSuiteOnBase(stepId: string): CoverageActionResult {
+  const row = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(stepId) as Record<string, unknown> | undefined;
+  if (!row) return { ok: false, error: 'Step not found' };
+  const step = normalizeStep(row);
+  const plan = suitePlan(stepId);
+  if (!plan.serverRun || !plan.settings) return { ok: false, error: 'No repo of this run has a test command for the server to run' };
+  if (baseRuns.has(stepId)) return { ok: false, error: 'The suite is already running on the base commit' };
+  baseRuns.add(stepId);
+  const settings = plan.settings;
+  writeConfig(stepId, (cfg) => ({ ...cfg, _baseRun: { running: true, at: new Date().toISOString() } }));
+  emitStepUpdate(stepId);
+  emitStepLog(step.workflowId, stepId, step.name, 'Running the suite on the base commit (a throwaway checkout — the work is not touched)', 'info');
+
+  const work = (async () => {
+    const lines: string[] = [];
+    let ran = 0, red = 0;
+    for (const t of plan.targets) {
+      if (!t.commands) continue;
+      let access: RepoAccess;
+      try { access = repoAccessFor(t.checkout); } catch (err) { lines.push(`${t.home}: cannot be reached — ${err instanceof Error ? err.message : String(err)}`); continue; }
+      const base = await mergeBase(access);
+      const head = (await access.run('git rev-parse HEAD', 20_000).catch(() => null))?.output.trim() ?? '';
+      if (!base) { lines.push(`${t.home}: no base commit can be told (no default branch to compare with) — not run.`); continue; }
+      if (base === head) { lines.push(`${t.home}: this checkout is on the default branch's own commit — there is no earlier base to run on.`); continue; }
+      const made = await access.run('mktemp -d', 20_000).catch(() => null);
+      const tmp = made && made.exitCode === 0 ? made.output.trim().split('\n').pop()!.trim() : '';
+      if (!tmp) { lines.push(`${t.home}: could not create a throwaway folder — not run.`); continue; }
+      try {
+        const add = await access.run(`git worktree add --detach ${shq(tmp)} ${base}`, 60_000);
+        if (add.exitCode !== 0) { lines.push(`${t.home}: could not check out ${base.slice(0, 12)} — ${add.output.trim().slice(-300)}`); continue; }
+        // Same machine, same repo — the command simply starts in the throwaway checkout. No
+        // fingerprint: a base run is never reused and never stands in for the work's own result.
+        const there: RepoAccess = { ...access, run: (command, ms) => access.run(`cd ${shq(tmp)} && ${command}`, ms), fingerprint: async () => NO_FINGERPRINT };
+        const res = await runSuite([{ checkout: tmp, home: t.home, commands: t.commands }],
+          { projectId: plan.projectId, settings, force: true, fullOnly: true, accessFor: () => there });
+        const r = res.repos[0];
+        ran++; if (!r.passed) red++;
+        lines.push(`${t.home} at ${base.slice(0, 12)}: ${r.passed ? 'PASSED' : r.timedOut ? 'TIMED OUT' : `FAILED (exit ${r.exitCode ?? 'none'})`} — $ ${r.command}`);
+        if (!r.passed && r.output) lines.push(r.output.trim().slice(-1500));
+      } finally {
+        await access.run(`git worktree remove --force ${shq(tmp)}`, 60_000).catch(() => null);
+      }
+    }
+    const verdict = ran === 0 ? 'not-run' : red === 0 ? 'green' : 'red';
+    const summary = verdict === 'green' ? 'The suite PASSES on the base commit: this work turned it red.'
+      : verdict === 'red' ? 'The suite FAILS on the base commit too. Either it was already red before this work, or it needs something a clean checkout does not have (installed dependencies, build output) — the output below says which.'
+      : 'The suite could not be run on a base commit.';
+    writeConfig(stepId, (cfg) => ({ ...cfg, _baseRun: { running: false, at: new Date().toISOString(), verdict, summary, text: lines.join('\n').slice(-6000) } }));
+    emitStepLog(step.workflowId, stepId, step.name, `Base run: ${summary}`, verdict === 'green' ? 'success' : 'warn');
+  })().catch((err) => {
+    writeConfig(stepId, (cfg) => ({ ...cfg, _baseRun: { running: false, at: new Date().toISOString(), verdict: 'not-run', summary: `The base run failed to start: ${err instanceof Error ? err.message : String(err)}`, text: '' } }));
+  }).finally(() => { baseRuns.delete(stepId); emitStepUpdate(stepId); });
+  trackInFlight(work).catch(() => { /* recorded on the step */ });
+  return { ok: true };
 }
 
 /** Steps the work cannot be redone in: they only report or notify. */
@@ -1509,14 +1760,14 @@ function processQualityGateResult(
   step: WorkflowStep,
   result: string,
   allSteps: WorkflowStep[],
+  // A server-run suite brings its own budget and name; an agent-judged gate is read off its config.
+  as: { maxRetries: number; label: string } = agentGateOf(step),
 ) {
   const now = new Date().toISOString();
   const passed = isPassingGateVerdict(result);
   const currentRetry = (step.executorConfig.currentRetry as number) || 0;
-  const maxRetries = (step.executorConfig.maxRetries as number | undefined) ?? 2;
-  const gateType = (step.executorConfig.gateType as string) || 'test';
-  const preset = QUALITY_GATE_PRESETS[gateType];
-  const gateLabel = preset?.label ?? gateType;
+  const maxRetries = as.maxRetries;
+  const gateLabel = as.label;
 
   if (passed) {
     db.prepare('UPDATE workflow_steps SET status = ?, result = ?, completed_at = ? WHERE id = ?')
@@ -1617,7 +1868,7 @@ function evaluateRoutingCondition(condition: string, value: string, result: stri
 
 type RoutingRule = { id: string; condition: string; value: string; nextStepId: string };
 
-const GATE_STEP_TYPES = new Set(['quality-gate', 'review-gate']);
+const GATE_STEP_TYPES = new Set(['quality-gate', 'review-gate', 'suite']);
 
 /**
  * Every step on a dependency path from `targetId` up to `sourceId`, both included — what has to
@@ -2415,7 +2666,7 @@ interface FreshSessionMark {
 }
 
 /** Step types that type one prompt into one cartridge — the only ones a fresh session applies to. */
-const FRESH_SESSION_TYPES = new Set(['claude-code', '', 'command', 'quality-gate', 'review-gate']);
+const FRESH_SESSION_TYPES = new Set(['claude-code', '', 'command', 'quality-gate', 'review-gate', 'suite']);
 
 /** The step's fresh-session mark when it is still waiting to be dispatched into the new session. */
 function pendingFreshSession(step: WorkflowStep): FreshSessionMark | null {
@@ -2431,6 +2682,8 @@ function saveMark(step: WorkflowStep, mark: FreshSessionMark): void {
 /** Why this dispatch should go into a fresh session, or null to use the current one. */
 function freshSessionReason(step: WorkflowStep): string | null {
   if (!FRESH_SESSION_TYPES.has(step.executorType || '')) return null;
+  // The server runs it: there is no session to clear.
+  if ((step.executorType === 'suite' || step.executorType === 'quality-gate') && runsOnServer(step)) return null;
   const agentId = dispatchTargets(step)[0];
   const ledger = agentId ? sessionLedger(agentId) : null;
   if (!ledger) return null;
@@ -2596,13 +2849,20 @@ async function executeStep(step: WorkflowStep, afterClear = false): Promise<void
       const why = freshSessionReason(step);
       if (why && beginFreshSession(step, why)) return;
     }
-    if (step.executorType === 'review-gate') {
+    if (step.executorType === 'suite' || (step.executorType === 'quality-gate' && runsOnServer(step))) {
+      await executeSuiteStep(step);
+    } else if (step.executorType === 'review-gate') {
       await executeReviewGate(step);
     } else if (step.executorType === 'deliberation') {
       await executeDeliberation(step);
     } else if (step.executorType === 'confer') {
       await executeConfer(step);
     } else if (step.executorType === 'quality-gate') {
+      // Judged by an agent this time (the project's test command was removed since a server run):
+      // a leftover server-run mark would make the agent's verdict be ignored.
+      if (isServerRunConfig(step.executorConfig)) {
+        step.executorConfig = writeConfig(step.id, (cfg) => { const { _serverSuite, ...rest } = cfg; void _serverSuite; return rest; });
+      }
       await executeQualityGate(step);
     } else if (step.executorType === 'command') {
       await executeCommandStep(step);
@@ -2673,7 +2933,9 @@ function completeStepFromSignalNow(stepId: string, result: string): boolean {
     processReviewGateResult(workflowId, step, result, allSteps);
     return true;
   }
-  if (step.executorType === 'quality-gate') {
+  if (step.executorType === 'quality-gate' || step.executorType === 'suite') {
+    // The server is running this one: its verdict is the command's exit code, not anything reported.
+    if (isServerRunConfig(step.executorConfig)) return false;
     processQualityGateResult(workflowId, step, result, allSteps);
     return true;
   }
@@ -3033,7 +3295,9 @@ function recordPanelResultNow(stepId: string, agentId: string, result: string): 
 // So a step waits while its cartridge is occupied, and starts as soon as it is free.
 
 /** Step types that type a prompt into a single cartridge. Confers check their own participants. */
-const SINGLE_CARTRIDGE_TYPES = new Set(['claude-code', 'command', 'quality-gate', 'review-gate', '']);
+// A suite is here too: nothing is typed into its cartridge, but the suite runs in that cartridge's
+// checkout — it waits while work is still going on there, and work waits while it runs.
+const SINGLE_CARTRIDGE_TYPES = new Set(['claude-code', 'command', 'quality-gate', 'review-gate', 'suite', '']);
 
 /** The cartridge(s) a step would type its prompt into. */
 function dispatchTargets(step: WorkflowStep): string[] {
@@ -3064,7 +3328,7 @@ function cartridgeHold(step: WorkflowStep, claimedThisPass: Set<string>): string
     const busy = db.prepare(
       `SELECT s.name, s.workflow_id FROM workflow_steps s JOIN workflows w ON w.id = s.workflow_id
         WHERE w.status IN ('running', 'paused') AND s.status = 'running' AND s.id != ?
-          AND s.executor_type IN ('claude-code', 'command', 'quality-gate', 'review-gate', '')
+          AND s.executor_type IN ('claude-code', 'command', 'quality-gate', 'review-gate', 'suite', '')
           AND (s.dispatch_agent_id = ? OR (COALESCE(s.dispatch_agent_id, '') = '' AND s.executor_id = ?))
         LIMIT 1`,
     ).get(step.id, agentId, agentId) as { name: string; workflow_id: string } | undefined;
@@ -3096,6 +3360,16 @@ function processWorkflow(workflowId: string) {
   // is a deliberation waiting for its panel agents to come online.
   for (const step of steps) {
     if (step.status !== 'running') continue;
+    // A suite the server was running when it stopped: nobody else can finish it. Run it again —
+    // the record answers at once if it had in fact passed on this code.
+    if (isServerRunConfig(step.executorConfig) && !runningSuites.has(step.id)) {
+      runningSuites.add(step.id);
+      emitStepLog(workflowId, step.id, step.name, 'The suite was interrupted (the server restarted while it ran) — running it again', 'warn');
+      trackInFlight(executeStep(step, true)).catch((err) => {
+        console.error(`[workflow-v2] Unhandled error re-running suite "${step.name}": ${err}`);
+      });
+      continue;
+    }
     checkFreshSessionWait(step);
     if (step.executorType === 'deliberation') {
       processDeliberationStep(workflowId, step);

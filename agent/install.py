@@ -218,6 +218,10 @@ def main():
     hooks["PostToolUse"] = [h for h in hooks.get("PostToolUse", []) if not is_neoncore_hook(h)]
     hooks["PostToolUse"].append(make_hook_entry(reporter_cmd))
 
+    # PostToolUseFailure → reporter (a call that failed: the stuck detector's only failure signal)
+    hooks["PostToolUseFailure"] = [h for h in hooks.get("PostToolUseFailure", []) if not is_neoncore_hook(h)]
+    hooks["PostToolUseFailure"].append(make_hook_entry(reporter_cmd))
+
     # PreToolUse → permission proxy
     hooks["PreToolUse"] = [h for h in hooks.get("PreToolUse", []) if not is_neoncore_hook(h)]
     hooks["PreToolUse"].append(make_hook_entry(permission_cmd, timeout=PERMISSION_HOOK_TIMEOUT_SECONDS))

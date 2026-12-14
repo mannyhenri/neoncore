@@ -35,7 +35,7 @@ import {
 import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, type ProjectRequest } from '../lib/projectSelection';
 import { featureStatus, nextUp, anyInFlight, TONE_PILL, TONE_DOT, type FeatureStatus } from '../lib/featureStatus';
 import { progressView, healthView } from '../lib/goalRollup';
-import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ArchitectureTab } from './ProjectHub';
+import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ArchitectureTab, ChecksTab } from './ProjectHub';
 import { DesignSystemTab } from './DesignSystemTab';
 import { SegMeter, PageTitle, AiWorkingBar } from './SectionTitle';
 
@@ -572,7 +572,7 @@ function AddFeatures({ projectId, empty }: { projectId: string; empty: boolean }
   );
 }
 
-type ProjectTab = 'design' | 'features' | 'spec' | 'roadmap' | 'changelog' | 'architecture';
+type ProjectTab = 'design' | 'features' | 'spec' | 'roadmap' | 'changelog' | 'architecture' | 'checks';
 const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
   // The roadmap comes first: it is where the project is planned (vision → epics → features) before anything is built.
   { key: 'roadmap', label: 'Roadmap', hint: 'Vision → epics → features on a timeline — plan here first; what you add is in Features too' },
@@ -581,6 +581,7 @@ const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
   { key: 'spec', label: 'Spec', hint: 'Every feature\'s intent beside what was verified' },
   { key: 'changelog', label: 'Changelog', hint: 'What shipped, by release' },
   { key: 'architecture', label: 'Architecture', hint: 'How it is built — a page with diagrams, generated from the codebase' },
+  { key: 'checks', label: 'Checks & test builds', hint: 'How the project is tested, where the time went, and builds for a tester' },
 ];
 
 /** "Already in the product": features that existed before NeonCore (generated from the codebase). */
@@ -698,11 +699,12 @@ function ProjectDetail({ project }: { project: Project }) {
       </div>
 
       {tab === 'design' && <DesignSystemTab project={project} />}
-      {tab !== 'features' && tab !== 'design' && <DocsBar project={project} onChanged={refresh} />}
+      {tab !== 'features' && tab !== 'design' && tab !== 'checks' && <DocsBar project={project} onChanged={refresh} />}
       {tab === 'spec' && <SpecTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
       {tab === 'roadmap' && <RoadmapTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
       {tab === 'changelog' && <ChangelogTab project={project} agents={agents} version={version} onChanged={refresh} />}
       {tab === 'architecture' && <ArchitectureTab project={project} agents={agents} version={version} onChanged={refresh} />}
+      {tab === 'checks' && <ChecksTab project={project} />}
 
       {tab === 'features' && (<>
       {/* The features */}

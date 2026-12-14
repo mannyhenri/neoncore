@@ -143,7 +143,8 @@ test('Goal Pilot announces: questions, plan, a stage with no cartridge, and the 
   db.prepare(`INSERT INTO agents (id, name, machine, repo_path, repo_name, status, last_seen, session_id, agent_type)
               VALUES (?, 'box/np', 'box', '/tmp/np', 'np', 'idle', ?, 's-np', 'claude')`).run(planner, new Date().toISOString());
   io.connect(planner);
-  const intake = { goal: 'Add expenses', context: 'c', workType: 'feature', done: 'd', involvement: 'balanced' };
+  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
+  const intake = { goal: 'Add expenses', context: 'c', workType: 'feature', done: 'd', involvement: 'balanced', lane: 'pipeline' };
   const c = await call('POST', '/api/goal-pilots', { intake, plannerAgentId: planner });
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;
@@ -182,7 +183,8 @@ test('a pipeline that STOPS is announced; a pause the person pressed is not', as
               VALUES ('notice-worker', 'box/stop', 'box', ?, 'stop', 'idle', ?, 's-stop', 'claude')`).run(repo, new Date().toISOString());
   io.connect('notice-worker');
   const staged = async () => {
-    const c = await call('POST', '/api/goal-pilots', { intake: { goal: 'G', context: 'c', workType: 'feature', done: 'd', involvement: 'balanced' }, plannerAgentId: 'notice-worker' });
+    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
+    const c = await call('POST', '/api/goal-pilots', { intake: { goal: 'G', context: 'c', workType: 'feature', done: 'd', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: 'notice-worker' });
     const id = c.json.pilot.id as string;
     const rid = () => getPilot(id)!.currentRequestId;
     await call('POST', `/api/goal-pilots/requests/${rid()}/submit`, { result: { status: 'complete', brief: { summary: 's' }, criteria: [{ text: 'When x, the system shall y.', expect: 'x → y', verify: 'checklist' }] } });

@@ -134,6 +134,7 @@ good". Content quality is the surrounding step's tier, tracked separately below.
 | `claude-code` | T4 | The open-ended agent work step. Unbounded by construction. |
 | `review-gate` | T5 | Judging whether work passes. Reserve for the generalist. |
 | `quality-gate` | T5 | Same. |
+| `suite` | T5 | The server runs the project's test command itself (no model). The tier is for what the named cartridge may still be asked: the gate this step stands in for when no test command is set, and the Work Standard Check after a green suite. |
 | `deliberation` | T5 | Panel judgement across engines. |
 | `confer` | T5 | Several cartridges working one objective together, across repos. Runs the confer conductor, so a participant needs whatever a confer participant needs. |
 

@@ -16,6 +16,7 @@ import { api } from '../lib/api';
 import type { Workflow, WorkflowProgress } from '../types';
 import { progressLine, coverageVerb } from '../lib/runProgress';
 import { useEscapeKey } from '../hooks/useEscapeKey';
+import { SuiteHold } from './SuiteStep';
 
 /** The tasks-still-open choice. Used on the run card, in the progress window and on a Goal Pilot stage. */
 export function CoverageChoice({ workflowId, stepId, detail, onDone, compact }: {
@@ -183,7 +184,9 @@ export function RunProgressModal({ workflowId, title, onClose }: { workflowId: s
             <CoverageChoice workflowId={workflowId} stepId={hold.stepId} detail={hold.detail} onDone={load} />
           )}
           {blocked && (
-            <BlockedChoice workflowId={workflowId} stepId={blocked.stepId} ask={blockedAsk(blocked.detail)} onDone={load} />
+            <SuiteHold workflowId={workflowId} stepId={blocked.stepId} ask={blockedAsk(blocked.detail)} onDone={load}>
+              <BlockedChoice workflowId={workflowId} stepId={blocked.stepId} ask={blockedAsk(blocked.detail)} onDone={load} />
+            </SuiteHold>
           )}
 
           <section className="space-y-1.5 p-3 rounded-xl bg-gl-code border border-white/[0.08] min-w-0">
@@ -253,7 +256,11 @@ export function RunProgressStrip({ wf, onAction }: { wf: Workflow; onAction?: ()
         </button>
       </div>
       {hold && <CoverageChoice workflowId={wf.id} stepId={hold.stepId} detail={hold.detail} onDone={onAction} />}
-      {blocked && <BlockedChoice workflowId={wf.id} stepId={blocked.stepId} ask={blockedAsk(blocked.detail)} onDone={onAction} />}
+      {blocked && (
+        <SuiteHold workflowId={wf.id} stepId={blocked.stepId} ask={blockedAsk(blocked.detail)} onDone={onAction}>
+          <BlockedChoice workflowId={wf.id} stepId={blocked.stepId} ask={blockedAsk(blocked.detail)} onDone={onAction} />
+        </SuiteHold>
+      )}
       {open && <RunProgressModal workflowId={wf.id} title={wf.name} onClose={() => { setOpen(false); onAction?.(); }} />}
     </div>
   );

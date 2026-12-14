@@ -267,6 +267,24 @@ describe('GoalPilotPanel', () => {
     await waitFor(() => expect(calls.advanceWorkflowStep).toEqual([['demo-w1', 'step-learn']]));
   });
 
+  it('running: a step blocked on the person is settled under the stage, full width — not in the button column', async () => {
+    // Reported: a long ask in the button column stretched it across the row and crushed the
+    // stage title into a one-word-wide column, with the choice drawn over it.
+    const p = pilotIn('running');
+    const ask = 'Owner decision needed: a test that predates this branch fails when run alone. Choose one: (a) the owning lane fixes it; (b) authorise the fix here; (c) accept it as a known defect.';
+    p.stages[2] = { ...p.stages[2], attention: { reason: 'blocked-on-person', stepId: 'step-gate', stepName: 'Work Standard Check', detail: `Blocked — ${ask}` } };
+    const view = await mount(p);
+    const choice = await view.findByText(`Needs you: ${ask}`);
+    const box = choice.closest('[data-stage-choice]');
+    expect(box, 'the choice is not in the stage body').toBeTruthy();
+    // The stage body is the flex-1 column holding the title; the choice is inside it, below the title.
+    const body = box!.parentElement!;
+    expect(body.className).toMatch(/flex-1/);
+    expect(body.textContent).toContain(p.stages[2].title);
+    // Said once: the plain "needs you" line is replaced by the choice, not repeated above it.
+    expect(view.queryAllByText((content) => content.includes('Owner decision needed')).length).toBe(1);
+  });
+
   it('completed: the goal report is on the page — summary, numbers, what is still open, and the document', async () => {
     const view = await mount(pilotIn('completed'));
     await view.findByText('Metered billing shipped behind a flag; the ledger view was skipped.');

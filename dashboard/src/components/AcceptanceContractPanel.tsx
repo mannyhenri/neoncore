@@ -26,6 +26,9 @@ import {
   activityLine,
 } from '../lib/goalPilot';
 import { input, primaryBtn, quietBtn, dangerBtn, errorText } from './pilotStyles';
+import { ledgerApi, clock } from '../lib/ledgerApi';
+import { TestReviewLine } from './FastLane';
+import { VerificationLedger } from './VerificationLedger';
 
 // ── the plan step: criteria ───────────────────────────────────────────────────
 
@@ -146,7 +149,10 @@ function RunResult({ r, expectRed = false }: { r: CriterionState['last']; expect
   return (
     <details>
       <summary className={`text-[12px] cursor-pointer ${good ? 'text-emerald-300/90' : 'text-amber-300/90'}`}>
-        {r.passed ? 'passes' : 'fails'} (exit {r.exitCode ?? 'none'}{r.timedOut ? ', timed out' : ''}, {Math.max(1, Math.round(r.durationMs / 100) / 10)}s)
+        {r.reused
+          // Not run now: NeonCore answered from an earlier pass on the identical code (server lib/check-results.ts).
+          ? <span data-reused>reused — passed on this exact code{r.reusedFrom ? ` at ${clock(r.reusedFrom)}` : ''}, not run again</span>
+          : <>{r.passed ? 'passes' : 'fails'} (exit {r.exitCode ?? 'none'}{r.timedOut ? ', timed out' : ''}, {Math.max(1, Math.round(r.durationMs / 100) / 10)}s)</>}
         {expectRed && (r.passed ? ' — already passes before any work' : ' — as it should before any work')}
       </summary>
       <pre className="mt-1 text-[12px] text-gray-400 bg-gl-code rounded-md p-2 max-h-48 overflow-auto whitespace-pre-wrap">{r.output || '(no output)'}</pre>
@@ -162,6 +168,7 @@ function ReviewTests({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceC
   const baseline = c.baselineFresh ? c.baseline : null;
   const green = baseline?.results.filter((r) => r.passed).map((r) => r.criterionId) ?? [];
   const waitingOnRun = !!c.approval && !c.approval.blocked;
+  const reused = baseline?.results.some((r) => r.reused) ?? false;
 
   return (
     <div className="space-y-2.5">
@@ -228,6 +235,12 @@ function ReviewTests({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceC
           <button disabled={busy || running} onClick={() => act(() => api.runAcceptanceTests(pilot.id))} className={quietBtn}>
             {running ? 'Running…' : baseline ? 'Run them again' : 'Run them now'}
           </button>
+          {reused && (
+            <button data-run-force disabled={busy || running} onClick={() => act(() => ledgerApi.runTests(pilot.id, { force: true }))} className={quietBtn}
+              title="Some results were reused from an earlier run on the identical code. This executes every test now.">
+              Run anyway
+            </button>
+          )}
           <button disabled={busy} onClick={() => setAsking(true)} className={quietBtn}>Ask for changes</button>
           <button disabled={busy || running || waitingOnRun} onClick={() => act(() => api.approveAcceptanceTests(pilot.id))} className={primaryBtn}
             title="Runs the tests first if they have not been run against this version; locks them when they all fail">
@@ -382,11 +395,18 @@ function Retest({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceContra
           {gaps.length
             ? <><span className="font-semibold text-amber-300">Delivered with {gaps.length} gap{gaps.length === 1 ? '' : 's'}</span> ({gaps.map((g) => g.id).join(', ')}). If the work is done now, retest: NeonCore {does}. Nothing is built.</>
             : <>Every criterion passes. A retest {does}, to see where it stands today.</>}
+          {tests > 0 && <span className="text-gray-500"> A test whose code has not changed since it last passed is not run again.</span>}
         </p>
         <div className="flex items-center gap-2 flex-wrap">
           <button data-retest-button disabled={busy || !!c.retesting} onClick={() => act(() => api.retestAcceptance(pilot.id))} className={gaps.length ? primaryBtn : quietBtn}>
             {c.retesting ? 'Retesting…' : '↻ Retest'}
           </button>
+          {tests > 0 && (
+            <button data-retest-force disabled={busy || !!c.retesting} onClick={() => act(() => ledgerApi.retest(pilot.id, { force: true }))} className={quietBtn}
+              title="Executes every locked test now, even where the code has not changed since it last passed">
+              Run anyway
+            </button>
+          )}
           {gaps.length > 0 && (
             <button data-fix-button disabled={busy || !!c.retesting} onClick={() => act(() => api.addAcceptanceFixStage(pilot.id))} className={quietBtn}
               title="Adds one workflow stage to this feature's pipeline for exactly these criteria, then the tests and the review run again">
@@ -468,6 +488,8 @@ export function ContractCard({ pilot, onChanged }: { pilot: GoalPilot; onChanged
           </ul>
         </details>
       )}
+      {c.testReview && <TestReviewLine review={c.testReview} />}
+      {c.status !== 'drafting' && <VerificationLedger pilotId={pilot.id} projectId={pilot.projectId ?? ''} />}
       {error && <p className="text-[13px] text-amber-300">{error}</p>}
     </div>
   );

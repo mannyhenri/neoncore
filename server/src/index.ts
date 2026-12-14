@@ -36,6 +36,8 @@ import toolsRouter from './routes/tools.js';
 import goalsRouter from './routes/goals.js';
 import goalPilotsRouter from './routes/goal-pilots.js';
 import needsYouRouter from './routes/needs-you.js';
+import testBuildsRouter from './routes/test-builds.js';
+import ledgerRouter from './routes/ledger.js';
 import { startGoalPilotRunner } from './lib/goal-pilot-runner.js';
 import projectsRouter from './routes/projects.js';
 import roadmapRouter from './routes/roadmap.js';
@@ -123,6 +125,10 @@ app.use('/api/features', goalsRouter);
 app.use('/api/goal-pilots', goalPilotsRouter);
 // Everything waiting on the person, from state (lib/needs-you.ts) — the bell is events and can be missed.
 app.use('/api/needs-you', needsYouRouter);
+// Delivery profile, test builds and their test sheets (lib/test-builds.ts).
+app.use('/api/test-builds', testBuildsRouter);
+// The verification ledger and where the time went (lib/verification-ledger.ts, lib/step-time.ts) — read-only.
+app.use('/api/ledger', ledgerRouter);
 app.use('/api/projects', projectsRouter);
 app.use('/api/roadmap', roadmapRouter);
 // The QA section (docs/plans/qa-section.md): tests, runs, findings, repairs, the recorder.
