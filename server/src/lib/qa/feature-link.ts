@@ -30,6 +30,8 @@ import { startRun } from './engine.js';
 import { evidenceUrl } from './report.js';
 import { QaError } from './types.js';
 import { sweepEpicQa } from './epic-acceptance.js';
+import { onRunFinished } from './store.js';
+import { sendBackFromBrowserRun } from './fix-loop.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS qa_feature_links (
@@ -275,6 +277,23 @@ function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null
     repaired: result?.status === 'passed_with_repair', reportUrl: `/api/qa/runs/${run.id}/report.html`,
   };
 }
+
+/**
+ * THE FIX LOOP for browser QA (lib/qa/fix-loop.ts): a run of features' tests that FAILED sends each
+ * feature with a failed criterion back to be fixed, with that criterion and what the browser saw.
+ */
+onRunFinished((run) => {
+  if (run.status !== 'failed') return;
+  const links = db.prepare('SELECT goal_id FROM qa_feature_links WHERE last_run_id = ?').all(run.id) as { goal_id: string }[];
+  if (links.length === 0) return;
+  const features = links.map(({ goal_id }) => {
+    const g = goalRow(goal_id);
+    const row = g ? featureReport(g, targetForProject(g.project_id)) : null;
+    return { goalId: goal_id, failed: (row?.criteria ?? []).filter((c) => c.status === 'failed').map((c) => ({ criterionId: c.id, text: c.text, error: c.error })) };
+  });
+  const said = sendBackFromBrowserRun(features);
+  if (said) console.log(`[qa] run ${run.id.slice(0, 8)}: ${said}`);
+});
 
 /** QA per project and per feature — what the QA section shows first. */
 export function featureQaReport(): ProjectQa[] {

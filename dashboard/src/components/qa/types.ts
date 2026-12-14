@@ -33,6 +33,12 @@ export interface QaTarget {
   agentId: string;
   /** The recorder's own key for this target (server lib/qa/recorder.ts) — never the fleet token. */
   recorderKey?: string;
+  /** QA STARTS THE APP (server lib/qa/app-start.ts): run when the base URL does not answer; '' = never. */
+  startCommand: string;
+  /** Where it runs — '' = the project's main repo. */
+  startDir: string;
+  /** How long a run waits for the base URL to answer, 1–600 s. */
+  startWaitSec: number;
 }
 
 export type QaTestSource = 'manual' | 'explorer' | 'recorder' | 'feature';
@@ -125,6 +131,8 @@ export interface QaFinding {
   reproTestId?: string;
   status: 'open' | 'dismissed';
   seenCount: number;
+  /** Sent to triage: the issue it became (null until then). */
+  triage: { issueId: string; key: string; sourceId: string } | null;
 }
 
 export interface QaRepair {

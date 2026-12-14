@@ -783,6 +783,9 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/accept-plan`, { method: 'POST', body: JSON.stringify(data) }),
   reviseGoalPilotPlan: (id: string) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/revise`, { method: 'POST' }),
+  /** "How big is it?", changed: any size before the build (the plan is made again), only up once it runs. */
+  resizePilot: (id: string, size: string) =>
+    request<import('./types').GoalPilot>(`/goal-pilots/${id}/size`, { method: 'POST', body: JSON.stringify({ size }) }),
   /** `assignments`: stage key → repo path, or → several repo paths for a stage worked together (Confer). */
   startGoalPilot: (id: string, data: { repos: { repoPath: string; agentType: string }[]; assignments: Record<string, string | string[]>; isolate?: boolean }) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/start`, { method: 'POST', body: JSON.stringify(data) }),
@@ -843,9 +846,9 @@ export function createClient(config: ClientConfig = {}) {
   setProjectArchived: (id: string, archived: boolean) => request<import('./types').Project>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify({ archived }) }),
   getGoalProjects: (goalId?: string) =>
     request<import('./types').Project[]>(`/projects${goalId ? `?goalId=${goalId}` : ''}`),
-  createProject: (data: { name: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[] }) =>
+  createProject: (data: { name: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; epicQaGate?: boolean; planSync?: boolean }) =>
     request<import('./types').Project>('/projects', { method: 'POST', body: JSON.stringify(data) }),
-  updateProject: (id: string, data: { name?: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; architecture?: string; docsAutoPublish?: boolean; qaCommand?: string }) =>
+  updateProject: (id: string, data: { name?: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; architecture?: string; docsAutoPublish?: boolean; qaCommand?: string; epicQaGate?: boolean; planSync?: boolean }) =>
     request<import('./types').Project>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** Deleting a project deletes its features too, unless `keepFeatures` (they are left unfiled). */
   deleteProject: (id: string, keepFeatures = false) => request<void>(`/projects/${id}${keepFeatures ? '?keepFeatures=1' : ''}`, { method: 'DELETE' }),
@@ -891,9 +894,43 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').RoadmapChart>(`/roadmap/${projectId}/vision`, { method: 'PUT', body: JSON.stringify({ vision }) }),
   createEpic: (projectId: string, data: { name: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[] }) =>
     request<import('./types').RoadmapChart>(`/roadmap/${projectId}/epics`, { method: 'POST', body: JSON.stringify(data) }),
+  /** "Break this epic into features": a plan request for this epic only (reviewed like "Plan from a document"). */
+  breakDownEpic: (epicId: string, agentId: string) =>
+    request<{ importId: string; queued: boolean }>(`/roadmap/epics/${epicId}/breakdown`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  /** "Start epic": its features run one after another, in roadmap order. */
+  startEpic: (epicId: string, agentId: string) =>
+    request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/start`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  stopEpic: (epicId: string) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/stop`, { method: 'POST' }),
+
+  // Mission Briefing
+  getBriefing: (projectId: string) => request<{ briefing: import('./types').Briefing | null }>(`/briefings/project/${projectId}`),
+  startBriefing: (projectId: string, agentId: string, idea: string) =>
+    request<{ briefing: import('./types').Briefing; queued: boolean }>(`/briefings/project/${projectId}`, { method: 'POST', body: JSON.stringify({ agentId, idea }) }),
+  answerBriefing: (id: string, answers: Record<string, { value?: string; delegated?: boolean }>, writeNow: boolean) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/answers`, { method: 'POST', body: JSON.stringify({ answers, writeNow }) }),
+  retryBriefing: (id: string, agentId?: string) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/retry`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  saveBriefingVision: (id: string, doc: string) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/vision`, { method: 'PUT', body: JSON.stringify({ doc }) }),
+  planFromBriefing: (id: string, agentId?: string) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/plan`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  prioritiseBriefing: (id: string, order: string[], cut: number) =>
+    request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/prioritise`, { method: 'POST', body: JSON.stringify({ order, cut }) }),
+  cancelBriefing: (id: string) => request<{ briefing: import('./types').Briefing }>(`/briefings/${id}/cancel`, { method: 'POST' }),
+
+  // Blueprint Bay
+  getFeatureMockup: (goalId: string) =>
+    request<{ mockup: import('./types').MockupSummary | null; comparison: import('./types').MockupComparison | null }>(`/mockups/feature/${goalId}`),
+  requestMockup: (goalId: string, agentId: string, feedback?: string) =>
+    request<{ mockup: import('./types').MockupSummary; queued: boolean }>(`/mockups/feature/${goalId}`, { method: 'POST', body: JSON.stringify({ agentId, feedback }) }),
+  skipMockup: (goalId: string) => request<{ mockup: import('./types').MockupSummary | null }>(`/mockups/feature/${goalId}/skip`, { method: 'POST' }),
+  getMockup: (id: string) => request<{ mockup: import('./types').Mockup }>(`/mockups/${id}`),
+  approveMockup: (id: string) => request<{ mockup: import('./types').MockupSummary }>(`/mockups/${id}/approve`, { method: 'POST' }),
+  compareMockup: (goalId: string) => request<{ comparison: import('./types').MockupComparison }>(`/mockups/feature/${goalId}/compare`, { method: 'POST' }),
+
   /** Passed QA (true) or not (false) — its done features move to Done on the Board. */
   setEpicQa: (epicId: string, passed: boolean) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify({ qaPassed: passed }) }),
-  updateEpic: (epicId: string, data: { name?: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[]; qaCommand?: string }) =>
+  updateEpic: (epicId: string, data: { name?: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[]; qaCommand?: string; epicQaGate?: boolean; planSync?: boolean }) =>
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** The epic's QA run: the newest one, and the one for its current finish (null = not run since it finished). */
   getEpicQa: (epicId: string) => request<{ run: import('./types').EpicQaRun | null; current: import('./types').EpicQaRunSummary | null }>(`/qa/epics/${epicId}`),
@@ -914,6 +951,9 @@ export function createClient(config: ClientConfig = {}) {
   /** Write docs/product/ (spec, features, roadmap, changelog, architecture) into the project's main repo. */
   publishProjectDocs: (projectId: string) =>
     request<import('./types').DocsPublishResult>(`/projects/${projectId}/docs/publish`, { method: 'POST' }),
+  /** THE PLAN, IN THE REPO: merge the project's plan with its repo's neoncore/ folder now. */
+  syncProjectPlan: (projectId: string) =>
+    request<{ written: string[]; loaded: string[]; removed: string[]; conflicts: string[]; errors: string[]; at: string }>(`/projects/${projectId}/plan-sync`, { method: 'POST' }),
   getProjectChangelog: (projectId: string) =>
     request<{ kinds: import('./types').ChangeKind[]; entries: import('./types').ChangelogEntry[] }>(`/projects/${projectId}/changelog`),
   addChangelogEntry: (projectId: string, data: { kind: string; title: string; body?: string }) =>

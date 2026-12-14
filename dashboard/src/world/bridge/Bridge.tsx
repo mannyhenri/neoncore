@@ -14,7 +14,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { parseProjectHash } from '../../lib/projectSelection';
 import { BRIDGE } from './art';
-import { BRIEF_MS, CELEBRATE_MS, CAPTAIN_FPS, captainAnim, formatSpent, gaugesFor, needsYou } from './captainState';
+import { BRIEF_MS, CELEBRATE_MS, CAPTAIN_FPS, briefingMood, captainAnim, formatSpent, gaugesFor, needsYou } from './captainState';
+import type { BriefingMood } from './captainState';
 import { deadlineFor } from '../milestones';
 import type { DatedFeature } from '../milestones';
 import type { BridgeProject } from './captainState';
@@ -73,8 +74,20 @@ export function BridgeCaptain({ height = 190, inline = false }: { height?: numbe
     return () => clearTimeout(t);
   }, [celebrating, doneNow]);
 
+  // The Mission Briefing of the project on screen, polled like the rest.
+  const [briefingNow, setBriefingNow] = useState<{ id: string; mood: BriefingMood } | null>(null);
+  useEffect(() => {
+    if (!selectedId) return;
+    let alive = true;
+    const load = () => { Promise.resolve().then(() => api.getBriefing(selectedId)).then((r) => { if (alive) setBriefingNow({ id: selectedId, mood: briefingMood(r?.briefing) }); }).catch(() => {}); };
+    load();
+    const t = setInterval(load, 15_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [selectedId]);
+  const mission = briefingNow?.id === selectedId ? briefingNow.mood : null;
+
   const deadline = selectedId ? deadlineFor(goals, selectedId, Date.now()) : null;
-  const anim = captainAnim({
+  const anim = captainAnim({ briefing: mission,
     needsYou: needsYou(projects, selectedId), justDelivered: celebrating, justSelected: briefing,
     deadline: deadline?.state ?? null, underWay: (selectedNow?.featuresActive ?? 0) > 0,
   });
@@ -84,9 +97,9 @@ export function BridgeCaptain({ height = 190, inline = false }: { height?: numbe
   const selected = projects.find((p) => p.id === selectedId);
   const name = selected?.name ?? 'A project';
   const line = {
-    call: `${name} needs you`,
+    call: mission === 'questions' && !needsYou(projects, selectedId) ? `${name}: the Mission Briefing has questions for you` : `${name} needs you`,
     celebrate: `${name}: feature delivered`,
-    brief: `${name} on the board`,
+    brief: mission === 'open' && !briefing ? `${name}: Mission Briefing under way` : `${name} on the board`,
     worry: deadline && deadline.daysLeft < 0 ? `${name}: ${-deadline.daysLeft}d past its date` : `${name}: ${deadline?.daysLeft ?? 0}d to its date`,
     log: `${name}: work under way`,
     idle: 'Standing by',

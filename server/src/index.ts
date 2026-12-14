@@ -37,6 +37,7 @@ import goalsRouter from './routes/goals.js';
 import goalPilotsRouter from './routes/goal-pilots.js';
 import needsYouRouter from './routes/needs-you.js';
 import { startGoalPilotRunner } from './lib/goal-pilot-runner.js';
+import { startPlanSync } from './lib/plan-sync.js';
 import projectsRouter from './routes/projects.js';
 import roadmapRouter from './routes/roadmap.js';
 import qaRouter, { recorderRouter as qaRecorderRouter } from './routes/qa.js';
@@ -47,6 +48,8 @@ import { openBackgroundTasks, sweepBackgroundDeadlines, sweepQuietWorking } from
 import designSystemRouter from './routes/design-system.js';
 import rewardsRouter from './routes/rewards.js';
 import projectImportsRouter from './routes/project-imports.js';
+import briefingsRouter from './routes/briefings.js';
+import mockupsRouter from './routes/mockups.js';
 import heartbeatsRouter from './routes/heartbeats.js';
 import tasksRouter from './routes/tasks.js';
 import pushRouter from './routes/push.js';
@@ -136,6 +139,8 @@ app.use('/api/logs', logsRouter);
 // The phone app's over-the-air updates (lib/mobile-updates.ts).
 app.use('/api/mobile', mobileRouter);
 app.use('/api/project-imports', projectImportsRouter);
+app.use('/api/briefings', briefingsRouter);
+app.use('/api/mockups', mockupsRouter);
 app.use('/api/heartbeats', heartbeatsRouter);
 app.use('/api/tasks', tasksRouter);
 app.use('/api/push', pushRouter);
@@ -384,6 +389,7 @@ try {
 
 startHeartbeatScheduler();
 startGoalPilotRunner();
+startPlanSync();   // each project's plan, kept in its repo's neoncore/ folder
 startConferConductor();
   startQueueRunner();
 

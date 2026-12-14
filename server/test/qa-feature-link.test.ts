@@ -284,3 +284,37 @@ test('the person can run an epic\'s QA whenever they decide — half-built or fi
   assert.deepEqual(feat(p, a.goalId).epic, { id: feat(p, a.goalId).epic.id, name: 'Phase 2: Finding things', done: 1, total: 2 });
   assert.throws(() => runEpicQa(goal(project(), 'Elsewhere')), /no QA target/);
 });
+
+test('THE FIX LOOP: browser QA of a finished epic fails → each feature with a failed criterion is reopened and sent back with that criterion only', async () => {
+  const p = project();
+  const t = target(p);
+  const bad = feature(p, 'Expenses');
+  const good = feature(p, 'Income');
+  for (const f of [bad, good]) {
+    for (const s of f.stageIds) finishStage(s);
+    db.prepare(`INSERT INTO goal_pilot_stages (id, pilot_id, position, kind, stage_key, template_id, template_name, title, why, focus, repo_path, agent_type, project_id, status, participants, skip_steps)
+                VALUES (?, ?, 9, 'review', 'review', '', '', 'Review', '', '', '/tmp/app', 'claude', ?, 'completed', '[]', '[]')`).run(randomUUID(), f.pilotId, p);
+    setPhase(f.pilotId, 'completed');
+  }
+  epic(p, 'Money', [bad.goalId, good.goalId]);
+  sweepFeatureQa();                                   // seen while being built
+  markDone(bad.goalId);
+  markDone(good.goalId);
+  broken = new Set(['AC-1']);
+  sweepFeatureQa();
+  await qaSettled();
+  const [run] = listRuns(t.id);
+  // Both features' tests are authored, AC-1 of "Expenses" fails, its repair is impossible.
+  for (let i = 0; i < 2; i++) { const req = requestsOf(run.id).find((r) => r.kind === 'author' && r.status === 'pending'); if (req) submitQaResult(req.id, { cache: cacheFor(['AC-1', 'AC-2']) }); await qaSettled(); }
+  for (let i = 0; i < 4; i++) { const rep = requestsOf(run.id).find((r) => r.kind === 'repair' && r.status === 'pending'); if (rep) submitQaResult(rep.id, { impossible: 'The list is empty.' }); await qaSettled(); }
+  assert.equal(getRun(run.id)!.status, 'failed');
+  const status = (g: string) => (db.prepare('SELECT status FROM goals WHERE id = ?').get(g) as { status: string }).status;
+  const fixes = (pilotId: string) => db.prepare("SELECT focus FROM goal_pilot_stages WHERE pilot_id = ? AND stage_key LIKE 'qa-fix-%'").all(pilotId) as { focus: string }[];
+  // The stub browser fails every check named AC-1: both features fail it, and only it.
+  for (const f of [bad, good]) {
+    assert.equal(status(f.goalId), 'active', 'reopened');
+    assert.equal(fixes(f.pilotId).length, 1);
+    assert.match(fixes(f.pilotId)[0].focus, /Browser QA[\s\S]*AC-1[\s\S]*expected AC-1 to be visible/);
+    assert.doesNotMatch(fixes(f.pilotId)[0].focus, /AC-2/, 'only what failed');
+  }
+});

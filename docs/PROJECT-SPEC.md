@@ -5,7 +5,7 @@ feature's **pipeline** (scope → plan → build → verify — see [GOAL-PILOT.
 documents all of that becomes. The documents are not written by anyone: they are generated from the
 records every time you look, so they are always current — and they can live in the repo with the code.
 For a codebase that is new to NeonCore, where there are no records yet, a cartridge can write them from
-the repos: **✦ Generate with AI** (below).
+the repos: **✦ Refresh from code** (below).
 
 ```
             ┌───────────── Features ─────────────┐
@@ -175,8 +175,8 @@ Add your own entries, edit or delete any, and **cut a release**: every unrelease
 with the version and the date. CHANGELOG.md follows [Keep a Changelog](https://keepachangelog.com):
 *Unreleased* first, then each release, grouped into Added / Changed / Fixed / Removed / Security.
 
-**✦ Generate with AI** on the Changelog tab writes the history so far, for a repo that had a life
-before NeonCore: a cartridge reads the git history (commits, tags, merges) and any CHANGELOG already in
+**✦ Refresh from code** (above the Changelog tab, Changelog ticked) writes the history so far, for a
+repo that had a life before NeonCore: a cartridge reads the git history (commits, tags, merges) and any CHANGELOG already in
 the repo, and proposes entries grouped by release — a release the repo's own CHANGELOG covers is taken
 as written, chores nobody outside the team would notice are left out, and entries already in the
 project's changelog are not proposed again. You tick what to keep; kept entries keep their dates and
@@ -188,11 +188,17 @@ captain in his rank's costume, writing (his `log` cycle), a "● Recording" ligh
 logged · K in flight" (missions = entries written from a delivered feature; in flight = features under
 way), and "↓ Download CHANGELOG.md".
 
+## Spec and Architecture: two questions
+
+The two tabs answer different questions, and each is headed with its own: **Spec — what the product
+does, and whether it's proven** (every feature's intent beside the evidence), and **Architecture — how
+it's built**.
+
 ## Architecture
 
 The Architecture tab shows **a page**: how the product is built, drawn — a diagram of the components and
-how data flows between them, then the stack and where the tests are. **✦ Generate with AI** on this tab
-asks for the architecture only. The cartridge writes the page as self-contained HTML (inline CSS and SVG);
+how data flows between them, then the stack and where the tests are. **✦ Refresh from code** above this
+tab ticks the architecture only. The cartridge writes the page as self-contained HTML (inline CSS and SVG);
 it is shown in a sandboxed frame with no permissions, scripts and embeds are stripped on arrival, and
 the page route serves it under a CSP sandbox — it is written by an agent, so it never runs as the
 dashboard. **Download .html** saves it; publishing writes it as `docs/product/ARCHITECTURE.html`.
@@ -201,11 +207,21 @@ Beside the page, short **planner notes** (plain text, generated with it, editabl
 them when it scopes every feature**, so its questions are grounded in the real system (clipped to 3,000
 characters — the repo stays the authority).
 
-## ✦ Generate with AI — a codebase new to NeonCore
+**The page is drawn from the notes.** The request that draws the page hands the cartridge the project's
+current notes; it draws from them and returns notes that agree with the page (where the code contradicts
+a note, the code wins and it says so). The project remembers which notes the page was drawn from
+(`projects.architecture_html_notes`); when the notes change afterwards — edited by hand, replaced by a
+plan import, or kept from a codebase import without its page — the project reports
+`architecturePageStale` and the tab says the page may describe something else until it is redrawn.
+
+## ✦ Refresh from code — a codebase new to NeonCore
 
 A project started in NeonCore grows its documents feature by feature. A repo used with NeonCore for the
 first time has none of them — or has a README, a docs/ folder and a CHANGELOG that nobody connected to a
-feature list. **Generate with AI** asks a cartridge in the project's repos to write them. It reads the
+feature list. **✦ Refresh from code**, one panel above the Spec, Changelog and Architecture tabs (each
+ticks its own part to start; tick more to ask for more), asks a cartridge in the project's repos to write
+them. (It was four separate "Generate with AI" panels; the Roadmap's **Plan from a document** reads an
+uploaded document rather than the code, so it stays on the Roadmap.) It reads the
 **existing documents first** (README, docs/, CHANGELOG, release notes, ADRs, API specs, manifests) and
 the code second — where a document and the code disagree, the code wins and it says so — changing
 nothing. Any of four parts:

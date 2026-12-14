@@ -20,10 +20,15 @@ type EpicQa = 'none' | 'open' | 'waiting' | 'passed';
 /** Same words as the server's refusal when QA has not run since the epic finished. */
 export const NOT_RUN_REASON = 'QA has not run since the epic finished — run QA first.';
 
-/** Why Passed QA is refused for this run — null when it is allowed (passed, or nothing to test). */
+/** Said when an older server gave no reason for a run that verified nothing. */
+export const NOT_VERIFIED_REASON = 'Not verified: QA had nothing to run — give the project a QA command, or the features acceptance tests, then run QA again.';
+
+/** Why Passed QA is refused for this run — null when it is allowed (passed, and nothing else blocks). */
 export function passQaBlock(run: EpicQaRunSummary | null): string | null {
   if (!run) return NOT_RUN_REASON;
-  if (run.status === 'passed' || run.status === 'no-tests') return run.blockedReason;
+  if (run.status === 'passed') return run.blockedReason;
+  // NOT VERIFIED never passes: an epic with no tests used to.
+  if (run.status === 'unverified' || run.status === 'no-tests') return run.blockedReason || NOT_VERIFIED_REASON;
   return run.blockedReason || (run.status === 'running' ? 'QA is still running.' : `QA ${run.status}.`);
 }
 
@@ -34,7 +39,8 @@ export function epicQaChip(run: EpicQaRunSummary | null): { text: string; cls: s
     case 'passed': return { text: `QA passed ${run.passing}/${run.total}`, cls: 'bg-emerald-500/12 text-emerald-200' };
     case 'failed': return { text: `QA failed ${run.passing}/${run.total}`, cls: 'bg-red-500/15 text-red-200' };
     case 'error': return { text: 'QA could not run', cls: 'bg-red-500/15 text-red-200' };
-    case 'no-tests': return { text: 'No tests to run', cls: 'bg-amber-400/12 text-amber-200' };
+    case 'unverified':
+    case 'no-tests': return { text: 'Not verified', cls: 'bg-amber-400/12 text-amber-200' };
   }
 }
 
@@ -110,6 +116,10 @@ export function EpicQaControls({ epicId, epicName, qa, run, onPassQa, onChanged,
           ))}
           {current.failing.length > 6 && <li className="text-gray-400">…and {current.failing.length - 6} more — see QA</li>}
         </ul>
+      )}
+      {/* THE FIX LOOP (server lib/qa/fix-loop.ts): what a failed run did about it. */}
+      {current?.status === 'failed' && /Sent back|Reopened|Not sent again/.test(current.summary ?? '') && (
+        <p data-qa-sent-back className="text-[12px] text-amber-200/90">{(current.summary ?? '').slice((current.summary ?? '').search(/Sent back|Reopened|Not sent again/))}</p>
       )}
       {err && <p className="text-[12px] text-red-300">{err}</p>}
     </div>

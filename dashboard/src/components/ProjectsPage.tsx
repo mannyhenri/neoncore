@@ -28,6 +28,7 @@ import type { Goal, Project, Task, Agent, ServerEntry } from '../types';
 import { LaunchAllRepos } from './LaunchAllRepos';
 import { GoalDraftPanel } from './GoalDraftPanel';
 import { GoalPilotPanel } from './GoalPilotPanel';
+import { BlueprintBay } from './BlueprintBay';
 import {
   ProjectForm, FeatureForm, ProjectLearningsPanel, HeartbeatsPanel, LaunchFromProjectModal, Modal,
   INTENT_FIELDS, IntentBlock, TASK_STATUS_DOT, formatUsd, type ProjectFormData,
@@ -35,7 +36,7 @@ import {
 import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, type ProjectRequest } from '../lib/projectSelection';
 import { featureStatus, nextUp, anyInFlight, TONE_PILL, TONE_DOT, type FeatureStatus } from '../lib/featureStatus';
 import { progressView, healthView } from '../lib/goalRollup';
-import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ArchitectureTab } from './ProjectHub';
+import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ArchitectureTab, RefreshFromCode, REFRESH_INITIAL } from './ProjectHub';
 import { DesignSystemTab } from './DesignSystemTab';
 import { SegMeter, PageTitle, AiWorkingBar } from './SectionTitle';
 
@@ -578,9 +579,9 @@ const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
   { key: 'roadmap', label: 'Roadmap', hint: 'Vision → epics → features on a timeline — plan here first; what you add is in Features too' },
   { key: 'design', label: 'Design system', hint: 'The project\'s colours, type and components — what every feature is built to' },
   { key: 'features', label: 'Features', hint: 'The same features as the roadmap, in build order — start the next one here' },
-  { key: 'spec', label: 'Spec', hint: 'Every feature\'s intent beside what was verified' },
+  { key: 'spec', label: 'Spec', hint: 'What the product does, and whether it\'s proven: every feature\'s intent beside what was verified' },
   { key: 'changelog', label: 'Changelog', hint: 'What shipped, by release' },
-  { key: 'architecture', label: 'Architecture', hint: 'How it is built — a page with diagrams, generated from the codebase' },
+  { key: 'architecture', label: 'Architecture', hint: 'How it\'s built: a page with diagrams, drawn from the planner notes and the code' },
 ];
 
 /** "Already in the product": features that existed before NeonCore (generated from the codebase). */
@@ -699,10 +700,13 @@ function ProjectDetail({ project }: { project: Project }) {
 
       {tab === 'design' && <DesignSystemTab project={project} />}
       {tab !== 'features' && tab !== 'design' && <DocsBar project={project} onChanged={refresh} />}
-      {tab === 'spec' && <SpecTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
+      {(tab === 'spec' || tab === 'changelog' || tab === 'architecture') && (
+        <RefreshFromCode key={tab} project={project} agents={agents} version={version} onChanged={refresh} initial={REFRESH_INITIAL[tab]} />
+      )}
+      {tab === 'spec' && <SpecTab project={project} version={version} onOpenFeature={openById} />}
       {tab === 'roadmap' && <RoadmapTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
-      {tab === 'changelog' && <ChangelogTab project={project} agents={agents} version={version} onChanged={refresh} />}
-      {tab === 'architecture' && <ArchitectureTab project={project} agents={agents} version={version} onChanged={refresh} />}
+      {tab === 'changelog' && <ChangelogTab project={project} version={version} onChanged={refresh} />}
+      {tab === 'architecture' && <ArchitectureTab project={project} version={version} onChanged={refresh} />}
 
       {tab === 'features' && (<>
       {/* The features */}
@@ -886,6 +890,9 @@ function FeatureDetail({ feature, project }: { feature: Goal; project: Project |
           </ol>
         </div>
       )}
+
+      {/* The mockup (Blueprint Bay): approved before a medium or large feature is built. */}
+      <BlueprintBay key={`bp-${feature.id}`} goalId={feature.id} agents={agents} projectRepos={repos} />
 
       {/* The pipeline: scope → workflows → repos → run. */}
       <GoalPilotPanel

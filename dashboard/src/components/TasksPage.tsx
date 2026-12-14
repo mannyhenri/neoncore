@@ -88,7 +88,7 @@ function CreateTaskModal({
 
   return (
     <Overlay>
-    <div className="fixed inset-0 z-overlay flex items-center justify-center p-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div className="bridge-skin fixed inset-0 z-overlay flex items-center justify-center p-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="absolute inset-0 bg-black/70" onClick={onClose} />
       <div className="relative glass-dark rounded-[22px] shadow-[0_30px_80px_rgba(0,0,0,0.6)] p-5 w-full max-w-lg shadow-2xl">
         <div className="flex items-center justify-between mb-4">
@@ -261,7 +261,7 @@ function TaskDetailModal({
 
   return (
     <Overlay>
-    <div className="fixed inset-0 z-overlay flex items-center justify-center p-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+    <div className="bridge-skin fixed inset-0 z-overlay flex items-center justify-center p-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
       <div className="absolute inset-0 bg-black/70" onClick={onClose} />
       <div className="relative glass-dark rounded-[22px] shadow-[0_30px_80px_rgba(0,0,0,0.6)] p-5 w-full max-w-2xl max-h-[88vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between mb-4">

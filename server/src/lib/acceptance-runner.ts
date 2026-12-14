@@ -30,8 +30,9 @@ import {
   lockedFiles, findTampering, verificationStatus, criteriaText, criteriaHash, criterionStates,
 } from './acceptance-contract.js';
 import {
-  type GoalPilot, type PilotStage, PilotError, getPilot, getRequest, getStage, stagesOf, updateStage, setPhase, involvementOf,
+  type GoalPilot, type PilotStage, PilotError, getPilot, getRequest, getStage, stagesOf, updateStage, setPhase, involvementOf, templateIdForName,
 } from './goal-pilot.js';
+import { escalateTier, TIER_FIX_BUILD } from './feature-tiers.js';
 import {
   emitPilotUpdate, announcePilot, advancePilot, stopPilot, liveCartridge, dispatchPlannerRequest, requestWentSilent,
 } from './goal-pilot-runner.js';
@@ -568,9 +569,17 @@ async function checkStage(pilotId: string, c: AcceptanceContract, stage: PilotSt
     const fresh = getStage(stage.id);
     // Cancelled (or skipped) while the check ran: the evidence is kept, the stage is left as it is.
     if (fresh?.status !== 'verifying') { emitPilotUpdate(pilotId); return; }
+    // A FAILED CHECK MOVES THE FEATURE UP A TIER (lib/feature-tiers.ts) — once the last build stage
+    // has run; an earlier stage (a plan) is not expected to make the tests pass.
+    const lastBuild = stage.kind === 'workflow' && getPilot(pilotId)?.phase === 'running'
+      && !stagesOf(pilotId).some((s) => s.position > stage.position && s.kind === 'workflow' && (s.status === 'pending' || s.status === 'waiting'));
+    const raised = failing.length > 0 && lastBuild
+      ? moveUpATier(pilotId, `After "${stage.title}" the locked acceptance tests still fail for ${failing.join(', ')}.`,
+        results.filter((r) => !r.passed).map((r) => gapText(c, r.criterionId, `its test fails (${r.command}, exit ${r.exitCode ?? 'none'}${r.timedOut ? ', timed out' : ''}):\n${r.output.slice(-1200)}`)), stage)
+      : '';
     updateStage(stage.id, {
       status: 'completed', verify_state: 'done', completed_at: nowIso(), wait_reason: '',
-      result_summary: `${fresh?.resultSummary ?? ''}\n\nAcceptance check (NeonCore ran the locked tests): ${passing}/${results.length} criteria passing${failing.length ? ` — not yet: ${failing.join(', ')}` : ''}. Locked test files unchanged.`.trim(),
+      result_summary: `${fresh?.resultSummary ?? ''}\n\nAcceptance check (NeonCore ran the locked tests): ${passing}/${results.length} criteria passing${failing.length ? ` — not yet: ${failing.join(', ')}` : ''}. Locked test files unchanged.${raised ? ` ${raised}` : ''}`.trim(),
     });
     console.log(`[acceptance] ${pilotId.slice(0, 8)} after stage ${stage.position + 1}: ${passing}/${results.length} passing`);
     emitPilotUpdate(pilotId);
@@ -780,6 +789,21 @@ function submitReview(pilot: GoalPilot, c: AcceptanceContract, requestId: string
   });
   tx();
   disarmOnReport(db, stage.agentId);
+  // A FAILED CHECK MOVES THE FEATURE UP A TIER (lib/feature-tiers.ts): a criterion judged not met
+  // gets the next tier's build, and then this review runs again — before the person is asked.
+  const notMet = verdicts.filter((v) => v.verdict === 'not-met');
+  const like = [...stagesOf(pilot.id)].reverse().find((s) => s.kind === 'workflow' && s.status === 'completed');
+  if (notMet.length && pilot.phase === 'running' && like) {
+    const raised = moveUpATier(pilot.id, `The independent review judged ${notMet.map((v) => v.criterionId).join(', ')} not met.`,
+      notMet.map((v) => gapText(c, v.criterionId, `the reviewer judged it not met: ${v.evidence}`)), like);
+    if (raised) {
+      const review = getStage(stage.id)!;
+      updateStage(review.id, { status: 'pending', wait_reason: '', completed_at: null, request_id: '', started_at: null, result_summary: raised });
+      emitPilotUpdate(pilot.id);
+      advancePilot(pilot.id);
+      return { pilotId: pilot.id, notes: [raised], request: getRequest(requestId) };
+    }
+  }
   emitPilotUpdate(pilot.id);
   const met = verdicts.filter((v) => v.verdict === 'met').length;
   announcePilot(pilot.id, 'checklist-ready', 'checklist verdicts to confirm',
@@ -959,6 +983,56 @@ async function retestLockedTests(pilotId: string, c: AcceptanceContract): Promis
   }
 }
 
+/** One criterion that is not met yet, for the build that closes it. */
+function gapText(c: AcceptanceContract, id: string, now: string): string {
+  const cr = c.criteria.find((x) => x.id === id);
+  return `### ${id}\n${cr?.text ?? ''}\nExpected: ${cr?.expect ?? ''}\nNow: ${now}`;
+}
+
+/**
+ * A FAILED CHECK MOVES THE FEATURE UP A TIER (lib/feature-tiers.ts). The pilot's tier goes up one,
+ * and the next tier's build is put in front of the review, staffed like the stage that did the work,
+ * focused on the criteria that do not pass. Answers what happened in a sentence ('' when it was
+ * already large — then the gaps go to the person, as before).
+ */
+function moveUpATier(pilotId: string, why: string, gaps: string[], like: PilotStage): string {
+  const step = escalateTier(pilotId, why);
+  if (!step) return '';
+  const stages = stagesOf(pilotId);
+  const review = stages.find((s) => s.kind === 'review');
+  const position = review ? review.position : Math.max(...stages.map((s) => s.position)) + 1;
+  const src = db.prepare('SELECT * FROM goal_pilot_stages WHERE id = ?').get(like.id) as Record<string, unknown>;
+  const templates = TIER_FIX_BUILD[step.to];
+  const n = stages.filter((s) => s.key.startsWith('tier-up')).length;
+  const focus = `${why} This feature now runs as a ${step.to} feature. Make these acceptance criteria true — and nothing else:\n\n${gaps.join('\n\n')}\n\nDo not change the locked acceptance tests.`;
+  db.transaction(() => {
+    db.prepare('UPDATE goal_pilot_stages SET position = position + ? WHERE pilot_id = ? AND position >= ?').run(templates.length, pilotId, position);
+    templates.forEach((template, i) => {
+      db.prepare(`INSERT INTO goal_pilot_stages (id, pilot_id, position, kind, stage_key, template_id, template_name, title, why, focus,
+                    repo_path, agent_type, project_id, status, participants, skip_steps)
+                  VALUES (?, ?, ?, 'workflow', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '[]', '[]')`)
+        .run(randomUUID(), pilotId, position + i, `tier-up-${n + i + 1}`, templateIdForName(template) ?? '', template,
+          `Moved up to ${step.to}: ${template}`, why, focus, src.repo_path, src.agent_type, src.project_id);
+    });
+  })();
+  const said = `Moved up from ${step.from} to ${step.to}: ${templates.join(' → ')} closes the gaps, then the checks run again.`;
+  announcePilot(pilotId, 'tier-up', `moved up to a ${step.to} feature`, `${why} ${said}`, 'info');
+  return said;
+}
+
+/**
+ * The person moves a running feature UP a size (lib/feature-resize.ts): the same as a failed check
+ * does — the next tier's build before the review, the step recorded — with every criterion as the
+ * focus, since nothing failed yet. Answers what happened ('' when it is already large).
+ */
+export function raiseTierByHand(pilotId: string): string {
+  const c = getContract(pilotId);
+  const like = [...stagesOf(pilotId)].reverse().find((s) => s.kind === 'workflow');
+  if (!like) throw new PilotError('this feature has no build stage to model the next one on');
+  const gaps = (c?.criteria ?? []).map((x) => `### ${x.id}\n${x.text}\nExpected: ${x.expect}`);
+  return moveUpATier(pilotId, 'You moved it up a size, so it gets the scrutiny of a bigger feature.', gaps, like);
+}
+
 /**
  * "Create a fix workflow" — after a retest still shows gaps. One workflow stage is added to the
  * feature's pipeline, in front of the review, whose whole job is the criteria that do not pass:
@@ -972,13 +1046,6 @@ export function addFixStage(pilotId: string): PilotStage {
   if (retesting.has(pilotId)) throw new PilotError('a retest is running — wait for it', 409);
   const gaps = gapsOf(pilotId);
   if (gaps.length === 0) throw new PilotError('every acceptance criterion passes — there is nothing to fix');
-  const stages = stagesOf(pilotId);
-  const work = stages.filter((s) => s.kind === 'workflow');
-  const like = [...work].reverse().find((s) => s.status === 'completed') ?? work[work.length - 1];
-  if (!like) throw new PilotError('this pipeline has no workflow stage to model the fix on');
-  const src = db.prepare('SELECT * FROM goal_pilot_stages WHERE id = ?').get(like.id) as Record<string, unknown>;
-  const review = stages.find((s) => s.kind === 'review');
-  const position = review ? review.position : Math.max(...stages.map((s) => s.position)) + 1;
   const evidence = (g: (typeof gaps)[number]): string => {
     if (g.verify === 'test') return g.last ? `its test fails (${g.last.command}, exit ${g.last.exitCode ?? 'none'}${g.last.timedOut ? ', timed out' : ''}):\n${g.last.output.slice(-1200)}` : 'its test has not been run';
     if (g.confirmation && !g.confirmation.accepted) return `judged not met${g.confirmation.note ? ` — ${g.confirmation.note}` : ''}${g.verdict ? `\nReviewer: ${g.verdict.evidence}` : ''}`;
@@ -987,16 +1054,39 @@ export function addFixStage(pilotId: string): PilotStage {
   const focus = `Close the gaps a retest found. These acceptance criteria do NOT pass yet — make each one true, and nothing else:\n\n${
     gaps.map((g) => `### ${g.id} (${g.verify})\n${g.text}\nExpected: ${g.expect}\nNow: ${evidence(g)}`).join('\n\n')
   }\n\nDo not change the locked acceptance tests. If a criterion is already true and only the evidence was missing, produce the evidence.`;
+  return addGapStage(pilotId, {
+    keyPrefix: 'fix-gaps', title: `Close the gaps: ${gaps.map((g) => g.id).join(', ')}`,
+    why: `Added after a retest: ${gaps.length} of the feature's acceptance criteria did not pass.`, focus,
+  });
+}
+
+/**
+ * One workflow stage added to a DELIVERED feature's pipeline to close gaps — after a retest
+ * (addFixStage) or a failed epic / browser QA (lib/qa/fix-loop.ts). It goes in front of the review,
+ * staffed like the last workflow stage that did the work (same workflow, engines, participants) — in
+ * the repo that work LANDED in: a worktree removed when the feature shipped is mapped back to the
+ * repo it was cut from. The pipeline is put back to work; the review runs again after it.
+ */
+export function addGapStage(pilotId: string, s: { keyPrefix: string; title: string; why: string; focus: string }): PilotStage {
+  const pilot = pilotOrThrow(pilotId);
+  const stages = stagesOf(pilotId);
+  const work = stages.filter((x) => x.kind === 'workflow');
+  const like = [...work].reverse().find((x) => x.status === 'completed') ?? work[work.length - 1];
+  if (!like) throw new PilotError('this pipeline has no workflow stage to model the fix on');
+  const src = db.prepare('SELECT * FROM goal_pilot_stages WHERE id = ?').get(like.id) as Record<string, unknown>;
+  const at = normalizeRepoPath(String(src.repo_path ?? ''));
+  const landed = pilot.workspace?.repos?.find((r) => r.removed && r.worktreePath && normalizeRepoPath(r.worktreePath) === at)?.repoPath;
+  const review = stages.find((x) => x.kind === 'review');
+  const position = review ? review.position : Math.max(...stages.map((x) => x.position)) + 1;
   const id = randomUUID();
-  const n = work.filter((s) => s.key.startsWith('fix-gaps')).length + 1;
+  const n = work.filter((x) => x.key.startsWith(s.keyPrefix)).length + 1;
   db.transaction(() => {
     db.prepare('UPDATE goal_pilot_stages SET position = position + 1 WHERE pilot_id = ? AND position >= ?').run(pilotId, position);
     db.prepare(`INSERT INTO goal_pilot_stages (id, pilot_id, position, kind, stage_key, template_id, template_name, title, why, focus,
                   repo_path, agent_type, project_id, status, participants, skip_steps)
                 VALUES (?, ?, ?, 'workflow', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
-      .run(id, pilotId, position, `fix-gaps-${n}`, src.template_id, src.template_name, `Close the gaps: ${gaps.map((g) => g.id).join(', ')}`,
-        `Added after a retest: ${gaps.length} of the feature's acceptance criteria did not pass.`, focus,
-        src.repo_path, src.agent_type, src.project_id, src.participants ?? '[]', src.skip_steps ?? '[]');
+      .run(id, pilotId, position, `${s.keyPrefix}-${n}`, src.template_id, src.template_name, s.title, s.why, s.focus,
+        landed ?? src.repo_path, src.agent_type, src.project_id, src.participants ?? '[]', src.skip_steps ?? '[]');
   })();
   reopenForReview(pilotId);
   return getStage(id)!;

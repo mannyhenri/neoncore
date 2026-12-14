@@ -86,6 +86,8 @@ export type FeatureState = (typeof FEATURE_STATES)[number];
 export interface ChartFeature {
   id: string;
   name: string;
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp: boolean;
   slug: string;
   state: FeatureState;
   epicId: string;
@@ -124,6 +126,8 @@ export interface ChartEpic {
   progress: { done: number; total: number };
   /** The earliest feature of this epic that can start now, or null — always null while the epic is blocked. */
   nextUp: string | null;
+  /** Start epic: running = its next-up feature starts by itself when none is in progress (lib/epic-run.ts). */
+  run: { running: boolean; note: string };
   /** YYYY-MM-DD the epic is due, or '' when it has none. */
   targetDate: string;
   /** Epics of this project it waits on. */
@@ -219,7 +223,7 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
   const spec = buildProjectSpec(projectId);
   if (!spec) return null;
   const today = day(now);
-  const rows = new Map((db.prepare('SELECT id, epic_id, start_date, depends_on FROM goals WHERE project_id = ?').all(projectId) as Record<string, unknown>[])
+  const rows = new Map((db.prepare('SELECT id, epic_id, start_date, depends_on, mvp FROM goals WHERE project_id = ?').all(projectId) as Record<string, unknown>[])
     .map((r) => [r.id as string, r]));
   const planned = spec.features.filter((f) => f.status !== 'existing');
   const ids = new Set(planned.map((f) => f.id));
@@ -229,7 +233,7 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
     return {
       id: f.id, name: f.name, slug: f.slug, state: stateOf(f, today),
       epicId: String(row.epic_id || ''), startDate: String(row.start_date || ''), targetDate: f.targetDate || '',
-      completedAt: f.completedAt, dependsOn: parseIds(row.depends_on).filter((id) => ids.has(id)), blockedBy: [] as string[], waitsOnEpics: [] as string[],
+      completedAt: f.completedAt, dependsOn: parseIds(row.depends_on).filter((id) => ids.has(id)), blockedBy: [] as string[], waitsOnEpics: [] as string[], mvp: !!row.mvp,
       summary: f.intent.summary, position: f.position, specStatus: f.status,
     };
   });
@@ -284,6 +288,8 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
       features: mine.map(strip),
       progress: { done: mine.filter((f) => f.state === 'delivered').length, total: mine.length },
       nextUp: next?.id ?? null,
+      // Start epic (lib/epic-run.ts): whether it starts its features one after another, and where it is.
+      run: { running: !!e.running, note: String(e.run_note || '') },
     };
   });
   // A feature whose epic is gone is unassigned, never lost.

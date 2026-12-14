@@ -24,7 +24,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); try { localStorage.clear(); }
 const TARGET: QaTarget = {
   id: 't1', projectId: '', name: 'Demo app', baseUrl: 'http://localhost:4061', allowHosts: ['localhost:4061'],
   denyActions: ['delete'], credentialsEnv: { supervisor: { user: 'QA_SUP_USER', pass: 'QA_SUP_PASS' } },
-  productionAllowed: false, budgets: { steps: 60, minutes: 15 }, agentId: 'a1',
+  productionAllowed: false, budgets: { steps: 60, minutes: 15 }, agentId: 'a1', startCommand: '', startDir: '', startWaitSec: 60,
 };
 const TEST: QaTest = {
   id: 'x1', targetId: 't1', name: 'Supervisor submits a daily report', source: 'manual', cache: null,
@@ -34,7 +34,7 @@ const RUN: QaRun = { id: 'r1', targetId: 't1', kind: 'run', testIds: ['x1'], sta
 const FINDING: QaFinding = {
   id: 'f1', runId: 'r2', targetId: 't1', signature: 'sig', severity: 'high', kind: 'console-error', title: 'Reports list throws',
   detail: 'TypeError', page: '/reports', steps: ['Open Reports'], sentences: ['Open the reports list.', 'Check that no error is shown.'],
-  status: 'open', seenCount: 3,
+  status: 'open', seenCount: 3, triage: null,
 };
 const REPAIR: QaRepair = {
   id: 'p1', runId: 'r1', testId: 'x1', testName: TEST.name, stepIndex: 1, sentence: 'Submit it.', status: 'pending',

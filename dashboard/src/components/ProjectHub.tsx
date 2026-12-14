@@ -8,7 +8,7 @@
  *   Architecture  how the product is built
  *
  * Each document is kept from NeonCore's own records as features are built — and, for a codebase new to
- * NeonCore, can be written by a cartridge from the repos ("✦ Generate with AI", AiGenerate below):
+ * NeonCore, can be written by a cartridge from the repos ("✦ Refresh from code", RefreshFromCode below):
  * reviewed item by item, kept only when applied.
  *
  * Plus the DocsBar: all of it published into the main repo as docs/product/, on demand or kept in sync.
@@ -27,6 +27,7 @@ import type { Agent, Project, ProjectSpec, SpecFeature, SpecGroup, SpecAlignment
 import { plannerCandidates } from '../lib/goalPilot';
 import { AiWorkingBar } from './SectionTitle';
 import { EpicQaControls } from './EpicQaControls';
+import { MissionBriefing, isBriefingImport } from './MissionBriefing';
 
 const primaryBtn = 'inline-flex items-center justify-center whitespace-nowrap h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
 const quietBtn = 'inline-flex items-center justify-center whitespace-nowrap h-10 px-4 btn-ghost rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40';
@@ -245,8 +246,8 @@ function SpecGroupSection({ g, shown, open, onToggle, onOpenFeature }: {
   );
 }
 
-export function SpecTab({ project, agents, version, onOpenFeature, onChanged }: {
-  project: Project; agents: Agent[]; version: number; onOpenFeature: (id: string) => void; onChanged: () => void;
+export function SpecTab({ project, version, onOpenFeature }: {
+  project: Project; version: number; onOpenFeature: (id: string) => void;
 }) {
   const { spec, error } = useSpec(project.id, version);
   const [filter, setFilter] = useState<SpecFilter>('all');
@@ -275,6 +276,7 @@ export function SpecTab({ project, agents, version, onOpenFeature, onChanged }: 
   ];
   return (
     <div className="space-y-4">
+      <TabHeading name="Spec" question="what the product does, and whether it's proven" />
       <div className="flex gap-2 flex-wrap">
         <Tile value={`${t.done}/${t.features - t.existing}`} label="planned features done" />
         <Tile value={t.verified} label="meet every criterion" tone="text-emerald-300" />
@@ -287,11 +289,6 @@ export function SpecTab({ project, agents, version, onOpenFeature, onChanged }: 
         <span className="text-gray-300"> evidence</span> for each acceptance criterion (NeonCore's own test runs and the independent
         reviewer's verdicts). It is generated from the records, so it is always current.
       </p>
-      <AiGenerate project={project} agents={agents} version={version} onChanged={onChanged} parts={['features', 'backlog']} choose initial={['features']}
-        title={t.existing ? 'Document more of what the product already does' : 'Write the spec of what the product already does'}
-        blurb={t.existing ? undefined : <>For a codebase new to NeonCore: a cartridge reads the docs and the code and proposes the
-          features already there, each with acceptance criteria for how it behaves today — and, if you tick it, the backlog the code
-          points at (TODOs, half-built paths). You tick what to keep.</>} />
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex gap-1.5 flex-wrap">
           {chips.map(([k, label, n]) => (
@@ -516,6 +513,8 @@ export function RoadmapTab({ project, agents = [], version, onOpenFeature, onCha
         </RoadmapDeck>
       )}
       {view === 'board' && <>
+      <MissionBriefing project={project} agents={agents} imports={imports} loadImports={loadImports} onChanged={onChanged}
+        renderReview={(imp, done, cancel) => <ImportReview key={imp.id} imp={imp} onCancel={cancel} onApplied={done} />} />
       <PlanFromDocument project={project} agents={agents} imports={imports} load={loadImports} onChanged={onChanged} />
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         {LANES.map((lane) => {
@@ -582,7 +581,7 @@ function EntryEditor({ initial, onSave, onCancel }: { initial?: Partial<Changelo
   );
 }
 
-export function ChangelogTab({ project, agents, version, onChanged }: { project: Project; agents: Agent[]; version: number; onChanged: () => void }) {
+export function ChangelogTab({ project, version, onChanged }: { project: Project; version: number; onChanged: () => void }) {
   const [entries, setEntries] = useState<ChangelogEntry[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -605,10 +604,6 @@ export function ChangelogTab({ project, agents, version, onChanged }: { project:
       <CaptainsLogHeader projectId={project.id} projectName={project.name} entries={entries} inFlight={project.featuresActive ?? 0}
         downloadHref={docUrl(project.id, 'changelog', { download: true })} />
       <p className="text-[13px] text-gray-500 max-w-xl">An entry is written when a feature is marked done, from its report. Edit them, add your own, and cut a release when they ship.</p>
-      <AiGenerate project={project} agents={agents} version={version} onChanged={() => { load(); onChanged(); }} parts={['changelog']}
-        title={entries.length ? 'Fill in history from git' : 'Write the changelog so far from git'}
-        blurb={entries.length ? undefined : <>A cartridge reads the git history — commits, tags, merges — and any CHANGELOG already in the
-          repo, and proposes entries grouped by release. You tick what to keep; entries already here are not proposed again.</>} />
       <div className="flex items-center gap-2 flex-wrap">
         {!adding && <button onClick={() => setAdding(true)} className={quietBtn}>+ Add an entry</button>}
         <div className="flex items-center gap-2 ml-auto">
@@ -651,7 +646,7 @@ export function ChangelogTab({ project, agents, version, onChanged }: { project:
   );
 }
 
-// ── Generate with AI ───────────────────────────────────────────────────────────
+// ── Refresh from code ──────────────────────────────────────────────────────────
 
 /**
  * What a cartridge can be asked to write from the codebase (server lib/project-import.ts). Each tab asks
@@ -879,12 +874,12 @@ function ImportReview({ imp, onApplied, onCancel }: { imp: ProjectImport; onAppl
 }
 
 /**
- * "✦ Generate with AI" — one panel, used by the Spec, Changelog and Architecture tabs. It asks a cartridge
+ * The panel behind ✦ Refresh from code (RefreshFromCode below). It asks a cartridge
  * in the project's repos to write `parts` (or, with `choose`, the parts the person ticks), waits for the
  * proposal, shows it for review, and after it is applied offers to publish docs/product/ into the repo.
  * Requests are per project: asking again — from any tab — replaces one still outstanding.
  */
-function AiGenerate({ project, agents, version, onChanged, parts, choose = false, initial, title, blurb, button = '✦ Generate with AI' }: {
+function AiGenerate({ project, agents, version, onChanged, parts, choose = false, initial, title, blurb, button = '✦ Refresh from code' }: {
   project: Project; agents: Agent[]; version: number; onChanged: () => void;
   /** What this tab can ask for; with `choose`, the person ticks among them (`initial` ticked to start). */
   parts: ImportPart[]; choose?: boolean; initial?: ImportPart[]; title: string; blurb?: React.ReactNode; button?: string;
@@ -983,6 +978,41 @@ function AiGenerate({ project, agents, version, onChanged, parts, choose = false
         <ImportReview key={relevant.id} imp={relevant} onCancel={() => setDismissed(relevant.id)} onApplied={() => { load(); onChanged(); }} />
       )}
     </div>
+  );
+}
+
+/** A tab's heading: its name and the question it answers. */
+function TabHeading({ name, question }: { name: string; question: string }) {
+  return (
+    <h3 className="text-[13px] text-gray-200 font-semibold">
+      {name} <span className="text-gray-500 font-normal normal-case tracking-normal">— {question}</span>
+    </h3>
+  );
+}
+
+/** What each tab ticks in Refresh from code — the part it shows. Nothing else is asked for unless ticked. */
+export const REFRESH_INITIAL: Record<'spec' | 'changelog' | 'architecture', ImportPart[]> = {
+  spec: ['features'],
+  changelog: ['changelog'],
+  architecture: ['architecture'],
+};
+
+/**
+ * ✦ Refresh from code — the one way to have a cartridge read the project's repos and propose the
+ * documents that come from the code: the architecture (drawn from the planner notes), the existing
+ * features with their specs, the changelog from git, the backlog. Shown above the Spec, Changelog and
+ * Architecture tabs; each ticks its own part to start. ("Plan from a document" on the Roadmap reads an
+ * uploaded document instead, so it stays where it is.)
+ */
+export function RefreshFromCode({ project, agents, version, onChanged, initial }: {
+  project: Project; agents: Agent[]; version: number; onChanged: () => void; initial: ImportPart[];
+}) {
+  return (
+    <AiGenerate project={project} agents={agents} version={version} onChanged={onChanged}
+      parts={PARTS.filter((x) => x.key !== 'plan').map((x) => x.key)} choose initial={initial}
+      title="Refresh from code" button="✦ Refresh from code"
+      blurb={<>A cartridge reads the project's repos, docs first and then the code, and proposes what you tick. You review every
+        item before anything is kept.</>} />
   );
 }
 
@@ -1220,7 +1250,8 @@ export function PlanFromDocument({ project, agents, imports, load, onChanged }: 
   useEffect(() => { if (!candidates.some((a) => a.id === agentId)) setAgentId(candidates[0]?.id ?? ''); }, [candidates, agentId]);
 
   const latest = imports?.[0] ?? null;
-  const mine = imports?.find((i) => i.status !== 'superseded' && i.parts.includes('plan')) ?? null;
+  // A Mission Briefing's plan is reviewed in the briefing.
+  const mine = imports?.find((i) => i.status !== 'superseded' && i.parts.includes('plan') && !isBriefingImport(i)) ?? null;
   const waiting = mine?.status === 'pending' && mine.id === latest?.id;
   const pick = (f: File | null | undefined) => {
     setErr('');
@@ -1311,7 +1342,7 @@ function ArchitectureFrame({ srcDoc, title }: { srcDoc: string; title: string })
   );
 }
 
-export function ArchitectureTab({ project, agents, version, onChanged }: { project: Project; agents: Agent[]; version: number; onChanged: () => void }) {
+export function ArchitectureTab({ project, version, onChanged }: { project: Project; version: number; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(project.architecture ?? '');
   const [err, setErr] = useState('');
@@ -1340,23 +1371,25 @@ export function ArchitectureTab({ project, agents, version, onChanged }: { proje
 
   return (
     <div className="space-y-5">
-      <AiGenerate project={project} agents={agents} version={version} onChanged={onChanged} parts={['architecture']}
-        title={project.hasArchitecturePage ? 'Regenerate the architecture from the codebase' : 'Generate the architecture from the codebase'}
-        blurb={<>A cartridge reads the project's repos — existing docs (README, docs/) first, then the code — and draws how the product is
-          built: a diagram of the components and how data flows between them, the stack, where the tests are. You review it before it
-          is kept.</>} />
+      <TabHeading name="Architecture" question="how it's built" />
 
       <div>
         <div className="flex items-center justify-between gap-2 mb-2">
-          <h4 className="text-[12px] text-gray-500 uppercase tracking-[0.12em]">How the product is built</h4>
+          <h4 className="text-[12px] text-gray-500 uppercase tracking-[0.12em]">Diagram page</h4>
           {project.hasArchitecturePage && (
             <div className="flex items-center gap-3">
               <button onClick={download} disabled={!page} className="text-[12px] text-gray-400 hover:text-gray-200 disabled:opacity-40">Download .html</button>
             </div>
           )}
         </div>
+        {project.hasArchitecturePage && project.architecturePageStale && (
+          <p className="text-[13px] text-amber-200 mb-2">
+            Your planner notes changed since this page was drawn, so it may describe something else. ✦ Refresh from code above,
+            with Architecture ticked, redraws it from the notes.
+          </p>
+        )}
         {!project.hasArchitecturePage
-          ? <p className="text-[13px] text-gray-500 italic">Not generated yet — generate it with AI above.</p>
+          ? <p className="text-[13px] text-gray-500 italic">Not drawn yet: ✦ Refresh from code above, with Architecture ticked, draws it.</p>
           : page === null ? <p className="text-[13px] text-gray-500">Loading…</p>
           : page ? <ArchitectureFrame srcDoc={page} title={`${project.name} architecture`} />
           : <p className="text-[13px] text-ember-300">The page could not be loaded{err ? `: ${err}` : ' — try again'}.</p>}

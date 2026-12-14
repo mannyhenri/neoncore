@@ -10,6 +10,9 @@
  *     verbatim and may submit again.
  */
 import { Router, type Response } from 'express';
+import { resizePilot } from '../lib/feature-resize.js';
+import { mockupAfterScope } from '../lib/mockups.js';
+import { tierOf } from '../lib/feature-tiers.js';
 import { addFeatureFiles, FeatureFileError } from '../lib/feature-files.js';
 import { featureWorktreePaths, cleanupWorkspace, setMergeMyself } from '../lib/feature-workspace.js';
 import { activeFeatures } from '../lib/active-features.js';
@@ -22,7 +25,7 @@ import {
   getRequest, requestPrompt, submitPlannerResult, recordAnswers, acceptPlan, revisePlan, deletePilotRows,
 } from '../lib/goal-pilot.js';
 import {
-  PILOT_ENGINES, dispatchPlannerRequest, retryPlannerRequest, startPilot, pausePilot, resumePilot, cancelPilot,
+  PILOT_ENGINES, dispatchPlannerRequest, retryPlannerRequest, planAfterScope, startPilot, pausePilot, resumePilot, cancelPilot,
   retryStage, skipStage, pilotView, emitPilotUpdate, announcePilot, ACCEPTANCE_STAGE_KEY, REVIEW_STAGE_KEY, openPrsAndTell, mergeAndTell,
 } from '../lib/goal-pilot-runner.js';
 import { templateCatalogue } from '../lib/goal-pilot-prompts.js';
@@ -153,8 +156,13 @@ router.post('/requests/:requestId/submit', asyncRoute(async (req, res) => {
   }
   try {
     const out = submitPlannerResult(req.params.requestId, raw);
-    // The scope is settled: ask for the pipeline straight away, on the same planner.
-    if (out.needsPipeline) dispatchPlannerRequest(out.pilot.id, 'pipeline');
+    // The scope is settled: the build for its tier (small / medium: NeonCore's pick; large: the planner proposes it).
+    if (out.needsPipeline) {
+      planAfterScope(out.pilot.id);
+      // Blueprint Bay: a medium / large feature with a screen gets its mockup asked for now.
+      const p = getPilot(out.pilot.id)!;
+      mockupAfterScope(p.goalId, tierOf(p), !!p.brief?.screen, p.plannerAgentId);
+    }
     // The narrative for a finished goal's report.
     if (out.summary) applyPlannerSummary(out.pilot.id, out.summary);
     emitPilotUpdate(out.pilot.id);
@@ -301,6 +309,14 @@ router.post('/:id/accept-plan', (req, res) => {
     const pilot = acceptPlan(req.params.id, { brief, stages, criteria });
     emitPilotUpdate(pilot.id);
     docsChangedForGoal(pilot.goalId);   // the feature now has its intent and criteria
+    res.json(view(pilot.id));
+  } catch (err) { fail(res, err); }
+});
+
+// "How big is it?", changed (lib/feature-resize.ts): any size before the build, only up after.
+router.post('/:id/size', (req, res) => {
+  try {
+    const pilot = resizePilot(req.params.id, (req.body ?? {}).size);
     res.json(view(pilot.id));
   } catch (err) { fail(res, err); }
 });

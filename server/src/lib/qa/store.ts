@@ -12,6 +12,12 @@ import { getIO } from '../../ws.js';
 import { parseCache } from './actions.js';
 import { DEFAULT_DENY, QaError, type QaAction, type RunKind, type RunStatus, type ResultStatus } from './types.js';
 
+// QA STARTS THE APP ITSELF (lib/qa/app-start.ts): the command, where it runs ('' = the project's
+// main repo), and how long a run waits for the base URL to answer.
+for (const [col, def] of [['start_command', "TEXT NOT NULL DEFAULT ''"], ['start_dir', "TEXT NOT NULL DEFAULT ''"], ['start_wait_sec', 'INTEGER NOT NULL DEFAULT 60']] as const) {
+  if (!(db.prepare('PRAGMA table_info(qa_targets)').all() as { name: string }[]).some((c) => c.name === col)) db.exec(`ALTER TABLE qa_targets ADD COLUMN ${col} ${def}`);
+}
+
 const nowIso = () => new Date().toISOString();
 const json = <T>(s: unknown, fallback: T): T => { try { return s ? JSON.parse(String(s)) as T : fallback; } catch { return fallback; } };
 
@@ -22,6 +28,12 @@ export interface QaTarget {
   allowHosts: string[]; denyActions: string[];
   credentialsEnv: Record<string, { user: string; pass: string }>;
   productionAllowed: boolean; budgets: { steps: number; minutes: number }; agentId: string;
+  /** Run when the base URL does not answer at the start of a run ('' = QA never starts the app). One line. */
+  startCommand: string;
+  /** Where it runs — '' = the project's main repo. A folder on this machine. */
+  startDir: string;
+  /** How long a run waits for the base URL to answer after starting it. 1–600. */
+  startWaitSec: number;
   /** Accepted by the public recorder intake for this target only — never the fleet token. */
   recorderKey: string;
   createdAt: string; updatedAt: string;
@@ -36,6 +48,7 @@ function toTarget(r: Record<string, unknown>): QaTarget {
     allowHosts: json(r.allow_hosts, []), denyActions: json(r.deny_actions, []),
     credentialsEnv: json(r.credentials_env, {}), productionAllowed: Number(r.production_allowed) === 1,
     budgets: { ...DEFAULT_BUDGETS, ...json(r.budgets, {}) }, agentId: String(r.agent_id ?? ''),
+    startCommand: String(r.start_command ?? ''), startDir: String(r.start_dir ?? ''), startWaitSec: Number(r.start_wait_sec ?? 60) || 60,
     recorderKey: String(r.recorder_key ?? ''),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at),
   };
@@ -82,9 +95,18 @@ function normaliseTargetInput(body: Record<string, unknown>, prev?: QaTarget): O
     steps: Math.min(2000, Math.max(1, Number(b.steps) || DEFAULT_BUDGETS.steps)),
     minutes: Math.min(240, Math.max(1, Number(b.minutes) || DEFAULT_BUDGETS.minutes)),
   };
+  // The project its features are QA'd for (lib/qa/feature-link.ts) — a real one, or none.
+  const projectId = String(pick('projectId', '') ?? '').trim();
+  if (projectId && !db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) throw new QaError('project not found', 404);
+  const startCommand = String(pick('startCommand', '') ?? '').trim();
+  if (/[\r\n]/.test(startCommand)) throw new QaError('the start command is one line — put several steps in a script');
+  if (startCommand.length > 400) throw new QaError('the start command is at most 400 characters');
+  const startDir = String(pick('startDir', '') ?? '').trim();
+  const startWaitSec = Number(pick('startWaitSec', 60));
+  if (!Number.isInteger(startWaitSec) || startWaitSec < 1 || startWaitSec > 600) throw new QaError('startWaitSec must be 1 to 600 seconds');
   return {
-    projectId: String(pick('projectId', '') ?? ''), name, baseUrl, allowHosts, denyActions: deny.length ? deny : [...DEFAULT_DENY],
-    credentialsEnv, productionAllowed, budgets, agentId: String(pick('agentId', '') ?? ''),
+    projectId, name, baseUrl, allowHosts, denyActions: deny.length ? deny : [...DEFAULT_DENY],
+    credentialsEnv, productionAllowed, budgets, agentId: String(pick('agentId', '') ?? ''), startCommand, startDir, startWaitSec,
   };
 }
 
@@ -98,19 +120,19 @@ export function getTarget(id: string): QaTarget | null {
 export function createTarget(body: Record<string, unknown>): QaTarget {
   const t = normaliseTargetInput(body);
   const id = randomUUID(); const now = nowIso();
-  db.prepare(`INSERT INTO qa_targets (id, project_id, name, base_url, allow_hosts, deny_actions, credentials_env, production_allowed, budgets, agent_id, recorder_key, created_at, updated_at)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO qa_targets (id, project_id, name, base_url, allow_hosts, deny_actions, credentials_env, production_allowed, budgets, agent_id, recorder_key, created_at, updated_at, start_command, start_dir, start_wait_sec)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(id, t.projectId, t.name, t.baseUrl, JSON.stringify(t.allowHosts), JSON.stringify(t.denyActions), JSON.stringify(t.credentialsEnv),
-      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, randomBytes(24).toString('hex'), now, now);
+      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, randomBytes(24).toString('hex'), now, now, t.startCommand, t.startDir, t.startWaitSec);
   return getTarget(id)!;
 }
 export function updateTarget(id: string, body: Record<string, unknown>): QaTarget {
   const prev = getTarget(id);
   if (!prev) throw new QaError('target not found', 404);
   const t = normaliseTargetInput(body, prev);
-  db.prepare(`UPDATE qa_targets SET project_id=?, name=?, base_url=?, allow_hosts=?, deny_actions=?, credentials_env=?, production_allowed=?, budgets=?, agent_id=?, updated_at=? WHERE id=?`)
+  db.prepare(`UPDATE qa_targets SET project_id=?, name=?, base_url=?, allow_hosts=?, deny_actions=?, credentials_env=?, production_allowed=?, budgets=?, agent_id=?, updated_at=?, start_command=?, start_dir=?, start_wait_sec=? WHERE id=?`)
     .run(t.projectId, t.name, t.baseUrl, JSON.stringify(t.allowHosts), JSON.stringify(t.denyActions), JSON.stringify(t.credentialsEnv),
-      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, nowIso(), id);
+      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, nowIso(), t.startCommand, t.startDir, t.startWaitSec, id);
   return getTarget(id)!;
 }
 export function deleteTarget(id: string): void {
@@ -239,6 +261,10 @@ export function listRuns(targetId?: string, limit = 100): QaRun[] {
     : db.prepare('SELECT * FROM qa_runs ORDER BY created_at DESC LIMIT ?').all(limit);
   return (rows as Record<string, unknown>[]).map(toRun);
 }
+/** Told once when a run finishes (finishedAt set): the app QA started is stopped, a failed epic run sends features back. */
+const finishedListeners: ((run: QaRun) => void)[] = [];
+export function onRunFinished(fn: (run: QaRun) => void): void { finishedListeners.push(fn); }
+
 export function updateRun(id: string, patch: Partial<Pick<QaRun, 'status' | 'summary' | 'error' | 'finishedAt'>> & { addAiCall?: boolean }): void {
   const cur = getRun(id);
   if (!cur) return;
@@ -246,6 +272,10 @@ export function updateRun(id: string, patch: Partial<Pick<QaRun, 'status' | 'sum
     patch.status ?? cur.status, patch.summary ?? cur.summary, patch.error ?? cur.error,
     patch.finishedAt !== undefined ? patch.finishedAt : cur.finishedAt, cur.aiCalls + (patch.addAiCall ? 1 : 0), id);
   emitRun(id);
+  if (patch.finishedAt && !cur.finishedAt) {
+    const done = getRun(id)!;
+    for (const fn of finishedListeners) { try { fn(done); } catch (err) { console.warn('[qa] a finished-run listener failed:', err); } }
+  }
 }
 export function resultsOf(runId: string): QaResult[] {
   return (db.prepare('SELECT * FROM qa_results WHERE run_id = ? ORDER BY position').all(runId) as Record<string, unknown>[]).map(toResult);

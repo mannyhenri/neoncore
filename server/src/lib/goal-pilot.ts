@@ -31,6 +31,7 @@
  */
 import db from '../db.js';
 import { featureStageProblem } from './feature-stages.js';
+import { TIER_PROCESS } from './feature-tiers.js';
 import { randomUUID } from 'crypto';
 import { availableTemplates, templateIdForName } from './goal-decomposition.js';
 import { type Criterion, type FeatureSize, normalizeCriteria, acceptedCriteria, criteriaText, deleteContract, FEATURE_SIZES, DEFAULT_FEATURE_SIZE, featureSize, overBudget } from './acceptance-contract.js';
@@ -108,8 +109,8 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
   },
   {
     key: 'size', label: 'How big is it?', kind: 'choice', required: false,
-    help: `Sets how many acceptance criteria it gets — ${FEATURE_SIZES.map((x) => `${x.label.toLowerCase()} ≤ ${x.maxCriteria}`).join(', ')}. Leave it empty and the planner sizes it.`,
-    options: FEATURE_SIZES.map(({ value, label, hint }) => ({ value, label, hint })),
+    help: `Sets the process it runs and how many acceptance criteria it gets (${FEATURE_SIZES.map((x) => `${x.label.toLowerCase()} ≤ ${x.maxCriteria}`).join(', ')}). A failed check moves it up a size by itself. Leave it empty and the planner sizes it.`,
+    options: FEATURE_SIZES.map(({ value, label, hint }) => ({ value, label, hint: `${hint} ${TIER_PROCESS[value].summary}` })),
   },
   {
     key: 'audience', label: 'Who is it for?', kind: 'text', required: false,
@@ -139,7 +140,7 @@ export const INTAKE_QUESTIONS: IntakeQuestion[] = [
  * (lib/goal-brief.ts). Fields with no column travel in each stage's launch context instead.
  */
 export interface BriefField {
-  key: Exclude<keyof PilotBrief, 'size'>;
+  key: Exclude<keyof PilotBrief, 'size' | 'screen'>;
   label: string;
   guidance: string;
   goalColumn: string | null;
@@ -211,6 +212,8 @@ export interface PilotBrief {
   assumptions: string;
   /** How big the work is — sets the criteria budget (acceptance-contract FEATURE_SIZES). */
   size?: FeatureSize;
+  /** It adds or changes a screen people see — a medium / large one gets its mockup (lib/mockups.ts). */
+  screen?: boolean;
 }
 
 export interface ProposedStage {
@@ -379,6 +382,10 @@ export interface GoalPilot {
   /** The goal report, once built (lib/goal-pilot-report.ts GoalReport). */
   report: Record<string, unknown> | null;
   reportAt: string | null;
+  /** The process tier it runs now when a failed check raised it ('' = its size) — lib/feature-tiers.ts. */
+  tier: string;
+  /** Each time a failed check moved it up a tier, and why. */
+  tierLog: { from: string; to: string; reason: string; at: string }[];
 }
 
 export class PilotError extends Error {
@@ -471,6 +478,11 @@ export function normalizeScopeResult(raw: unknown, alreadyAsked: ReadonlySet<str
     const over = overBudget(criteria.length, size);
     if (over) return fail(fixed ? over.replace(/ — or, if the work.*$/, ' (the person set the size, so it cannot be changed)') : over);
     brief.size = size;
+    // Blueprint Bay: does it add or change a screen? (A medium / large one then gets its mockup.)
+    const screenRaw = r.screen ?? b?.screen;
+    const screen = typeof screenRaw === 'boolean' ? screenRaw : /^(yes|true)$/i.test(str(screenRaw)) ? true : /^(no|false)$/i.test(str(screenRaw)) ? false : null;
+    if (screen === null) notes.push('no "screen" was sent — taken as no screen, so no mockup is drawn by itself');
+    brief.screen = screen === true;
     // One source of truth: the brief's text is written FROM the numbered criteria.
     brief.acceptanceCriteria = criteriaText(criteria);
     return { value: { status: 'complete', message, brief, criteria }, notes, error: '' };
@@ -598,6 +610,8 @@ function rowToPilot(row: Record<string, unknown>): GoalPilot {
     involvement: involvementOf(row.involvement).value,
     currentRequestId: (row.current_request_id as string) || '',
     attention: (row.attention as string) || '',
+    tier: (row.tier as string) || '',
+    tierLog: parse<GoalPilot['tierLog']>(row.tier_log, []),
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
     planAcceptedAt: (row.plan_accepted_at as string) ?? null,

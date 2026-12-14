@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const data = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[], goals: [] as Record<string, unknown>[] }));
-vi.mock('../../../lib/api', () => ({ api: { getGoalProjects: () => Promise.resolve(data.projects), getGoals: () => Promise.resolve(data.goals) } }));
+const data = vi.hoisted(() => ({ projects: [] as Record<string, unknown>[], goals: [] as Record<string, unknown>[], briefings: {} as Record<string, { status: string } | null> }));
+vi.mock('../../../lib/api', () => ({ api: { getGoalProjects: () => Promise.resolve(data.projects), getGoals: () => Promise.resolve(data.goals),
+  getBriefing: (id: string) => Promise.resolve({ briefing: data.briefings[id] ?? null }) } }));
 
-import { captainAnim, CAPTAIN_ANIMS, BRIEF_MS, CELEBRATE_MS, gaugesFor } from '../captainState';
+import { captainAnim, CAPTAIN_ANIMS, BRIEF_MS, CELEBRATE_MS, gaugesFor, briefingMood } from '../captainState';
 import { BridgeCaptain, BridgeGauges } from '../Bridge';
 import { BRIDGE } from '../bridge.generated';
 
@@ -18,7 +19,7 @@ const project = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 
-afterEach(() => { cleanup(); data.projects = []; data.goals = []; window.location.hash = ''; });
+afterEach(() => { cleanup(); data.projects = []; data.goals = []; data.briefings = {}; window.location.hash = ''; });
 
 /**
  * THE PROJECTS BRIDGE. The Projects screen dressed as a ship's operations deck: a drawn
@@ -155,3 +156,34 @@ describe('the captain and the records', () => {
   });
 });
 
+/**
+ * NeonCore 2.0, "Keep the game": "the captain on the bridge who briefs you". A Mission Briefing in
+ * progress for the project on screen is his: questions waiting for you → he calls for you; the rest
+ * of the briefing (asking, the vision, the plan) → he briefs. Launched, cancelled or failed → nothing.
+ */
+describe('the captain and the Mission Briefing', () => {
+  const state = (c: HTMLElement) => c.querySelector<HTMLElement>('[data-captain-state]')!.dataset.captainState;
+  it('every briefing status: what it means to him', () => {
+    const want: Record<string, string | null> = { asking: 'open', answering: 'questions', vision: 'open', planned: 'open', launched: null, cancelled: null, failed: null };
+    for (const [status, mood] of Object.entries(want)) expect(briefingMood({ status }), status).toBe(mood);
+    expect(briefingMood(null)).toBeNull();
+  });
+  it('questions call for you (after needing you); a briefing in progress is briefed (after a delivery or a selection)', () => {
+    expect(captainAnim({ needsYou: false, justSelected: false, briefing: 'questions' })).toBe('call');
+    expect(captainAnim({ needsYou: false, justSelected: false, briefing: 'open', deadline: 'overdue', underWay: true })).toBe('brief');
+    expect(captainAnim({ needsYou: false, justDelivered: true, justSelected: false, briefing: 'open' })).toBe('celebrate');
+    expect(captainAnim({ needsYou: false, justSelected: false, briefing: null, underWay: true })).toBe('log');
+  });
+  it('on the bridge: reads the briefing of the project on screen, and says so', async () => {
+    window.location.hash = '#project/a';
+    data.projects = [project('a', { featuresActive: 1 })];
+    for (const [status, anim, line] of [['answering', 'call', /questions for you/], ['vision', 'brief', /Mission Briefing under way/], ['launched', 'log', /work under way/]] as const) {
+      data.briefings = { a: { status } };
+      const view = render(<BridgeCaptain />);
+      await flush();
+      expect(state(view.container), status).toBe(anim);
+      expect(view.container.querySelector('.bridge-readout')!.textContent).toMatch(line);
+      view.unmount();
+    }
+  });
+});

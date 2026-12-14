@@ -36,6 +36,12 @@ export const REWARD_ICONS: Record<RewardFamilyId, string> = {
   fastfix: 'M13 2L5 13.5h6L10 22l9-12.5h-6.5L13 2z',
   // A star over a ribbon: the commendation.
   commend: 'M12 2.5l2.3 4.7 5.2.7-3.8 3.6.9 5.1L12 14.2 7.4 16.6l.9-5.1L4.5 7.9l5.2-.7L12 2.5zM8.5 16.5L7 21.5l5-2.5 5 2.5-1.5-5',
+  // A clipboard with the captain's lines: the Mission Briefing.
+  briefing: 'M9 4h6v3H9V4zM7 5.5H5.5v15h13v-15H17M8.5 11h7M8.5 14h7M8.5 17h4.5',
+  // A rocket clearing the line: the MVP, launched.
+  mvp: 'M12 3c3 2.2 4.5 5.5 4.5 9l-2 3h-5l-2-3c0-3.5 1.5-6.8 4.5-9zM9.5 15l-2 3.5M14.5 15l2 3.5M12 15v5M3 21h18M12 8.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3z',
+  // A bullseye hit dead centre: QA passed on the first try.
+  firsttry: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7a5 5 0 110 10 5 5 0 010-10zM12 11a1 1 0 110 2 1 1 0 010-2zM16 8l4-4M18 4h2v2',
 };
 
 export function RewardMedal({ family, tier, threshold, earned, label, size = 44 }: {
