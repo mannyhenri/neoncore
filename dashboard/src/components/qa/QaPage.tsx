@@ -55,6 +55,14 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
   const [featureTick, setFeatureTick] = useState(0);
   const here = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
 
+  // The projects a target links to, and where a finding can go — read once; a failure leaves them empty.
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [triageSources, setTriageSources] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    void api.projects?.().then(setProjects).catch(() => setProjects([]));
+    void api.triageSources?.().then(setTriageSources).catch(() => setTriageSources([]));
+  }, [api]);
+
   const setTargetId = (id: string) => { setTargetIdState(id); writeTarget(id); };
   const target = useMemo(() => targets?.find((t) => t.id === targetId) ?? targets?.[0], [targets, targetId]);
 
@@ -139,6 +147,7 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
           key={editing === 'edit' && target ? target.id : 'new'}
           initial={editing === 'edit' && target ? target : blankTarget()}
           agents={agents}
+          projects={projects}
           onSave={saveTarget}
           onCancel={targets.length > 0 ? () => setEditing(null) : undefined}
         />
@@ -183,6 +192,8 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
           onExplore={(goal, budgets) => act(async () => { await api.startRun({ targetId: target.id, kind: 'explore', goal: goal || undefined, budgets }); await loadRuns(); })}
           onAddTest={(f) => act(async () => { await api.createTest({ targetId: target.id, name: f.title, sentences: f.sentences, source: 'explorer' }); await loadTests(); await loadFindings(); })}
           onDismiss={(f) => act(async () => { await api.setFindingStatus(f.id, 'dismissed'); await loadFindings(); })}
+          triageSources={triageSources}
+          onSendToTriage={(f, sourceId) => act(async () => { await api.sendToTriage(f.id, sourceId); await loadFindings(); })}
         />
       )}
       {target && tab === 'repairs' && (

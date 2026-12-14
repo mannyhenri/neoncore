@@ -98,7 +98,8 @@ async function review(pilotId: string, met: boolean, evidence: string) {
 async function deliveredWithGaps() {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-repo-'));
   const agent = cartridge(repo);
-  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', involvement: 'balanced' }, plannerAgentId: agent });
+  // size large: these walk the planner-designed pipeline, which only a large feature gets (lib/feature-tiers.ts).
+  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'balanced' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;

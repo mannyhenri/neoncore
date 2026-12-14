@@ -47,8 +47,10 @@ One run per epic at a time (in-memory guard + `running` row).
 ### 2. A failed run blocks Passed QA
 
 `setEpicQa(epicId, true)` additionally refuses (409, with the reason) unless the newest
-`epic_qa_runs` row for the epic's current `finishedAt` is `passed` — or `no-tests` (nothing to block on;
-the card says so plainly). `running` → "QA is still running"; `failed` → "QA failed: N of M — <first
+`epic_qa_runs` row for the epic's current `finishedAt` is `passed`. **Superseded (NeonCore 2.0, "Make QA
+trustworthy"):** `no-tests` no longer passes. A run is `unverified` ("Not verified") when nothing was checked,
+or a planned feature has no check of its own and no passing QA command covers it — and Passed QA is refused.
+A failed run also sends each feature with a failing check of its own back to be fixed (`lib/qa/fix-loop.ts`). `running` → "QA is still running"; `failed` → "QA failed: N of M — <first
 failing criteria>"; `error` → the error; no run yet → "QA has not run — run it first". If the project has
 a browser target, its epic run must have passed too. Un-passing (`qaPassed: false`) is never blocked.
 

@@ -40,6 +40,8 @@ function normalizeProject(row: Record<string, unknown>, extra?: Partial<Project>
     architecture: (row.architecture as string) || '',
     // The command that proves each epic as a whole (lib/qa/epic-acceptance.ts) — an epic may override it.
     qaCommand: (row.qa_command as string) || '',
+    // THE NEXT EPIC WAITS FOR QA (lib/qa/epic-qa-store.ts epicOrderWait) — opt-in, per project.
+    epicQaGate: !!row.epic_qa_gate,
     // The page itself is served by GET /:id/docs/architecture?format=html — too big for every list row.
     hasArchitecturePage: !!String(row.architecture_html || '').trim(),
     // The notes changed since the page was drawn from them — the page shows something else now.
@@ -150,8 +152,9 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { name, description, goalId, primaryRepo, color, cartridges } = req.body;
+  const { name, description, goalId, primaryRepo, color, cartridges, epicQaGate } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+  if (epicQaGate !== undefined && typeof epicQaGate !== 'boolean') return res.status(400).json({ error: 'epicQaGate must be true or false' });
 
   const id = randomUUID();
   const now = new Date().toISOString();
@@ -168,6 +171,7 @@ router.post('/', (req, res) => {
     ? (cartridges as string[])
     : (primaryRepo?.trim() ? [primaryRepo.trim()] : []);
   if (initial.length) setProjectCartridges(id, initial);
+  if (epicQaGate) db.prepare('UPDATE projects SET epic_qa_gate = 1 WHERE id = ?').run(id);
 
   const created = db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Record<string, unknown>;
   res.status(201).json(withComputedFields(created));
@@ -177,7 +181,8 @@ router.put('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
   if (!row) return res.status(404).json({ error: 'Project not found' });
 
-  const { name, description, goalId, primaryRepo, color, cartridges, architecture, docsAutoPublish, archived, qaCommand } = req.body;
+  const { name, description, goalId, primaryRepo, color, cartridges, architecture, docsAutoPublish, archived, qaCommand, epicQaGate } = req.body;
+  if (epicQaGate !== undefined && typeof epicQaGate !== 'boolean') return res.status(400).json({ error: 'epicQaGate must be true or false' });
   let qaCmd = String(row.qa_command || '');
   if (qaCommand !== undefined) {
     try { qaCmd = cleanQaCommand(qaCommand); } catch (err) { return res.status(400).json({ error: (err as Error).message }); }
@@ -196,7 +201,7 @@ router.put('/:id', (req, res) => {
 
   db.prepare(`
     UPDATE projects SET name = ?, description = ?, goal_id = ?, primary_repo = ?, color = ?, updated_at = ?,
-                        architecture = ?, docs_auto_publish = ?, qa_command = ?
+                        architecture = ?, docs_auto_publish = ?, qa_command = ?, epic_qa_gate = ?
     WHERE id = ?
   `).run(
     name?.trim() || row.name,
@@ -208,6 +213,7 @@ router.put('/:id', (req, res) => {
     typeof architecture === 'string' ? architecture.trim().slice(0, MAX_ARCHITECTURE_CHARS) : row.architecture,
     docsAutoPublish !== undefined ? (docsAutoPublish ? 1 : 0) : row.docs_auto_publish,
     qaCmd,
+    epicQaGate !== undefined ? (epicQaGate ? 1 : 0) : (row.epic_qa_gate ?? 0),
     req.params.id,
   );
 

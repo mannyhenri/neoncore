@@ -708,6 +708,10 @@ export interface GoalPilot {
   id: string;
   goalId: string;
   goalName: string;
+  /** The process it runs: its size, the tier it runs now (raised by a failed check), and what that tier does. */
+  process?: { size: string; tier: string; summary: string };
+  /** Each time a failed check moved it up a tier, and why. */
+  tierLog?: { from: string; to: string; reason: string; at: string }[];
   /** The project the feature belongs to ('' for an old-style goal not filed under one). */
   projectId?: string;
   projectName?: string;
@@ -922,6 +926,8 @@ export interface Project {
   archivedAt?: string;
   /** The command that proves each epic as a whole (the phase gate); an epic may override it. */
   qaCommand?: string;
+  /** The next epic's features wait until this one passes QA (opt-in). */
+  epicQaGate?: boolean;
   id: string;
   goalId: string | null;
   goalName?: string;
@@ -1660,7 +1666,7 @@ export interface ThemesList { active: string; activeBase: string; builtIn: { id:
 /** Something waiting on the person right now (server lib/needs-you.ts). Gone when its state changes. */
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed';
 export interface NeedsYouItem {
   key: string;
   kind: NeedsYouKind;
@@ -1675,7 +1681,8 @@ export interface NeedsYouItem {
 
 // ── Epic QA for any project (server lib/qa/epic-acceptance.ts, epic-qa-store.ts) ──
 
-export type EpicQaRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'no-tests';
+/** `unverified` (and the older `no-tests`): nothing checked a feature of the epic — it never passes QA. */
+export type EpicQaRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'unverified' | 'no-tests';
 export type EpicQaCheckKind = 'test' | 'command' | 'qa-command' | 'tamper' | 'checklist';
 
 /** What a roadmap epic carries: its QA run for the current finish, short. */
@@ -1690,6 +1697,8 @@ export interface EpicQaRunSummary {
   failing: { feature: string; criterionId: string; kind: EpicQaCheckKind; text: string }[];
   /** Why Passed QA is not allowed — null when it is. */
   blockedReason: string | null;
+  /** The run in a sentence — when it failed, which features were sent back to be fixed. */
+  summary?: string;
 }
 
 export interface EpicQaCheck {

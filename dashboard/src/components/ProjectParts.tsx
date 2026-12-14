@@ -434,6 +434,8 @@ export interface ProjectFormData {
   cartridges: string[];
   /** Run when an epic finishes, with every feature's locked tests (epic QA). Epics can override it. */
   qaCommand?: string;
+  /** The next epic's features wait until the one before passes QA. */
+  epicQaGate?: boolean;
 }
 
 interface ProjectFormProps {
@@ -458,6 +460,7 @@ export function ProjectForm({ initial, onSave, onCancel }: ProjectFormProps) {
   // The main repo: where documents and saved files land. Defaults to the first repo picked.
   const [primaryRepo, setPrimaryRepo] = useState(initial?.primaryRepo || '');
   const [qaCommand, setQaCommand] = useState(initial?.qaCommand || '');
+  const [epicQaGate, setEpicQaGate] = useState(!!initial?.epicQaGate);
   const [adding, setAdding] = useState('');
   // Every repo a cartridge has registered in, with whether one is running there now.
   const [known, setKnown] = useState<{ repo: string; online: boolean }[]>([]);
@@ -564,6 +567,15 @@ export function ProjectForm({ initial, onSave, onCancel }: ProjectFormProps) {
         />
         <p className="mt-1 text-[12px] text-gray-500">Runs when an epic finishes, from the repo root, with every feature's acceptance tests; it passes on exit 0. {'{n}'} is the epic's phase number — e.g. bash scripts/run_gates.sh {'{n}'}. An epic can override it.</p>
       </div>
+      {/* THE NEXT EPIC WAITS (server lib/qa/epic-qa-store.ts epicOrderWait) — off unless chosen. */}
+      <label className="flex items-start gap-2 text-[13px] text-gray-300 cursor-pointer">
+        <input type="checkbox" checked={epicQaGate} onChange={(e) => setEpicQaGate(e.target.checked)} className="mt-0.5"
+          aria-label="The next epic waits for QA" />
+        <span>
+          <span className="font-semibold text-gray-200">The next epic waits for QA</span>
+          <span className="block text-[12px] text-gray-500">A feature of a later epic does not start building until every earlier epic has passed QA. Planning and writing its tests still go ahead.</span>
+        </span>
+      </label>
       <div>
         <label className="block text-[12px] text-gray-500 uppercase tracking-[0.12em] mb-1">Color</label>
         <div className="flex gap-2 flex-wrap">
@@ -581,7 +593,7 @@ export function ProjectForm({ initial, onSave, onCancel }: ProjectFormProps) {
       </div>
       <div className="flex gap-2 pt-1">
         <button
-          onClick={() => onSave({ name: name.trim(), description: description.trim(), primaryRepo: main, color, cartridges, qaCommand: qaCommand.trim() })}
+          onClick={() => onSave({ name: name.trim(), description: description.trim(), primaryRepo: main, color, cartridges, qaCommand: qaCommand.trim(), epicQaGate })}
           disabled={!name.trim()}
           className="h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >

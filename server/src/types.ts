@@ -472,6 +472,8 @@ export interface Project {
   archivedAt?: string;
   /** The command that proves each epic as a whole (lib/qa/epic-acceptance.ts); an epic may override it. */
   qaCommand?: string;
+  /** The next epic's features wait until this one passes QA (opt-in). */
+  epicQaGate?: boolean;
   id: string;
   goalId: string | null;
   goalName?: string;

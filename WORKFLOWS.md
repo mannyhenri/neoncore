@@ -2,7 +2,7 @@
 
 ## Overview
 
-NeonCore seeds **21 workflow templates** on every server boot (`server/src/lib/templates/`). They
+NeonCore seeds **23 workflow templates** on every server boot (`server/src/lib/templates/`). They
 appear in the **Workflows** panel under **Templates**, filed under six tabs: Strategy, Plan, Dev,
 Quality, Delivery and Learn. Run any of them as many times as you like on any cartridge or project,
 or build your own with **+ New Workflow** in the canvas editor.
@@ -62,6 +62,12 @@ Standard Check** — see [below](#the-work-standard-check-and-the-completion-rep
   [Task-list runs](#task-list-runs-every-task-and-where-to-watch).
 - **Bug Investigation** — reproduce a known bug → root cause → impact → fix plan (you approve it) →
   fix → verify → capture learnings.
+- **Feature: Build** — a small feature's build: one step that makes the locked acceptance tests
+  pass without touching them, runs the suite and commits. NeonCore picks it for a small feature
+  (no planner request); the pipeline around it writes the tests, checks them and reviews.
+- **Feature: Plan & Build** — a medium feature's build: plan the change → build to the locked
+  acceptance tests → the whole test suite (loops back on failure). A small feature whose check
+  fails moves up to it (`server/src/lib/feature-tiers.ts`).
 - **CE: Phase 3 — Implement** — git worktree → failing tests → implement → tests (loops back on
   failure) → build summary. When the build summary passes, **CE: Phase 4 — Review starts
   automatically** on the same project and cartridge.

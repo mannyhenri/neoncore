@@ -29,6 +29,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** The same, for a route outside /api/qa (projects, triage). */
+async function outside<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await transport(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+  if (!res.ok) {
+    let why = `${res.status}`;
+    try { const body = await res.json() as { error?: string }; if (body?.error) why = body.error; } catch { /* not JSON */ }
+    throw new Error(why);
+  }
+  return res.json() as Promise<T>;
+}
+
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 const put = (body: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(body) });
@@ -49,6 +60,7 @@ export function normTarget(t: Partial<QaTarget>): QaTarget {
     budgets: { steps: t.budgets?.steps ?? 60, minutes: t.budgets?.minutes ?? 15 },
     agentId: t.agentId ?? '',
     recorderKey: t.recorderKey,
+    startCommand: t.startCommand ?? '', startDir: t.startDir ?? '', startWaitSec: Number(t.startWaitSec ?? 60) || 60,
   };
 }
 
@@ -90,6 +102,7 @@ export function normFinding(f: Partial<QaFinding>): QaFinding {
     severity: f.severity ?? 'low', kind: f.kind ?? '', title: f.title ?? '', detail: f.detail ?? '',
     page: f.page ?? '', steps: arr<string>(f.steps), screenshot: f.screenshot, sentences: arr<string>(f.sentences),
     reproTestId: f.reproTestId, status: f.status === 'dismissed' ? 'dismissed' : 'open', seenCount: Number(f.seenCount ?? 1) || 1,
+    triage: f.triage && typeof f.triage === 'object' && f.triage.key ? { issueId: f.triage.issueId ?? '', key: f.triage.key, sourceId: f.triage.sourceId ?? '' } : null,
   };
 }
 
@@ -141,6 +154,13 @@ export const qaApi = {
 
   findings: async (targetId: string) => list<Partial<QaFinding>>(await request(`/findings?targetId=${encodeURIComponent(targetId)}`), 'findings').map(normFinding),
   setFindingStatus: (id: string, status: QaFinding['status']) => request<unknown>(`/findings/${encodeURIComponent(id)}`, put({ status })),
+  /** SEND TO TRIAGE: the finding becomes a triage issue (server routes/triage.ts from-qa-finding). */
+  sendToTriage: (findingId: string, sourceId: string) => outside<{ id: string; issueKey: string }>(`/api/triage/from-qa-finding/${encodeURIComponent(findingId)}`, post({ sourceId })),
+  /** The triage sources a finding can be sent to. */
+  triageSources: async () => list<{ id?: string; name?: string }>(await outside('/api/triage/sources'), 'sources').map((s) => ({ id: s.id ?? '', name: s.name ?? '' })),
+  /** The projects a target can be linked to. */
+  projects: async () => list<{ id?: string; name?: string; archivedAt?: string }>(await outside('/api/projects'), 'projects')
+    .filter((p) => !p.archivedAt).map((p) => ({ id: p.id ?? '', name: p.name ?? '' })),
 
   repairs: async (status: QaRepair['status'] = 'pending') => list<Partial<QaRepair>>(await request(`/repairs?status=${status}`), 'repairs').map(normRepair),
   acceptRepair: (id: string) => request<unknown>(`/repairs/${encodeURIComponent(id)}/accept`, { method: 'POST' }),

@@ -163,11 +163,13 @@ test('the QA command: the epic overrides the project, runs once, in the project 
   assert.deepEqual((await runOf(dflt)).checks.map((c) => c.command), ['ok:project-gate']);
 });
 
-test('nothing to run → no-tests; an unreachable repo → error', async () => {
+test('nothing to run → NOT VERIFIED, and Passed QA is refused; an unreachable repo → error', async () => {
   const p = project();
   const e = createEpic(p, { name: 'Bare' }).id;
   feature(p, e, { contract: false });
-  assert.equal((await runOf(e)).status, 'no-tests');
+  assert.equal((await runOf(e)).status, 'unverified');
+  assert.match(epicQaBlock(e)!, /^Not verified: QA had nothing to run/);
+  assert.throws(() => setEpicQa(e, true), /Not yet: Not verified/);
 
   const q = project('/repo/down');
   const f = createEpic(q, { name: 'Down' }).id;
@@ -209,10 +211,36 @@ test('it refuses: not finished, no feature, already running, a busy repo', async
   }
 });
 
+test('NOT VERIFIED per feature: a feature nothing checks makes the epic unverified, named — unless the QA command passes; a failure still wins', async () => {
+  type Case = { name: string; build: (p: string, e: string) => void; status: EpicRunStatus; names?: RegExp };
+  const cases: Case[] = [
+    { name: 'every feature tested', status: 'passed', build: (p, e) => { feature(p, e, { tests: [['AC-1', 'ok:a', 'test']] }); feature(p, e, { checklist: [{ id: 'AC-2', confirmed: true }] }); } },
+    { name: 'one feature with no contract', status: 'unverified', names: /nothing checks "Feature \d+"/, build: (p, e) => { feature(p, e, { tests: [['AC-1', 'ok:a', 'test']] }); feature(p, e, { contract: false }); } },
+    { name: 'one feature whose contract has no criteria', status: 'unverified', names: /nothing checks/, build: (p, e) => { feature(p, e, { tests: [['AC-1', 'ok:a', 'test']] }); feature(p, e, {}); } },
+    { name: 'the uncovered feature covered by a passing QA command', status: 'passed', build: (p, e) => { db.prepare('UPDATE epics SET qa_command = ? WHERE id = ?').run('ok:gate', e); feature(p, e, { tests: [['AC-1', 'ok:a', 'test']] }); feature(p, e, { contract: false }); } },
+    { name: 'a failing QA command does not cover it', status: 'failed', build: (p, e) => { db.prepare('UPDATE epics SET qa_command = ? WHERE id = ?').run('bad:gate', e); feature(p, e, { contract: false }); } },
+    { name: 'a failure and an uncovered feature: failed', status: 'failed', build: (p, e) => { feature(p, e, { tests: [['AC-1', 'bad:a', 'test']] }); feature(p, e, { contract: false }); } },
+    { name: 'an imported feature is not owed a check', status: 'passed', build: (p, e) => {
+      feature(p, e, { tests: [['AC-1', 'ok:a', 'test']] });
+      const old = feature(p, e, { contract: false });
+      db.prepare("UPDATE goals SET origin = 'imported' WHERE id = ?").run(old.goalId);
+    } },
+  ];
+  for (const c of cases) {
+    const p = project();
+    const e = createEpic(p, { name: c.name }).id;
+    c.build(p, e);
+    const run = await runOf(e);
+    assert.equal(run.status, c.status, c.name);
+    if (c.names) assert.match(run.summary, c.names, c.name);
+    assert.equal(epicQaBlock(e) === null, c.status === 'passed', `${c.name}: Passed QA ${c.status === 'passed' ? 'allowed' : 'refused'}`);
+  }
+});
+
 // ── 2. every run status × Passed QA ──────────────────────────────────────────────
 
-test('Passed QA: allowed only on passed / no-tests for the current finish; un-passing is never blocked', () => {
-  const expected: Record<EpicRunStatus | 'none', boolean> = { none: false, running: false, passed: true, failed: false, error: false, 'no-tests': true };
+test('Passed QA: allowed only on passed for the current finish — never on not verified; un-passing is never blocked', () => {
+  const expected: Record<EpicRunStatus | 'none', boolean> = { none: false, running: false, passed: true, failed: false, error: false, unverified: false, 'no-tests': false };
   assert.deepEqual(Object.keys(expected).filter((k) => k !== 'none').sort(), [...EPIC_RUN_STATUSES].sort(), 'a case for every run status');
   for (const [status, allowed] of Object.entries(expected) as [EpicRunStatus | 'none', boolean][]) {
     const p = project();
@@ -250,17 +278,29 @@ test('a run for an earlier finish does not count: a feature done again needs a n
   assert.throws(() => setEpicQa(e, true), /has not run/);
 });
 
-test('the failing checks are named in the block, and carried on the roadmap epic', async () => {
+test('the failing checks are named in the block, and carried on the roadmap epic — when the failure stays with the person', async () => {
+  // A changed locked test is the person's to restore or accept: the feature stays done, the epic waits.
   const p = project();
   const e = createEpic(p, { name: 'Red' }).id;
-  feature(p, e, { tests: [['AC-1', 'ok:x', 'test'], ['AC-2', 'bad:y', 'test']] });
+  const f = feature(p, e, { tests: [['AC-1', 'ok:x', 'test'], ['AC-2', 'ok:y', 'test']] });
+  files.set(getContract(f.pilotId)!.tests[1].files[0].path, 'edited');
   await runOf(e);
   const epic = chartOf(p).epics.find((x) => x.id === e)!;
   assert.equal(epic.qaRun!.status, 'failed');
-  assert.equal(epic.qaRun!.passing, 1);
-  assert.equal(epic.qaRun!.total, 2);
-  assert.deepEqual(epic.qaRun!.failing.map((f) => f.criterionId), ['AC-2']);
-  assert.match(epic.qaRun!.blockedReason!, /QA failed: 1 of 2 passed — Feature \d+ AC-2/);
+  assert.deepEqual([epic.qaRun!.passing, epic.qaRun!.total], [0, 1]);
+  assert.deepEqual(epic.qaRun!.failing.map((x) => x.kind), ['tamper']);
+  assert.match(epic.qaRun!.blockedReason!, /QA failed: 0 of 1 passed — Feature \d+ AC-2/);
+});
+
+test('a feature\'s own failing check reopens it (lib/qa/fix-loop.ts): the run names the check, and says so', async () => {
+  const p = project();
+  const e = createEpic(p, { name: 'Red again' }).id;
+  const f = feature(p, e, { tests: [['AC-1', 'ok:x', 'test'], ['AC-2', 'bad:y', 'test']] });
+  const run = await runOf(e);
+  assert.equal(run.status, 'failed');
+  assert.deepEqual(run.checks.filter((c) => !c.passed).map((c) => c.criterionId), ['AC-2']);
+  assert.match(run.summary, /^1 of 2 checks passed\. Reopened, with no pipeline to send it back to: "Feature \d+"\.$/);
+  assert.equal((db.prepare('SELECT status FROM goals WHERE id = ?').get(f.goalId) as { status: string }).status, 'active');
 });
 
 // ── 3. the sweep ──────────────────────────────────────────────────────────────────

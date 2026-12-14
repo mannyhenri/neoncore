@@ -11,12 +11,22 @@ import db from '../../db.js';
 import { createTest, emitEvent } from './store.js';
 import { QaError, SEVERITIES, type Severity } from './types.js';
 
+// SEND TO TRIAGE (routes/triage.ts from-qa-finding): where the finding went — once.
+if (!(db.prepare('PRAGMA table_info(qa_findings)').all() as { name: string }[]).some((c) => c.name === 'triage')) {
+  db.exec("ALTER TABLE qa_findings ADD COLUMN triage TEXT NOT NULL DEFAULT ''");
+}
+
+/** The triage issue a finding was sent to. */
+export interface FindingTriage { issueId: string; key: string; sourceId: string }
+
 const nowIso = () => new Date().toISOString();
 
 export interface QaFinding {
   id: string; targetId: string; runId: string; signature: string; severity: Severity; kind: string;
   title: string; detail: string; page: string; steps: string[]; screenshot: string; reproTestId: string;
   status: 'open' | 'dismissed' | 'fixed'; seenCount: number; createdAt: string; lastSeenAt: string;
+  /** Sent to triage: the issue it became. Null until then. */
+  triage: FindingTriage | null;
 }
 
 export interface FindingInput {
@@ -52,6 +62,7 @@ function toFinding(r: Record<string, unknown>): QaFinding {
     page: String(r.page), steps, screenshot: String(r.screenshot), reproTestId: String(r.repro_test_id),
     status: String(r.status) as QaFinding['status'], seenCount: Number(r.seen_count),
     createdAt: String(r.created_at), lastSeenAt: String(r.last_seen_at),
+    triage: (() => { try { return r.triage ? JSON.parse(String(r.triage)) as FindingTriage : null; } catch { return null; } })(),
   };
 }
 
@@ -65,6 +76,11 @@ export function getFinding(id: string): QaFinding | null {
   const r = db.prepare('SELECT * FROM qa_findings WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   return r ? toFinding(r) : null;
 }
+/** Record that the finding went to triage as `t`. */
+export function setFindingTriage(id: string, t: FindingTriage): void {
+  db.prepare('UPDATE qa_findings SET triage = ? WHERE id = ?').run(JSON.stringify(t), id);
+}
+
 export function setFindingStatus(id: string, status: string): QaFinding {
   if (!['open', 'dismissed', 'fixed'].includes(status)) throw new QaError('status must be open, dismissed or fixed');
   if (!getFinding(id)) throw new QaError('finding not found', 404);

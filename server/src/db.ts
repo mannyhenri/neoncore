@@ -1672,6 +1672,9 @@ db.exec(`
 `);
 // "Break this epic into features": a plan request for one epic only (lib/project-import.ts).
 try { db.prepare('SELECT focus_epic FROM project_imports LIMIT 1').get(); } catch { db.exec("ALTER TABLE project_imports ADD COLUMN focus_epic TEXT NOT NULL DEFAULT ''"); }
+// Feature tiers (lib/feature-tiers.ts): the process a feature runs now — its size, raised by a failed check.
+try { db.prepare('SELECT tier FROM goal_pilots LIMIT 1').get(); } catch { db.exec("ALTER TABLE goal_pilots ADD COLUMN tier TEXT NOT NULL DEFAULT ''"); }
+try { db.prepare('SELECT tier_log FROM goal_pilots LIMIT 1').get(); } catch { db.exec("ALTER TABLE goal_pilots ADD COLUMN tier_log TEXT NOT NULL DEFAULT '[]'"); }
 // Mission Briefing: above the MVP cut line (lib/briefing.ts; read by the roadmap chart).
 try { db.prepare('SELECT mvp FROM goals LIMIT 1').get(); } catch { db.exec('ALTER TABLE goals ADD COLUMN mvp INTEGER NOT NULL DEFAULT 0'); }
 // ── QA SECTION (docs/plans/qa-section.md, lib/qa/) ─────────────────────────────────────────

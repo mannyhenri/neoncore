@@ -17,16 +17,16 @@ vi.mock('../../lib/api', () => ({ api: { runEpicQa: mocks.runEpicQa, getEpicQa: 
 
 import { EpicQaControls, epicQaChip, passQaBlock } from '../EpicQaControls';
 
-const STATUSES: (EpicQaRunStatus | null)[] = [null, 'running', 'passed', 'failed', 'error', 'no-tests'];
+const STATUSES: (EpicQaRunStatus | null)[] = [null, 'running', 'passed', 'failed', 'error', 'unverified', 'no-tests'];
 const QA_STATES = ['none', 'open', 'waiting', 'passed'] as const;
 const run = (status: EpicQaRunStatus): EpicQaRunSummary => ({
   id: 'r1', status, passing: status === 'failed' ? 17 : 19, total: 19, at: '2026-11-23T22:00:00Z', finishedAt: '',
   failing: status === 'failed' ? [{ feature: 'Core data types', criterionId: 'AC-2', kind: 'test', text: 'Row ids are monotonic' }] : [],
-  blockedReason: status === 'passed' || status === 'no-tests' ? null : status === 'running' ? 'QA is still running' : `QA ${status}: 17 of 19`,
+  blockedReason: status === 'passed' || status === 'no-tests' ? null : status === 'running' ? 'QA is still running' : status === 'unverified' ? 'Not verified: nothing checks "Export".' : `QA ${status}: 17 of 19`,
 });
 const CHIP: Record<string, RegExp> = {
   null: /QA not run yet/, running: /QA running/, passed: /QA passed 19\/19/, failed: /QA failed 17\/19/,
-  error: /QA could not run/, 'no-tests': /No tests to run/,
+  error: /QA could not run/, unverified: /Not verified/, 'no-tests': /Not verified/,
 };
 
 beforeEach(() => {
@@ -47,7 +47,7 @@ describe('every run status × epic QA state', () => {
       if (qa === 'passed') expect(screen.getByText(/✓ QA passed/)).toBeTruthy();
       return;
     }
-    expect(screen.getByText(CHIP[String(status)])).toBeTruthy();
+    expect(document.querySelector('[data-epic-pill="qa"]')!.textContent).toMatch(CHIP[String(status)]);
     const block = passQaBlock(summary);
     expect(pass).toBeTruthy();
     expect((pass as HTMLButtonElement).disabled).toBe(block !== null);
@@ -57,9 +57,9 @@ describe('every run status × epic QA state', () => {
 });
 
 describe('the rules', () => {
-  it('only a passed or no-tests run allows Passed QA', () => {
+  it('only a passed run allows Passed QA — an epic nothing verified never passes, even when an older server gave no reason', () => {
     for (const s of STATUSES) {
-      const allowed = s === 'passed' || s === 'no-tests';
+      const allowed = s === 'passed';
       expect(passQaBlock(s ? run(s) : null) === null).toBe(allowed);
     }
   });
@@ -100,5 +100,13 @@ describe('every surface offering Passed QA goes through EpicQaControls', () => {
     const src = readFileSync(resolve(SRC, file), 'utf8');
     expect(src).toMatch(/<EpicQaControls\b/);
     expect(src).not.toMatch(/>Passed QA ✓</);
+  });
+});
+
+describe('the fix loop on the epic', () => {
+  it('a failed run says which features were sent back to be fixed', () => {
+    const failed = { ...run('failed'), summary: '17 of 19 checks passed. Sent back to be fixed: "Core data types".' };
+    render(<EpicQaControls epicId="e1" epicName="Phase 0" qa="waiting" run={failed} onPassQa={vi.fn()} />);
+    expect(screen.getByText(/Sent back to be fixed: "Core data types"/)).toBeTruthy();
   });
 });

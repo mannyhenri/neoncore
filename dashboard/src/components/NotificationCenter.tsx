@@ -178,7 +178,7 @@ function WorkflowNotificationItem({
 
 const NEEDS_YOU_LABEL: Record<NeedsYouItem['kind'], string> = {
   questions: 'Questions', plan: 'Plan', start: 'Start', tests: 'Tests', checklist: 'Checklist', cartridge: 'Cartridge',
-  stopped: 'Stopped', run: 'Waiting', 'mark-done': 'Done?', 'merge-blocked': 'Merge', 'merge-yourself': 'Merge',
+  stopped: 'Stopped', run: 'Waiting', 'mark-done': 'Done?', 'merge-blocked': 'Merge', 'merge-yourself': 'Merge', 'qa-failed': 'QA failed',
 };
 
 function NeedsYouRow({ item, onOpen }: { item: NeedsYouItem; onOpen: () => void }) {

@@ -22,7 +22,7 @@ import {
   getRequest, requestPrompt, submitPlannerResult, recordAnswers, acceptPlan, revisePlan, deletePilotRows,
 } from '../lib/goal-pilot.js';
 import {
-  PILOT_ENGINES, dispatchPlannerRequest, retryPlannerRequest, startPilot, pausePilot, resumePilot, cancelPilot,
+  PILOT_ENGINES, dispatchPlannerRequest, retryPlannerRequest, planAfterScope, startPilot, pausePilot, resumePilot, cancelPilot,
   retryStage, skipStage, pilotView, emitPilotUpdate, announcePilot, ACCEPTANCE_STAGE_KEY, REVIEW_STAGE_KEY, openPrsAndTell, mergeAndTell,
 } from '../lib/goal-pilot-runner.js';
 import { templateCatalogue } from '../lib/goal-pilot-prompts.js';
@@ -153,8 +153,8 @@ router.post('/requests/:requestId/submit', asyncRoute(async (req, res) => {
   }
   try {
     const out = submitPlannerResult(req.params.requestId, raw);
-    // The scope is settled: ask for the pipeline straight away, on the same planner.
-    if (out.needsPipeline) dispatchPlannerRequest(out.pilot.id, 'pipeline');
+    // The scope is settled: the build for its tier (small / medium: NeonCore's pick; large: the planner proposes it).
+    if (out.needsPipeline) planAfterScope(out.pilot.id);
     // The narrative for a finished goal's report.
     if (out.summary) applyPlannerSummary(out.pilot.id, out.summary);
     emitPilotUpdate(out.pilot.id);

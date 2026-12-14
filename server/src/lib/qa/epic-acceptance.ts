@@ -9,13 +9,14 @@
  *     checklist criteria: the feature's confirmed review verdict, carried forward ► `checklist`
  *   then the epic's QA command (the phase gate), once, in the project's repo ► `qa-command`
  *
- *   all green ► passed · any red ► failed · could not run ► error · nothing to run ► no-tests
+ *   all green ► passed · any red ► failed · could not run ► error · nothing checks a feature ► unverified
  *
  * It never presses Passed QA — that stays the person's. A failed run blocks it (epic-qa-store.ts
  * epicQaBlock). Commands run through lib/repo-access.ts (this machine, or the repo's runner).
  * A run waits while a cartridge is working in one of its repos: an edit mid-run would make a red
  * that is not the epic's.
  */
+import { sendBackFromEpicRun } from './fix-loop.js';
 import db from '../../db.js';
 import { pilotsForGoal, type GoalPilot } from '../goal-pilot.js';
 import { getContract, checklistCriteria, type AcceptanceContract } from '../acceptance-contract.js';
@@ -36,7 +37,7 @@ export async function epicQaSettled(): Promise<void> {
   while (inFlight.size) await Promise.all([...inFlight.values()]);
 }
 
-interface Member { id: string; name: string; contract: AcceptanceContract | null; repo: string }
+interface Member { id: string; name: string; imported: number; contract: AcceptanceContract | null; repo: string }
 
 /**
  * Where a feature's work lives now. A feature built on its own branch keeps its WORKTREE path in its
@@ -51,7 +52,7 @@ function homeRepoOf(contractRepo: string, workspace: GoalPilot['workspace']): st
 }
 
 function membersOf(epicId: string): Member[] {
-  return (db.prepare('SELECT id, name FROM goals WHERE epic_id = ? ORDER BY position, rowid').all(epicId) as { id: string; name: string }[])
+  return (db.prepare("SELECT id, name, COALESCE(origin, 'planned') = 'imported' AS imported FROM goals WHERE epic_id = ? ORDER BY position, rowid").all(epicId) as { id: string; name: string; imported: number }[])
     .map((g) => {
       const pilot = pilotsForGoal(g.id)[0];
       const contract = pilot ? getContract(pilot.id) : null;
@@ -151,11 +152,24 @@ async function execute(runId: string, members: Member[], command: string, projec
       });
     }
     const failed = checks.filter((c) => !c.passed).length;
-    const status = checks.length === 0 ? 'no-tests' : failed ? 'failed' : 'passed';
-    const summary = status === 'no-tests'
-      ? 'Nothing to run: no locked acceptance tests, no QA command, no checklist.'
+    // NOT VERIFIED: a feature built for this epic that nothing checked — no locked test, no checklist
+    // of its own — is only covered by the epic's QA command passing. Features that already existed
+    // (imported) are not owed a check.
+    const commandPassed = checks.some((c) => c.kind === 'qa-command' && c.passed);
+    const unchecked = commandPassed ? [] : members.filter((m) => !m.imported && !checks.some((c) => c.goalId === m.id));
+    const status = failed ? 'failed' : checks.length === 0 || unchecked.length ? 'unverified' : 'passed';
+    const summary = status === 'unverified'
+      ? (checks.length === 0
+        ? 'QA had nothing to run — no locked acceptance tests, no checklist, no QA command.'
+        : `nothing checks ${unchecked.map((m) => `"${m.name}"`).join(', ')} — no locked acceptance tests or checklist of its own, and no QA command.`)
+        + ' Give the project (or the epic) a QA command, or the features acceptance tests, then run QA again.'
       : `${checks.length - failed} of ${checks.length} checks passed.`;
-    finishEpicRun(runId, { status, checks, summary });
+    // THE FIX LOOP (lib/qa/fix-loop.ts): each feature with a failing check of its own goes back to be fixed.
+    let sentBack = '';
+    if (status === 'failed') {
+      try { sentBack = sendBackFromEpicRun(checks); } catch (err) { console.warn('[epic-qa] the fix loop failed:', err); }
+    }
+    finishEpicRun(runId, { status, checks, summary: [summary, sentBack].filter(Boolean).join(' ') });
   } catch (err) {
     finishEpicRun(runId, { status: 'error', checks, summary: '', error: err instanceof Error ? err.message : String(err) });
   }
