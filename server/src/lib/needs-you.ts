@@ -14,6 +14,11 @@
  *
  * Only what a PERSON must clear is listed (PERSON_REASONS). What NeonCore settles itself — a
  * feature's template decision with a recommendation, a quiet cartridge it nudges — never is.
+ *
+ * DISMISSED: the person can clear an item without acting on it (dismissNeedsYou). The one thing
+ * remembered here, and only while the SAME thing waits: a dismissal matches the item's key AND its
+ * message, so a feature that stops again for another reason is listed again, and a dismissal whose
+ * item has left state is dropped.
  */
 import db from '../db.js';
 import { pilotsInPhase, stagesOf, type GoalPilot } from './goal-pilot.js';
@@ -21,10 +26,13 @@ import { getContract } from './acceptance-contract.js';
 import { workflowNeedsAttention, PERSON_REASONS, type Attention } from './workflow-attention.js';
 import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './autonomy.js';
 import { personAskFrom } from './workflow-loop.js';
+import { openTesterFailures, testerFailedLine } from './tester-failures.js';
+
+db.exec('CREATE TABLE IF NOT EXISTS needs_you_dismissed (key TEXT PRIMARY KEY, what TEXT NOT NULL, dismissed_at TEXT NOT NULL)');
 
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed';
 
 export interface NeedsYouItem {
   /** Stable while the same thing waits — a surface can tell new from seen. */
@@ -135,11 +143,31 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
       }
     }
   }
+  // A person who tested a build said an item of this feature failed (lib/tester-failures.ts) — until a fix stage is opened for it.
+  for (const f of openTesterFailures(pilot.id)) out.push(item('tester-failed', testerFailedLine(f), { key: `tester-failed:${f.id}`, since: f.createdAt }));
   return out;
 }
 
-/** Everything waiting on the person, most recent first. */
+/** Everything waiting on the person, most recent first — less what the person dismissed. */
 export function needsYou(): NeedsYouItem[] {
+  const all = everythingWaiting();
+  const dismissed = new Map((db.prepare('SELECT key, what FROM needs_you_dismissed').all() as { key: string; what: string }[]).map((r) => [r.key, r.what]));
+  if (!dismissed.size) return all;
+  // A dismissal whose item left state, or whose message changed, no longer applies.
+  const live = new Map(all.map((i) => [i.key, i.what]));
+  for (const [key, what] of dismissed) if (live.get(key) !== what) db.prepare('DELETE FROM needs_you_dismissed WHERE key = ?').run(key);
+  return all.filter((i) => dismissed.get(i.key) !== i.what);
+}
+
+/** Clear one item that waits now, by its key. False when nothing with that key waits. */
+export function dismissNeedsYou(key: string): boolean {
+  const item = everythingWaiting().find((i) => i.key === key);
+  if (!item) return false;
+  db.prepare('INSERT OR REPLACE INTO needs_you_dismissed (key, what, dismissed_at) VALUES (?, ?, ?)').run(key, item.what, new Date().toISOString());
+  return true;
+}
+
+function everythingWaiting(): NeedsYouItem[] {
   const out: NeedsYouItem[] = [];
   const featureRuns = new Set<string>();
   for (const pilot of pilotsInPhase('scoping', 'clarifying', 'planning', 'proposed', 'staffing', 'running', 'paused', 'completed')) {
@@ -157,6 +185,11 @@ export function needsYou(): NeedsYouItem[] {
       out.push({ key: `run:${r.id}:${a.reason}:${a.stepId}`, kind: 'run', title: `${r.name}${r.run_number ? ` #${r.run_number}` : ''}`, what: runLine(r.id, a),
         since: r.started_at ?? r.created_at, projectId: r.project_id ?? '', goalId: '', pilotId: '', workflowId: r.id });
     } catch (err) { console.warn(`[needs-you] run ${r.id.slice(0, 8)}:`, err); }
+  }
+  // A failed smoke-list item belongs to no feature: it waits on its project.
+  for (const f of openTesterFailures('')) {
+    out.push({ key: `tester-failed:${f.id}`, kind: 'tester-failed', title: 'Smoke check on a test build', what: testerFailedLine(f),
+      since: f.createdAt, projectId: f.projectId, goalId: '', pilotId: '', workflowId: '' });
   }
   return out.sort((a, b) => b.since.localeCompare(a.since));
 }

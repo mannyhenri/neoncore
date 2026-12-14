@@ -16,6 +16,8 @@ interface Props {
   onDecide: (id: string, decision: 'allowed' | 'denied', response?: Record<string, unknown>) => void;
   onDismissStuck: (agentId: string) => void;
   onDismissWorkflow: (id: string) => void;
+  /** Clear a "needs you" item without acting on it (server: POST /needs-you/dismiss). */
+  onDismissNeedsYou?: (key: string) => void;
 }
 
 function agentLabel(agentId: string, agents: Agent[]): string {
@@ -181,17 +183,25 @@ const NEEDS_YOU_LABEL: Record<NeedsYouItem['kind'], string> = {
   stopped: 'Stopped', run: 'Waiting', 'mark-done': 'Done?', 'merge-blocked': 'Merge', 'merge-yourself': 'Merge',
 };
 
-function NeedsYouRow({ item, onOpen }: { item: NeedsYouItem; onOpen: () => void }) {
+function NeedsYouRow({ item, onOpen, onDismiss }: { item: NeedsYouItem; onOpen: () => void; onDismiss?: () => void }) {
   const link = !!item.goalId;
   return (
-    <button type="button" onClick={onOpen} disabled={!link} data-testid="needs-you-item"
-      className="w-full text-left p-3.5 rounded-xl border bg-ember-500/[0.07] border-ember-500/35 hover:bg-ember-500/[0.12] disabled:cursor-default">
-      <div className="flex items-center gap-1.5">
-        <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-ember-500/20 text-ember-200">{NEEDS_YOU_LABEL[item.kind]}</span>
-        <span className="text-[13px] text-gray-100 font-semibold truncate">{item.title}</span>
-      </div>
-      <p className="text-[12px] text-gray-300 mt-1.5 leading-snug line-clamp-4">{item.what}</p>
-    </button>
+    <div className="relative">
+      <button type="button" onClick={onOpen} disabled={!link} data-testid="needs-you-item"
+        className="w-full text-left p-3.5 pr-16 rounded-xl border bg-ember-500/[0.07] border-ember-500/35 hover:bg-ember-500/[0.12] disabled:cursor-default">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-ember-500/20 text-ember-200">{NEEDS_YOU_LABEL[item.kind]}</span>
+          <span className="text-[13px] text-gray-100 font-semibold truncate">{item.title}</span>
+        </div>
+        <p className="text-[12px] text-gray-300 mt-1.5 leading-snug line-clamp-4">{item.what}</p>
+      </button>
+      {onDismiss && (
+        <button type="button" onClick={onDismiss} aria-label={`Dismiss: ${item.title}`} data-testid="needs-you-dismiss"
+          className="absolute top-2.5 right-2.5 text-[11px] px-2 py-0.5 rounded-full text-gray-400 hover:text-gray-100 hover:bg-white/[0.08]">
+          Dismiss
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -200,7 +210,7 @@ function openNeedsYou(item: NeedsYouItem): void {
   if (item.goalId) window.location.hash = projectHash(item.projectId || UNFILED, item.goalId);
 }
 
-export function NotificationCenter({ pendingPermissions, stuckAlerts, workflowNotifications, needsYou = [], agents, onDecide, onDismissStuck, onDismissWorkflow }: Props) {
+export function NotificationCenter({ pendingPermissions, stuckAlerts, workflowNotifications, needsYou = [], agents, onDecide, onDismissStuck, onDismissWorkflow, onDismissNeedsYou }: Props) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -290,7 +300,7 @@ export function NotificationCenter({ pendingPermissions, stuckAlerts, workflowNo
             {needsYou.length > 0 && (
               <div className="space-y-2" data-testid="needs-you">
                 <div className="text-[11px] uppercase tracking-wider text-ember-300 px-1">Needs you · {needsYou.length}</div>
-                {needsYou.map((item) => <NeedsYouRow key={item.key} item={item} onOpen={() => { openNeedsYou(item); setOpen(false); }} />)}
+                {needsYou.map((item) => <NeedsYouRow key={item.key} item={item} onOpen={() => { openNeedsYou(item); setOpen(false); }} onDismiss={onDismissNeedsYou ? () => onDismissNeedsYou(item.key) : undefined} />)}
               </div>
             )}
 
