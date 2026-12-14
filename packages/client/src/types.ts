@@ -928,6 +928,8 @@ export interface Project {
   qaCommand?: string;
   /** The next epic's features wait until this one passes QA (opt-in). */
   epicQaGate?: boolean;
+  /** THE PLAN, IN THE REPO: kept in <repo>/neoncore/ (lib/plan-sync.ts). */
+  planSync?: { enabled: boolean; dir: string; syncedAt: string; error: string };
   id: string;
   goalId: string | null;
   goalName?: string;

@@ -843,9 +843,9 @@ export function createClient(config: ClientConfig = {}) {
   setProjectArchived: (id: string, archived: boolean) => request<import('./types').Project>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify({ archived }) }),
   getGoalProjects: (goalId?: string) =>
     request<import('./types').Project[]>(`/projects${goalId ? `?goalId=${goalId}` : ''}`),
-  createProject: (data: { name: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[] }) =>
+  createProject: (data: { name: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; epicQaGate?: boolean; planSync?: boolean }) =>
     request<import('./types').Project>('/projects', { method: 'POST', body: JSON.stringify(data) }),
-  updateProject: (id: string, data: { name?: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; architecture?: string; docsAutoPublish?: boolean; qaCommand?: string }) =>
+  updateProject: (id: string, data: { name?: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; architecture?: string; docsAutoPublish?: boolean; qaCommand?: string; epicQaGate?: boolean; planSync?: boolean }) =>
     request<import('./types').Project>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** Deleting a project deletes its features too, unless `keepFeatures` (they are left unfiled). */
   deleteProject: (id: string, keepFeatures = false) => request<void>(`/projects/${id}${keepFeatures ? '?keepFeatures=1' : ''}`, { method: 'DELETE' }),
@@ -927,7 +927,7 @@ export function createClient(config: ClientConfig = {}) {
 
   /** Passed QA (true) or not (false) — its done features move to Done on the Board. */
   setEpicQa: (epicId: string, passed: boolean) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify({ qaPassed: passed }) }),
-  updateEpic: (epicId: string, data: { name?: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[]; qaCommand?: string }) =>
+  updateEpic: (epicId: string, data: { name?: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[]; qaCommand?: string; epicQaGate?: boolean; planSync?: boolean }) =>
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** The epic's QA run: the newest one, and the one for its current finish (null = not run since it finished). */
   getEpicQa: (epicId: string) => request<{ run: import('./types').EpicQaRun | null; current: import('./types').EpicQaRunSummary | null }>(`/qa/epics/${epicId}`),
@@ -948,6 +948,9 @@ export function createClient(config: ClientConfig = {}) {
   /** Write docs/product/ (spec, features, roadmap, changelog, architecture) into the project's main repo. */
   publishProjectDocs: (projectId: string) =>
     request<import('./types').DocsPublishResult>(`/projects/${projectId}/docs/publish`, { method: 'POST' }),
+  /** THE PLAN, IN THE REPO: merge the project's plan with its repo's neoncore/ folder now. */
+  syncProjectPlan: (projectId: string) =>
+    request<{ written: string[]; loaded: string[]; removed: string[]; conflicts: string[]; errors: string[]; at: string }>(`/projects/${projectId}/plan-sync`, { method: 'POST' }),
   getProjectChangelog: (projectId: string) =>
     request<{ kinds: import('./types').ChangeKind[]; entries: import('./types').ChangelogEntry[] }>(`/projects/${projectId}/changelog`),
   addChangelogEntry: (projectId: string, data: { kind: string; title: string; body?: string }) =>

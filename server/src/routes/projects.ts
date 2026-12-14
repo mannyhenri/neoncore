@@ -20,6 +20,7 @@ import { cartridgeExists } from '../lib/cartridge-exists.js';
 import { deleteProjectCascade } from '../lib/project-delete.js';
 import { cleanQaCommand } from '../lib/qa/epic-qa-store.js';
 import '../lib/roadmap.js';   // its migrations add projects.qa_command
+import { syncPlan, planSyncStatus } from '../lib/plan-sync.js';
 import { documentText, DocumentError } from '../lib/document-text.js';
 
 const router = Router();
@@ -42,6 +43,8 @@ function normalizeProject(row: Record<string, unknown>, extra?: Partial<Project>
     qaCommand: (row.qa_command as string) || '',
     // THE NEXT EPIC WAITS FOR QA (lib/qa/epic-qa-store.ts epicOrderWait) — opt-in, per project.
     epicQaGate: !!row.epic_qa_gate,
+    // THE PLAN, IN THE REPO (lib/plan-sync.ts): kept in <repo>/neoncore/, and when it last synced.
+    planSync: planSyncStatus(row),
     // The page itself is served by GET /:id/docs/architecture?format=html — too big for every list row.
     hasArchitecturePage: !!String(row.architecture_html || '').trim(),
     // The notes changed since the page was drawn from them — the page shows something else now.
@@ -152,8 +155,9 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { name, description, goalId, primaryRepo, color, cartridges, epicQaGate } = req.body;
+  const { name, description, goalId, primaryRepo, color, cartridges, epicQaGate, planSync } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name required' });
+  if (planSync !== undefined && typeof planSync !== 'boolean') return res.status(400).json({ error: 'planSync must be true or false' });
   if (epicQaGate !== undefined && typeof epicQaGate !== 'boolean') return res.status(400).json({ error: 'epicQaGate must be true or false' });
 
   const id = randomUUID();
@@ -172,17 +176,28 @@ router.post('/', (req, res) => {
     : (primaryRepo?.trim() ? [primaryRepo.trim()] : []);
   if (initial.length) setProjectCartridges(id, initial);
   if (epicQaGate) db.prepare('UPDATE projects SET epic_qa_gate = 1 WHERE id = ?').run(id);
+  if (planSync === false) db.prepare('UPDATE projects SET plan_sync = 0 WHERE id = ?').run(id);
+  // A repo that already holds a plan (another computer's, pulled) is loaded straight away.
+  if (primaryRepo?.trim() && planSync !== false) syncPlan(id).catch((err) => console.warn('[plan-sync] first sync failed:', err instanceof Error ? err.message : err));
 
   const created = db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Record<string, unknown>;
   res.status(201).json(withComputedFields(created));
 });
 
+// "Sync now": the plan and the repo's neoncore/ folder, merged at once (lib/plan-sync.ts).
+router.post('/:id/plan-sync', asyncRoute(async (req, res) => {
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Project not found' });
+  res.json(await syncPlan(req.params.id));
+}));
+
 router.put('/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
   if (!row) return res.status(404).json({ error: 'Project not found' });
 
-  const { name, description, goalId, primaryRepo, color, cartridges, architecture, docsAutoPublish, archived, qaCommand, epicQaGate } = req.body;
+  const { name, description, goalId, primaryRepo, color, cartridges, architecture, docsAutoPublish, archived, qaCommand, epicQaGate, planSync } = req.body;
   if (epicQaGate !== undefined && typeof epicQaGate !== 'boolean') return res.status(400).json({ error: 'epicQaGate must be true or false' });
+  if (planSync !== undefined && typeof planSync !== 'boolean') return res.status(400).json({ error: 'planSync must be true or false' });
+  if (planSync !== undefined) db.prepare('UPDATE projects SET plan_sync = ? WHERE id = ?').run(planSync ? 1 : 0, req.params.id);
   let qaCmd = String(row.qa_command || '');
   if (qaCommand !== undefined) {
     try { qaCmd = cleanQaCommand(qaCommand); } catch (err) { return res.status(400).json({ error: (err as Error).message }); }

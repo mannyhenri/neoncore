@@ -13,14 +13,46 @@ export interface StuckAlert {
 // Track which agents have active alerts to avoid spamming
 const activeAlerts = new Map<string, string>(); // agentId → pattern
 
-const ERROR_PATTERNS = [
-  /error/i, /Error:/, /failed/i, /FAILED/, /Cannot /, /No such /,
-  /exit code [1-9]/, /ENOENT/, /EACCES/, /EPERM/, /command not found/,
-  /ModuleNotFoundError/, /ImportError/, /SyntaxError/, /TypeError/,
+/**
+ * A failure a plain-text result reports about ITSELF — not a mention of errors in what was printed
+ * (reading code, a grep, a test run's names all mention errors; none of them failed).
+ */
+const TEXT_FAILURE = [
+  /\bexit code:? *[1-9]/i, /^Traceback \(most recent call last\)/m, /command not found/,
+  /^(error|fatal)(\[\w+\])?: /im, /^npm ERR!/m, /^\w*Error: /m,
 ];
 
-function hasError(toolResult: string): boolean {
-  return ERROR_PATTERNS.some((p) => p.test(toolResult));
+/**
+ * Did this step fail? Asked of the tool, not of the words in its output ("it constantly complains
+ * it's stuck when it isn't": any output containing "error" used to count).
+ *   a structured result (Claude Code's { stdout, stderr, … }, a file read…) → only its own failure
+ *   fields: is_error, error, a non-zero exit code, success: false. A result the reporter truncated
+ *   (`{ result: "{…" }`) was structured: it did not fail.
+ *   plain text (Codex, older reporters) → only a failure the text reports about itself.
+ */
+export function stepFailed(toolResult: string): boolean {
+  let r: unknown;
+  try { r = JSON.parse(toolResult); } catch { r = toolResult; }
+  if (r && typeof r === 'object' && !Array.isArray(r)) {
+    const o = r as Record<string, unknown>;
+    if (o.is_error === true || o.isError === true || o.success === false) return true;
+    if (typeof o.error === 'string' && o.error.trim()) return true;
+    for (const k of ['exitCode', 'exit_code', 'returncode']) if (typeof o[k] === 'number' && o[k] !== 0) return true;
+    if (Object.keys(o).length === 1 && typeof o.result === 'string' && !o.result.trimStart().startsWith('{')) return TEXT_FAILURE.some((p) => p.test(o.result as string));
+    return false;
+  }
+  return typeof r === 'string' && TEXT_FAILURE.some((p) => p.test(r as string));
+}
+
+/** The line to show for a failed step. */
+function failureLine(toolResult: string): string {
+  let text = toolResult;
+  try {
+    const o = JSON.parse(toolResult) as Record<string, unknown>;
+    text = typeof o.error === 'string' ? o.error : typeof o.content === 'string' ? o.content : typeof o.result === 'string' ? o.result : toolResult;
+  } catch { /* plain text */ }
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  return (lines.find((l) => TEXT_FAILURE.some((p) => p.test(l))) ?? lines[0] ?? 'Unknown error').slice(0, 150);
 }
 
 export function analyzeAgent(agentId: string): StuckAlert | null {
@@ -34,13 +66,9 @@ export function analyzeAgent(agentId: string): StuckAlert | null {
   let consecutiveErrors = 0;
   let lastError = '';
   for (const act of activities) {
-    if (hasError(act.tool_result)) {
+    if (stepFailed(act.tool_result)) {
       consecutiveErrors++;
-      if (!lastError) {
-        // Extract first error line
-        const lines = act.tool_result.split('\n');
-        lastError = lines.find((l) => ERROR_PATTERNS.some((p) => p.test(l)))?.trim().slice(0, 150) || 'Unknown error';
-      }
+      if (!lastError) lastError = failureLine(act.tool_result);
     } else {
       break;
     }

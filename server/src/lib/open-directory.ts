@@ -100,6 +100,7 @@ export function openInTerminal(repoPath: string, argv: string[], sessionId: stri
     }, 60_000);
 
     try {
+      if (process.env.NODE_ENV === 'test') return null;   // no window from the test suite
       spawn('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', scriptPath], {
         detached: true, stdio: 'ignore',
       }).unref();
@@ -116,6 +117,18 @@ export function openInTerminal(repoPath: string, argv: string[], sessionId: stri
   fs.chmodSync(scriptPath, '755');
 
   setTimeout(() => { try { fs.unlinkSync(scriptPath); } catch { /* ignore */ } }, 60_000);
+
+  // NO WINDOW ON THE PERSON'S SCREEN when nobody asked for one ("why are you always opening new
+  // terminals randomly?" — the test suite opened a real one on every run):
+  //   NEONCORE_TERMINAL=log → the script runs in the background, its output to <script>.log
+  //   NODE_ENV=test         → the script is written, and nothing is run
+  if (process.env.NEONCORE_TERMINAL === 'log') {
+    const log = fs.openSync(`${scriptPath}.log`, 'a');
+    spawn('bash', [scriptPath], { detached: true, stdio: ['ignore', log, log] }).unref();
+    fs.closeSync(log);
+    return null;
+  }
+  if (process.env.NODE_ENV === 'test') return null;
 
   // `bash <script>`, not the bare path: a fresh executable waits on macOS's malware scan (and can be killed).
   if (process.platform === 'darwin') {

@@ -37,6 +37,7 @@ import goalsRouter from './routes/goals.js';
 import goalPilotsRouter from './routes/goal-pilots.js';
 import needsYouRouter from './routes/needs-you.js';
 import { startGoalPilotRunner } from './lib/goal-pilot-runner.js';
+import { startPlanSync } from './lib/plan-sync.js';
 import projectsRouter from './routes/projects.js';
 import roadmapRouter from './routes/roadmap.js';
 import qaRouter, { recorderRouter as qaRecorderRouter } from './routes/qa.js';
@@ -388,6 +389,7 @@ try {
 
 startHeartbeatScheduler();
 startGoalPilotRunner();
+startPlanSync();   // each project's plan, kept in its repo's neoncore/ folder
 startConferConductor();
   startQueueRunner();
 

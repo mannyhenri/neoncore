@@ -436,12 +436,55 @@ export interface ProjectFormData {
   qaCommand?: string;
   /** The next epic's features wait until the one before passes QA. */
   epicQaGate?: boolean;
+  /** The plan, kept in the repo's neoncore/ folder (server lib/plan-sync.ts). */
+  planSync?: boolean;
 }
 
 interface ProjectFormProps {
   initial?: Partial<Project>;
   onSave: (data: ProjectFormData) => void;
   onCancel: () => void;
+}
+
+type PlanSyncResult = { written: string[]; loaded: string[]; removed: string[]; conflicts: string[]; errors: string[] };
+
+/**
+ * THE PLAN, IN THE REPO (server lib/plan-sync.ts): the switch, where it is kept, when it last synced,
+ * what went wrong — and Sync now, for right after a pull.
+ */
+function PlanSyncSetting({ projectId, status, on, setOn }: {
+  projectId?: string; status?: Project['planSync']; on: boolean; setOn: (v: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<PlanSyncResult | null>(null);
+  const [failed, setFailed] = useState('');
+  const dir = status?.dir || 'neoncore';
+  const sync = async () => {
+    if (!projectId) return;
+    setBusy(true); setFailed('');
+    try { setResult(await api.syncProjectPlan(projectId)); } catch (e) { setFailed(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  const errors = result ? result.errors : (status?.error ? [status.error] : []);
+  return (
+    <div className="flex items-start gap-2 text-[13px] text-gray-300">
+      <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} className="mt-0.5 cursor-pointer" aria-label="Keep the plan in the repo" />
+      <div className="min-w-0 flex-1">
+        <span className="font-semibold text-gray-200">Keep the plan in the repo</span>
+        <span className="block text-[12px] text-gray-500">
+          The vision, architecture, epics, features and their specs, mockups, the design system, the changelog and each feature's files are written to <code className="font-mono">{dir}/</code> in the main repo. Commit it with the code; on another computer, pull and NeonCore loads it — the newer edit wins where both changed.
+        </span>
+        {projectId && (
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="text-gray-400">{status?.syncedAt ? `Synced ${new Date(status.syncedAt).toLocaleString()}` : 'Not synced yet'}</span>
+            <button type="button" onClick={sync} disabled={busy} className="h-7 px-2 rounded-[8px] glass-input text-gray-200 disabled:opacity-40">{busy ? 'Syncing…' : 'Sync now'}</button>
+            {result && <span className="text-gray-400">{result.written.length} written, {result.loaded.length} loaded{result.removed.length ? `, ${result.removed.length} removed` : ''}</span>}
+          </div>
+        )}
+        {[...errors, ...(failed ? [failed] : [])].map((e) => <p key={e} className="mt-1 text-[12px] text-amber-400">{e}</p>)}
+        {result?.conflicts.map((c) => <p key={c} className="mt-1 text-[12px] text-gray-400">{c}</p>)}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -461,6 +504,7 @@ export function ProjectForm({ initial, onSave, onCancel }: ProjectFormProps) {
   const [primaryRepo, setPrimaryRepo] = useState(initial?.primaryRepo || '');
   const [qaCommand, setQaCommand] = useState(initial?.qaCommand || '');
   const [epicQaGate, setEpicQaGate] = useState(!!initial?.epicQaGate);
+  const [planSync, setPlanSync] = useState(initial?.planSync?.enabled ?? true);
   const [adding, setAdding] = useState('');
   // Every repo a cartridge has registered in, with whether one is running there now.
   const [known, setKnown] = useState<{ repo: string; online: boolean }[]>([]);
@@ -576,6 +620,7 @@ export function ProjectForm({ initial, onSave, onCancel }: ProjectFormProps) {
           <span className="block text-[12px] text-gray-500">A feature of a later epic does not start building until every earlier epic has passed QA. Planning and writing its tests still go ahead.</span>
         </span>
       </label>
+      <PlanSyncSetting projectId={initial?.id} status={initial?.planSync} on={planSync} setOn={setPlanSync} />
       <div>
         <label className="block text-[12px] text-gray-500 uppercase tracking-[0.12em] mb-1">Color</label>
         <div className="flex gap-2 flex-wrap">
@@ -593,7 +638,7 @@ export function ProjectForm({ initial, onSave, onCancel }: ProjectFormProps) {
       </div>
       <div className="flex gap-2 pt-1">
         <button
-          onClick={() => onSave({ name: name.trim(), description: description.trim(), primaryRepo: main, color, cartridges, qaCommand: qaCommand.trim(), epicQaGate })}
+          onClick={() => onSave({ name: name.trim(), description: description.trim(), primaryRepo: main, color, cartridges, qaCommand: qaCommand.trim(), epicQaGate, planSync })}
           disabled={!name.trim()}
           className="h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
