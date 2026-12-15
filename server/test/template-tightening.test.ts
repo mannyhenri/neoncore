@@ -24,7 +24,11 @@ const FIXTURE: Record<string, Record<string, string[]>> = JSON.parse(readFileSyn
   resolve(dirname(fileURLToPath(import.meta.url)), 'fixtures/template-output-markers.json'), 'utf8'));
 
 /** template / step / marker → why it was dropped on purpose. Empty is the expected state. */
-const RETIRED: Record<string, string> = {};
+const RETIRED: Record<string, string> = {
+  // 2026-12-15: Merge Gate is a decision step — no agent writes a merge summary; the person reads the PR and QA report.
+  'CE: Phase 6 — Ship / Merge Gate / PR:': 'Merge Gate is a decision step, not an agent step',
+  'CE: Phase 6 — Ship / Merge Gate / QA:': 'Merge Gate is a decision step, not an agent step',
+};
 
 function promptOf(template: string, step: string): string | undefined {
   const row = db.prepare(

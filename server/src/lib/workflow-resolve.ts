@@ -14,6 +14,7 @@ import db from '../db.js';
 import { getIO } from '../ws.js';
 import { normalizeStep } from './workflow-executor-v2.js';
 import { parseExecutorConfig } from './workflow-normalize.js';
+import { REPORT_STEP_NAME } from './workflow-report.js';
 
 export interface ResolveResult {
   ok: boolean;
@@ -21,7 +22,7 @@ export interface ResolveResult {
   step?: ReturnType<typeof normalizeStep>;
 }
 
-interface StepRow { id: string; workflow_id: string; name: string; status: string; executor_config: string }
+interface StepRow { id: string; workflow_id: string; name: string; status: string; executor_config: string; result: string }
 
 function stepById(stepId: string): StepRow | undefined {
   return db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(stepId) as StepRow | undefined;
@@ -47,7 +48,27 @@ function emit(stepId: string): ReturnType<typeof normalizeStep> {
   return step;
 }
 
-export interface DecisionOption { id: string; label: string; description?: string; nextStepId?: string }
+export interface DecisionOption {
+  id: string; label: string; description?: string; nextStepId?: string;
+  /**
+   * What choosing it skips, so a choice that needs no work runs no agent: 'next' — the steps that wait
+   * on this decision (what comes after them still runs); 'rest' — every step left in the run.
+   */
+  skip?: 'next' | 'rest';
+}
+
+/** Skip what a choice says to, and return the ids skipped — kept with the choice so reopening it can undo. */
+function skipFor(row: { id: string; workflow_id: string; name: string }, chosen: DecisionOption): string[] {
+  if (chosen.skip !== 'next' && chosen.skip !== 'rest') return [];
+  // The run's own completion report still runs: it says how the run ended.
+  const pending = db.prepare("SELECT id, depends_on FROM workflow_steps WHERE workflow_id = ? AND status = 'pending' AND name != ?").all(row.workflow_id, REPORT_STEP_NAME) as { id: string; depends_on: string }[];
+  const ids = chosen.skip === 'rest' ? pending.map((p) => p.id)
+    : pending.filter((p) => { try { return (JSON.parse(p.depends_on || '[]') as string[]).includes(row.id); } catch { return false; } }).map((p) => p.id);
+  const at = new Date().toISOString();
+  const mark = db.prepare("UPDATE workflow_steps SET status = 'skipped', error = ?, completed_at = ? WHERE id = ? AND status = 'pending'");
+  for (const id of ids) { mark.run(`Skipped: "${chosen.label}" was chosen at "${row.name}"`, at, id); emit(id); }
+  return ids;
+}
 
 /** The choices a decision gate is offering. Empty for any other kind of step. */
 export function decisionOptions(stepId: string): DecisionOption[] {
@@ -67,8 +88,9 @@ export function decideStep(stepId: string, optionId: string): ResolveResult {
   const chosen = decisionOptions(stepId).find((o) => o.id === optionId);
   if (!chosen) return { ok: false, error: 'Unknown optionId' };
 
+  const skipped = skipFor(row, chosen);
   const resultText = JSON.stringify({
-    choice: chosen.label, optionId: chosen.id, description: chosen.description || '',
+    choice: chosen.label, optionId: chosen.id, description: chosen.description || '', ...(skipped.length ? { skipped } : {}),
   });
   db.prepare('UPDATE workflow_steps SET status = ?, result = ?, completed_at = ? WHERE id = ?')
     .run('completed', resultText, new Date().toISOString(), stepId);
@@ -105,7 +127,13 @@ export function unadvanceStep(stepId: string): ResolveResult {
 
 /** Undo an auto-decision: reopen the gate so a person chooses. */
 export function undecideStep(stepId: string): ResolveResult {
-  if (!stepById(stepId)) return { ok: false, error: 'Step not found' };
+  const was = stepById(stepId);
+  if (!was) return { ok: false, error: 'Step not found' };
+  // Put back what the choice skipped.
+  let skipped: string[] = [];
+  try { skipped = (JSON.parse(String(was.result || '{}')) as { skipped?: string[] }).skipped ?? []; } catch { /* no choice recorded */ }
+  const back = db.prepare("UPDATE workflow_steps SET status = 'pending', error = '', completed_at = NULL WHERE id = ? AND status = 'skipped'");
+  for (const id of skipped) { back.run(id); emit(id); }
   db.prepare(
     "UPDATE workflow_steps SET status = 'running', result = '', completed_at = NULL WHERE id = ?",
   ).run(stepId);

@@ -61,7 +61,7 @@ function feature(projectId: string, epicId: string, opts: {
   const goalId = `ea-g-${++n}`;
   db.prepare(`INSERT INTO goals (id, name, description, status, created_at, updated_at, project_id, position, origin, done_at) VALUES (?,?,'','achieved',?,?,?,?,'planned',?)`)
     .run(goalId, `Feature ${n}`, '2026-01-01', '2026-01-01', projectId, n, opts.doneAt ?? new Date().toISOString());
-  planFeature(goalId, { epicId });
+  if (epicId) planFeature(goalId, { epicId });   // '' → a feature in no epic
   const pilot = createPilotRow({ goalId, plannerAgentId: 'nobody', intake: { goal: 'x' } });
   if (opts.contract === false) return { goalId, pilotId: pilot.id };
   const tests = opts.tests ?? [];
@@ -325,4 +325,83 @@ test('the sweep: once per finish, not before epic QA existed, again after a new 
   setEpicQa(e, true);
   db.prepare('UPDATE goals SET done_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), f.goalId);
   assert.ok(!sweepEpicQa().includes(e), 'a passed epic is not run');
+});
+
+// ── 4. a feature in NO epic is an epic of one ─────────────────────────────────────
+//
+// REPORTED (the QA check of Studio): "the end-of-epic re-check never runs for features with no
+// epic" — sweepEpicQa only walked the epics table, so Studio's 4 features (none in an epic) never
+// had their locked tests or `npm run sandbox:check` command criteria re-run after the build. Browser
+// QA already treated such a feature as an epic of one; this re-check now does the same.
+//
+// THE SET: what such a feature has (locked tests · a command criterion · a checklist · nothing, with
+// or without the project's QA command) × how a run starts (the sweep · by hand) × when it must not
+// (not done · finished before this existed · already run for this finish · imported · busy repo).
+
+test('no epic: the sweep re-runs a done feature\'s locked tests and command criteria — once per finish', async () => {
+  const p = project('/repo/solo', 'ok:gate');
+  const f = feature(p, '', { tests: [['AC-1', 'ok:unit', 'test'], ['AC-2', 'bad:sandbox:check', 'command']], checklist: [{ id: 'AC-3', confirmed: true }], repo: '/repo/solo' });
+  const started = sweepEpicQa();
+  assert.ok(started.includes(f.goalId), 'a done feature with no epic is checked by itself');
+  await epicQaSettled();
+  const run = latestEpicRun(f.goalId)!;
+  assert.deepEqual(run.checks.map((c) => [c.kind, c.criterionId, c.passed]),
+    [['test', 'AC-1', true], ['command', 'AC-2', false], ['checklist', 'AC-3', true], ['qa-command', '', true]]);
+  assert.equal(run.status, 'failed');
+  assert.ok(ran.includes('bad:sandbox:check') && ran.includes('ok:gate'), 'its commands really ran');
+  assert.match(run.summary, /Reopened/, 'the fix loop sends it back like any epic\'s feature');
+  assert.equal(currentEpicRun(f.goalId), null, 'reopened: no current finish until it is done again');
+});
+
+test('no epic: not before it is done, not twice for one finish, again after a new finish', async () => {
+  const p = project('/repo/solo2');
+  const f = feature(p, '', { tests: [['AC-1', 'ok:unit', 'test']], repo: '/repo/solo2' });
+  db.prepare("UPDATE goals SET status = 'active' WHERE id = ?").run(f.goalId);
+  assert.ok(!sweepEpicQa().includes(f.goalId), 'not while it is being built');
+  assert.equal(epicFinishedAt(f.goalId), '');
+  db.prepare("UPDATE goals SET status = 'achieved', done_at = ? WHERE id = ?").run(new Date().toISOString(), f.goalId);
+  assert.ok(sweepEpicQa().includes(f.goalId));
+  await epicQaSettled();
+  assert.equal(latestEpicRun(f.goalId)!.status, 'passed');
+  assert.ok(!sweepEpicQa().includes(f.goalId), 'not twice for the same finish');
+  db.prepare('UPDATE goals SET done_at = ? WHERE id = ?').run(new Date(Date.now() + 120_000).toISOString(), f.goalId);
+  assert.ok(sweepEpicQa().includes(f.goalId), 'done again → checked again');
+  await epicQaSettled();
+});
+
+test('no epic: features finished before this check existed, and imported ones, are not run by themselves — "run" by hand still works', async () => {
+  const p = project('/repo/solo3');
+  const old = feature(p, '', { tests: [['AC-1', 'ok:old', 'test']], repo: '/repo/solo3', doneAt: '2020-01-01T00:00:00.000Z' });
+  const imported = feature(p, '', { tests: [['AC-1', 'ok:imp', 'test']], repo: '/repo/solo3' });
+  db.prepare("UPDATE goals SET origin = 'imported' WHERE id = ?").run(imported.goalId);
+  const started = sweepEpicQa();
+  assert.ok(!started.includes(old.goalId), 'finished before: left for a run by hand (no burst of old commands at upgrade)');
+  assert.ok(!started.includes(imported.goalId), 'imported: never owed a check');
+  const byHand = startEpicQa(old.goalId);
+  assert.equal(byHand.epicId, old.goalId);
+  await epicQaSettled();
+  assert.equal(latestEpicRun(old.goalId)!.status, 'passed');
+});
+
+test('no epic: by hand, it refuses what an epic refuses — not done, unknown, a feature that IS in an epic is run as its epic', async () => {
+  const p = project('/repo/solo4');
+  const f = feature(p, '', { tests: [['AC-1', 'ok:unit', 'test']], repo: '/repo/solo4' });
+  db.prepare("UPDATE goals SET status = 'active' WHERE id = ?").run(f.goalId);
+  assert.throws(() => startEpicQa(f.goalId), /is not done/);
+  assert.throws(() => startEpicQa('no-such-thing'), /not found/);
+  const e = createEpic(p, { name: 'Has one' }).id;
+  const inEpic = feature(p, e, { tests: [['AC-1', 'ok:unit', 'test']], repo: '/repo/solo4' });
+  assert.throws(() => startEpicQa(inEpic.goalId), /not found/, 'a feature in an epic is never run on its own');
+});
+
+test('no epic: the QA section lists them, with their latest run', async () => {
+  const { soloQaRows } = await import('../src/lib/qa/epic-qa-store.js');
+  const p = project('/repo/solo5');
+  const f = feature(p, '', { tests: [['AC-1', 'ok:unit', 'test']], repo: '/repo/solo5' });
+  const quiet = feature(p, '', { tests: [['AC-1', 'ok:unit', 'test']], repo: '/repo/solo5' });
+  db.prepare("UPDATE goals SET status = 'active' WHERE id = ?").run(quiet.goalId);
+  sweepEpicQa();
+  await epicQaSettled();
+  const rows = soloQaRows().filter((r) => r.projectId === p);
+  assert.deepEqual(rows.map((r) => [r.goalId, r.run?.status]), [[f.goalId, 'passed']], 'a done feature, with its run; one still being built is not listed');
 });

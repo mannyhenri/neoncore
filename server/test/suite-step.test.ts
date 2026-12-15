@@ -226,6 +226,17 @@ test('red → the work step gets the output and STATUS: FAIL; red and unchanged 
   assert.match(s.result, /^STATUS: PASS/);
 });
 
+test('red with NO loop-back rule: the work step just before the suite still gets the output (a rule naming that step changes nothing)', async () => {
+  const a = gitRepo();
+  const r = makeRun([a], { cfg: { routingRules: [] } });
+  await go();
+  const s = stepOf(r.suiteId), b = stepOf(r.buildIds[0]);
+  assert.equal(s.cfg.currentRetry, 1);
+  assert.notEqual(b.status, 'completed', 'the work step was not sent back');
+  const sent = promptsTo(r.agentIds[0]).join('\n') + JSON.stringify(b.cfg) + (b.dispatched_prompt || '');
+  assert.match(sent, /SUITE-RED-OUTPUT/, 'the work step was not given the suite\'s output');
+});
+
 test('"back to the work" gives the trips back: a red result goes to the work step again', async () => {
   const a = gitRepo();
   const r = makeRun([a], { cfg: { maxCycles: 0 } });
@@ -428,7 +439,7 @@ test('templates: the seed holds every standard template', () => {
   assert.equal(templates().length, STANDARD_TEMPLATE_NAMES.length);
 });
 
-test('templates: no agent `test` gate is left — each is a suite step that names its fallback and its way back to the work', () => {
+test('templates: no agent `test` gate is left — each is a suite step that names its fallback and its way back to the work (a rule, or the work step just before it)', () => {
   let suites = 0;
   for (const t of templates()) {
     const ids = new Map(t.steps.map((s) => [s.id, s]));
@@ -442,7 +453,13 @@ test('templates: no agent `test` gate is left — each is a suite step that name
       assert.ok(['test', 'standard'].includes(String(cfg.fallbackGate)), `${t.name} / ${s.name} names no fallback gate`);
       const rules = (cfg.routingRules as { value?: string; nextStepId?: string }[] | undefined) ?? [];
       const fail = rules.find((r) => String(r.value).includes('STATUS: FAIL'));
-      assert.ok(fail, `${t.name} / ${s.name} has no way back to the work on a red suite`);
+      const NO_WORK = ['suite', 'quality-gate', 'connector', 'decision'];
+      if (!fail) {
+        // No rule: the engine retries the steps the suite waits on — one of them must be work.
+        const deps = (JSON.parse(s.depends_on || '[]') as string[]).map((d) => ids.get(d)).filter(Boolean);
+        assert.ok(deps.some((d) => !NO_WORK.includes(d!.executor_type)), `${t.name} / ${s.name} has no way back to the work on a red suite`);
+        continue;
+      }
       const target = ids.get(String(fail!.nextStepId));
       assert.ok(target, `${t.name} / ${s.name} routes to a step that does not exist`);
       assert.ok(!['suite', 'quality-gate', 'connector', 'decision'].includes(target!.executor_type), `${t.name} / ${s.name} routes a red suite to "${target!.name}", which does no work`);

@@ -526,20 +526,58 @@ function evaluateApproval(pilotId: string): void {
   };
   if (c.baseline?.error) return block(`The tests could not be run: ${c.baseline.error}`);
   if (!baselineIsFresh(c)) return;
-  // A command criterion (e.g. "it builds") may well pass before the work: it is the person's own
-  // check, not a test written to fail. Only written tests must start red.
-  const written = new Set(testCriteria(c).map((x) => x.id));
-  const green = c.baseline!.results.filter((r) => r.passed && written.has(r.criterionId)).map((r) => r.criterionId);
-  if (green.length && !c.approval.confirmPassing) {
-    return block(`${green.join(', ')} already pass${green.length === 1 ? 'es' : ''} before any work — a test that passes now proves nothing about this work. Ask for changes, or approve anyway.`);
+  const wrong = wrongColour(c);
+  if (wrong && !c.approval.confirmPassing) {
+    // NeonCore asked (balanced / hands-off): the test writer gets ONE more go, with the reason —
+    // most of these are a test that can be tightened, or a guard the planner did not mark. Only
+    // what that does not settle reaches the person.
+    if (c.approval.auto && !autoAsked(c)) {
+      requestTestChanges(pilotId, [
+        `NeonCore ran your tests before any work: ${wrong.reason}`,
+        ...wrong.green.map((id) => `If ${id} only describes something that already works, keep its test and say so in \`notes\` — the person decides; otherwise make it assert what this work adds, so it fails now.`),
+        ...wrong.redGuards.map((id) => `${id} is a guard: make its test pass against the code as it is now (it may only fail if that behaviour broke), or say in \`notes\` why that behaviour is already broken.`),
+      ].join(' '), { auto: true });
+      return;
+    }
+    return block(`${wrong.reason}${autoAsked(c) ? ' The test writer was asked once already.' : ''} Ask for changes, or approve anyway.`);
   }
   lockContract(pilotId);
 }
+
+/**
+ * What the baseline found that it should not have. A CHANGE's test must fail before any work (one
+ * that passes proves nothing about the work); a GUARD's must pass (it describes what already works —
+ * failing now means the test is wrong or the behaviour is already broken). A command criterion
+ * (e.g. "it builds") is the person's own check, never written to fail: it is not judged here.
+ */
+function wrongColour(c: AcceptanceContract): { green: string[]; redGuards: string[]; reason: string } | null {
+  const written = new Map(testCriteria(c).map((x) => [x.id, x]));
+  const results = c.baseline!.results.filter((r) => written.has(r.criterionId));
+  const green = results.filter((r) => r.passed && !written.get(r.criterionId)!.guard).map((r) => r.criterionId);
+  const redGuards = results.filter((r) => !r.passed && written.get(r.criterionId)!.guard).map((r) => r.criterionId);
+  if (!green.length && !redGuards.length) return null;
+  const reasons = [
+    ...(green.length ? [`${green.join(', ')} already pass${green.length === 1 ? 'es' : ''} before any work — a test that passes now proves nothing about this work.`] : []),
+    ...redGuards.map((id) => `${id} is a guard — it describes what already works, yet its test fails before any work: the test is wrong, or that behaviour is already broken.`),
+  ];
+  return { green, redGuards, reason: reasons.join(' ') };
+}
+
+/** Has NeonCore already sent these tests back once, since the last lock? */
+const autoAsked = (c: AcceptanceContract) => c.amendments.some((a) => a.auto && a.version === c.version);
+
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
 function lockContract(pilotId: string): void {
   const c = getContract(pilotId)!;
   const version = c.version + 1;
   const red = c.baseline?.results.filter((r) => !r.passed).length ?? 0;
+  const guards = new Set(testCriteria(c).filter((x) => x.guard).map((x) => x.id));
+  const written = new Set(c.draftTests.map((t) => t.criterionId));
+  const before = !guards.size
+    ? `${red}/${c.draftTests.length} failing${red === c.draftTests.length ? ', as they should' : ''}`
+    : `${andList((c.baseline?.results ?? []).filter((r) => written.has(r.criterionId))
+      .map((r) => `${r.criterionId}${guards.has(r.criterionId) ? ' (guard)' : ''} ${r.passed ? 'passing' : 'failing'}`))}${wrongColour(c) ? '' : ', as they should'}`;
   updateContract(c.id, {
     status: 'locked', version, tests: c.draftTests, draftTests: [], lockedAt: nowIso(), amending: null, approval: null,
     feedback: '', waitReason: '',
@@ -548,7 +586,7 @@ function lockContract(pilotId: string): void {
   if (stage0 && stage0.status === 'review') {
     updateStage(stage0.id, {
       status: 'completed', completed_at: nowIso(), wait_reason: '',
-      result_summary: `${c.draftTests.length} acceptance test${c.draftTests.length === 1 ? '' : 's'} ${c.approval?.auto ? 'locked automatically' : 'approved and locked'} (v${version}). Before any work: ${red}/${c.draftTests.length} failing${red === c.draftTests.length ? ', as they should' : ''}.${c.testReview ? ` Checked before the lock by ${c.testReview.reviewerName}${c.testReview.sameEngine ? ' (same engine, fresh session)' : ''}: ${c.testReview.verdict}.` : ''}`,
+      result_summary: `${c.draftTests.length} acceptance test${c.draftTests.length === 1 ? '' : 's'} ${c.approval?.auto ? 'locked automatically' : 'approved and locked'} (v${version}). Before any work: ${before}.${c.testReview ? ` Checked before the lock by ${c.testReview.reviewerName}${c.testReview.sameEngine ? ' (same engine, fresh session)' : ''}: ${c.testReview.verdict}.` : ''}`,
     });
   }
   console.log(`[acceptance] ${pilotId.slice(0, 8)} contract locked v${version} (${c.draftTests.length} tests)`);
@@ -557,7 +595,7 @@ function lockContract(pilotId: string): void {
 }
 
 /** "Ask for changes": back to the test writer with the person's feedback. */
-export function requestTestChanges(pilotId: string, feedback: string): AcceptanceContract {
+export function requestTestChanges(pilotId: string, feedback: string, opts: { auto?: boolean } = {}): AcceptanceContract {
   const pilot = pilotOrThrow(pilotId);
   const c = contractOrThrow(pilotId);
   if (c.status !== 'review') throw new PilotError(`the tests are ${c.status}, not under review`);
@@ -565,7 +603,7 @@ export function requestTestChanges(pilotId: string, feedback: string): Acceptanc
   if (text.length < 5) throw new PilotError('say what should change — it is sent to the agent writing the tests', 400);
   updateContract(c.id, {
     status: 'drafting', feedback: text.slice(0, 2000), requestId: '', approval: null, waitReason: '',
-    amendments: [...c.amendments, { at: nowIso(), kind: 'changes-requested', criterionIds: criteriaToWrite(c).map((x) => x.id), reason: text.slice(0, 2000), version: c.version }],
+    amendments: [...c.amendments, { at: nowIso(), kind: 'changes-requested', ...(opts.auto ? { auto: true } : {}), criterionIds: criteriaToWrite(c).map((x) => x.id), reason: text.slice(0, 2000), version: c.version }],
   });
   const stage0 = acceptanceStage(pilotId);
   if (stage0 && stage0.status === 'review') updateStage(stage0.id, { status: 'pending', wait_reason: '' });

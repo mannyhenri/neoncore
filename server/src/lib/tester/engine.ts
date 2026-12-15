@@ -1,0 +1,59 @@
+/**
+ * The tester loop's clock: every 15 s, new feedback gets its classify request and queued requests
+ * go when their cartridge is free; every hour, finished items get their close date and screenshots
+ * older than 90 days after close are deleted. Every minute, phones nobody is using are shut down.
+ */
+import { sweepTesterRequests } from './classify.js';
+import { sweepBriefs } from './briefs.js';
+import { markClosed } from './groups.js';
+import { sweepRetention } from './store.js';
+import { sweepPreviews } from './previews.js';
+import { sweepSims, cleanupSimsOnBoot } from './sims.js';
+import { deliveryOf, deliverPreview } from './hub.js';
+import { onFeatureDelivered } from '../goal-pilot-runner.js';
+
+let hooked = false;
+/** A feature finished (its branch pushed): its preview starts here, or on the project's hub. */
+export function hookPreviews(): void {
+  if (hooked) return;
+  hooked = true;
+  onFeatureDelivered((pilotId) => {
+    const d = deliveryOf(pilotId);
+    if (!d) return;
+    void deliverPreview(d).then((out) => {
+      for (const o of out) {
+        if (o.where === 'none') continue;
+        if (o.error) console.warn(`[tester] preview of "${d.featureName}" (${o.where}): ${o.error}`);
+        else console.log(`[tester] preview of "${d.featureName}" started ${o.where === 'hub' ? 'on the hub' : 'here'}`);
+      }
+    });
+  });
+}
+
+let timers: NodeJS.Timeout[] = [];
+
+export function startTesterEngine(): void {
+  if (timers.length) return;
+  const tick = () => {
+    // A feature that reached the testers gets its test brief (lib/tester/briefs.ts) before its requests go out.
+    try { sweepBriefs(); } catch (err) { console.warn('[tester] briefs:', err instanceof Error ? err.message : err); }
+    try { sweepTesterRequests(); } catch (err) { console.warn('[tester] sweep:', err instanceof Error ? err.message : err); }
+  };
+  const hourly = () => {
+    try {
+      markClosed();
+      const n = sweepRetention();
+      if (n) console.log(`[tester] deleted ${n} screenshot(s) of items closed over 90 days ago`);
+    } catch (err) { console.warn('[tester] retention:', err instanceof Error ? err.message : err); }
+  };
+  const previews = () => { sweepPreviews().catch((err) => console.warn('[tester] previews:', err instanceof Error ? err.message : err)); };
+  const phones = () => { sweepSims().catch((err) => console.warn('[tester] phones:', err instanceof Error ? err.message : err)); };
+  hookPreviews();
+  // Phones a previous run of the hub left behind are not anyone's any more.
+  cleanupSimsOnBoot().catch((err) => console.warn('[tester] phones cleanup:', err instanceof Error ? err.message : err));
+  timers = [setInterval(tick, 15_000), setInterval(hourly, 3_600_000), setInterval(previews, 5 * 60_000), setInterval(phones, 60_000)];
+  for (const t of timers) t.unref?.();
+  setTimeout(() => { tick(); hourly(); previews(); }, 5_000).unref?.();
+}
+
+export function stopTesterEngine(): void { for (const t of timers) clearInterval(t); timers = []; }

@@ -40,13 +40,26 @@ on every run without changing what an agent does. Enforced by
    descriptions (steps run in sequence), "You are running /x" openers (real skill commands such as
    `/ce-brainstorm` stay), pep lines ("The system is smarter").
 
-## Not applied
+## Applied later (2026-12-15) — the four held items, on the owner's answers
 
-- **Agent steps that only ask you something** — Deep Research's *Create in Jira?*, CE Phase 6's
-  *Merge Gate* and *Recovery Action* could be decision steps with no agent. Held while that is
-  explored; only their filler lines went.
-- **Jira Tasks Validation says it moves tasks to "In QA", its prompt moves them to "Done".**
-  Behaviour, not tokens; needs a decision on which is right.
-- **Gate loop-back rules that never trigger** in four templates. The steps still retry the right
-  thing, so nothing breaks.
-- **One shared definition of the progress-doc format** — upkeep only, no token saving.
+Enforced by `server/test/workflow-lean-gates.test.ts`.
+
+- **No agent step only asks you something.** A decision choice can now skip what follows
+  (`skip: 'next'` — the steps waiting on it; `skip: 'rest'` — the rest of the run, except the
+  completion report). Reopening the decision puts them back.
+  - Deep Research: *Create in Jira?* is a decision. *Skip Jira* skips the new *Create in Jira*
+    agent step, so No runs no agent.
+  - CE Phase 6: *Merge Gate* is a decision with no recommendation (a merge is always a person's
+    call). *Not now* ends the run.
+  - CE Phase 6: *All clear* at the Canary Decision skips *Recovery Action*. It runs only to roll
+    back or hotfix.
+- **Jira Tasks Validation moves a task that meets its requirements to "Done"** (the owner's
+  answer). The descriptions no longer say "In QA".
+- **Loop-back rules that changed nothing are gone.** Six gate rules sent a red suite back to the
+  step the gate already retries, with the same feedback:
+  - Bug Hunter, Feature Validation, Fast Lane, Resolve PR Conflicts, CE Phase 3 and Bug
+    Investigation.
+  - Their `maxCycles` stays: it is the server suite's retry budget.
+  - The rules that loop further back stay (Confer, Epic: Task by Task, Epic: Two Repos).
+- **One progress-doc format.** `progressDoc()` in `templates/kit.ts` is used by all three epic
+  loops.

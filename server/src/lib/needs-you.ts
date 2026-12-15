@@ -28,13 +28,17 @@ import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './au
 import { personAskFrom } from './workflow-loop.js';
 import { openTesterFailures, testerFailedLine } from './tester-failures.js';
 import { epicQaOf } from './project-spec.js';
-import { QA_STILL_FAILS } from './qa/fix-loop-words.js';
+import { QA_STILL_FAILS, QA_COULD_NOT_RUN } from './qa/fix-loop-words.js';
+import { inPlaceOf } from './in-place-ship.js';
+import { testerNeedsYou } from './tester/needs.js';
 
 db.exec('CREATE TABLE IF NOT EXISTS needs_you_dismissed (key TEXT PRIMARY KEY, what TEXT NOT NULL, dismissed_at TEXT NOT NULL)');
 
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed' | 'qa-failed';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed' | 'qa-failed'
+  /** The tester loop (lib/tester/needs.ts): feedback that could not be sorted, a question, a tester's reply. */
+  | 'feedback';
 
 export interface NeedsYouItem {
   /** Stable while the same thing waits — a surface can tell new from seen. */
@@ -73,6 +77,7 @@ export const ASKS_AS_ITEMS: Record<string, NeedsYouKind> = {
   'prs-opened': 'mark-done',
   'merge-blocked': 'merge-blocked',
   'qa-fix-limit': 'qa-failed',
+  'qa-fix-held': 'qa-failed',
 };
 
 interface GoalRow { name: string; project_id: string; status: string }
@@ -124,7 +129,11 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
       if (s.status === 'review') {
         out.push(s.kind === 'review'
           ? item('checklist', 'Confirm or overrule the reviewer\'s checklist verdicts.')
-          : item('tests', contract?.feedback ? `The acceptance tests were not locked: ${contract.feedback}` : 'Review the acceptance tests and approve them.'));
+          // Say WHY they are waiting: a stopped lock names the tests and the choice (approve anyway or ask
+          // for changes) — "review them" alone sent the person to a button that only stops again.
+          : item('tests', contract?.approval?.blocked ? `The acceptance tests were not locked: ${contract.approval.blocked}`
+            : contract?.approval ? 'The acceptance tests are being run before they lock.'
+              : 'Review the acceptance tests and approve them.'));
       } else if (s.status === 'waiting' && s.waitReason) {
         out.push(item('cartridge', s.waitReason, { key: `${pilot.id}:cartridge:${s.id}` }));
       } else if (s.status === 'running' && s.runId && pilot.phase === 'running') {
@@ -138,10 +147,15 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
   if (pilot.phase === 'completed') {
     if (goal.status !== 'achieved') out.push(item('mark-done', 'Read the feature report, then mark the feature done.'));
     // THE FIX LOOP gave up (lib/qa/fix-loop.ts): done, but its epic's QA still fails — until it is reopened or the epic passes.
+    // Fixed by itself, but QA could not run for it: held, not merged (lib/qa/after-fix.ts).
+    if (goal.status === 'achieved' && pilot.attention.startsWith(QA_COULD_NOT_RUN)) out.push(item('qa-failed', pilot.attention));
     if (goal.status === 'achieved' && pilot.attention.startsWith(QA_STILL_FAILS)) {
       const epic = (db.prepare('SELECT epic_id FROM goals WHERE id = ?').get(pilot.goalId) as { epic_id?: string } | undefined)?.epic_id ?? '';
       if (!epic || epicQaOf(epic) !== 'passed') out.push(item('qa-failed', pilot.attention));
     }
+    // Built in place: its PR could not merge (lib/in-place-ship.ts).
+    const ip = !ws ? inPlaceOf(pilot.id) : null;
+    if (ip && !ip.mergedAt && ip.error && goal.status === 'achieved') out.push(item('merge-blocked', `Not merged: ${ip.error}${ip.pr ? ` — ${ip.pr.url}` : ''}`));
     if (ws && !ws.cleanedAt) {
       const stuck = ws.repos.filter((r) => !r.removed && r.error);
       const open = ws.repos.filter((r) => !r.removed && r.pr?.state === 'open');
@@ -199,5 +213,6 @@ function everythingWaiting(): NeedsYouItem[] {
     out.push({ key: `tester-failed:${f.id}`, kind: 'tester-failed', title: 'Smoke check on a test build', what: testerFailedLine(f),
       since: f.createdAt, projectId: f.projectId, goalId: '', pilotId: '', workflowId: '' });
   }
+  try { out.push(...testerNeedsYou()); } catch (err) { console.warn('[needs-you] tester feedback:', err); }
   return out.sort((a, b) => b.since.localeCompare(a.since));
 }

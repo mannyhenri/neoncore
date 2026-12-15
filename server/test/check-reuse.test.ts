@@ -295,8 +295,9 @@ const reusedOf = (results: { criterionId: string; reused?: boolean }[]) => resul
 async function underReview() {
   const repo = gitRepo();
   const agent = cartridge(repo);
+  // involvement: 'hands-on' — the tests wait for the person. On balanced, a change's test that already passes (AC-1) goes back to the test writer first (evaluateApproval).
   // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; the full-pipeline lane at size large is the only one the planner designs (test/fast-lane.test.ts, lib/feature-tiers.ts).
-  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent });
+  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'hands-on', lane: 'pipeline' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;

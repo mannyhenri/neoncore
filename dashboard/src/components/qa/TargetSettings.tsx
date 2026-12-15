@@ -15,7 +15,7 @@ export function blankTarget(): Omit<QaTarget, 'id'> {
   return {
     projectId: '', name: '', baseUrl: '', allowHosts: [], denyActions: [...DEFAULT_DENY],
     credentialsEnv: {}, productionAllowed: false, budgets: { steps: 60, minutes: 15 }, agentId: '',
-    startCommand: '', startDir: '', startWaitSec: 60,
+    startCommand: '', startDir: '', startWaitSec: 60, isolate: false,
   };
 }
 
@@ -106,6 +106,14 @@ export function TargetSettings({ initial, agents, projects = [], onSave, onCance
           {field('Wait (seconds)', <input className={INPUT} type="number" min={1} max={600} aria-label="Seconds to wait for it" value={t.startWaitSec}
             onChange={(e) => setT({ ...t, startWaitSec: Math.min(600, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />)}
         </div>
+        <label className="flex items-start gap-2 text-[13px] text-gray-300">
+          <input type="checkbox" className="mt-1" aria-label="Every test on its own data" checked={t.isolate} disabled={!t.startCommand.trim()}
+            onChange={(e) => setT({ ...t, isolate: e.target.checked })} />
+          <span>
+            Every test on its own data — QA starts a fresh copy of the app for each test, on <code>$PORT</code> with an empty data folder in <code>$NEONCORE_QA_DATA</code>, and the test's setup fills it with exactly the data the test describes. Tests can't trample each other, and a pass never depends on what an earlier test left behind.
+            {!t.startCommand.trim() && <span className="block text-[12px] text-gray-500">Needs a start command.</span>}
+          </span>
+        </label>
       </div>
 
       <label className="flex items-center gap-2 text-[13px] text-gray-300">

@@ -1589,6 +1589,9 @@ for (const [table, column, decl] of [
   ['goals', 'origin', "TEXT NOT NULL DEFAULT ''"],
   // When the feature was marked done — a date that does not move when it is edited later.
   ['goals', 'done_at', "TEXT NOT NULL DEFAULT ''"],
+  // After an automatic fix (lib/qa/after-fix.ts): '' | 'fixing' (the fix loop reopened it and its fix
+  // runs) | 'awaiting_qa' (marked done again by itself; its PR is merged once QA passes for that finish).
+  ['goals', 'qa_fix_state', "TEXT NOT NULL DEFAULT ''"],
   // Where the person PUT it on the board: '' = where its state puts it (To do / In Progress / QA),
   // or 'todo' | 'progress' | 'qa' (older 'now' | 'next' | 'later' read as ''). Done always follows status.
   ['goals', 'roadmap_lane', "TEXT NOT NULL DEFAULT ''"],
@@ -1611,6 +1614,8 @@ for (const [table, column, decl] of [
   //   goal_pilots.workspace      JSON — its branch, a worktree + cartridge per repo, the PRs ('' = runs in place)
   ['goal_pilots', 'feature_repos', "TEXT NOT NULL DEFAULT '[]'"],
   ['goal_pilots', 'workspace', "TEXT NOT NULL DEFAULT ''"],
+  // Built in the project's own checkout on a branch (lib/in-place-ship.ts): JSON {repoPath, branch, base, pr, error, mergedAt}.
+  ['goal_pilots', 'in_place', "TEXT NOT NULL DEFAULT ''"],
   // Steps a feature stage leaves out of its workflow (lib/stage-steps.ts): JSON [step name] the
   // planner marked as not this stage's job. The automatic ones are not stored.
   ['goal_pilot_stages', 'skip_steps', "TEXT NOT NULL DEFAULT '[]'"],
@@ -1721,7 +1726,7 @@ db.exec(`
     kind TEXT NOT NULL,                          -- run | explore | generate
     test_ids TEXT NOT NULL DEFAULT '[]',
     goal TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'running',      -- running | waiting | passed | passed_with_repair | failed | completed | error
+    status TEXT NOT NULL DEFAULT 'running',      -- running | waiting | passed | passed_with_repair | failed | completed | error | cancelled
     agent_id TEXT NOT NULL DEFAULT '',
     ai_calls INTEGER NOT NULL DEFAULT 0,
     summary TEXT NOT NULL DEFAULT '',
@@ -1735,7 +1740,7 @@ db.exec(`
     run_id TEXT NOT NULL,
     test_id TEXT NOT NULL,
     position INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'pending',      -- pending | authoring | repairing | passed | passed_with_repair | failed
+    status TEXT NOT NULL DEFAULT 'pending',      -- pending | authoring | repairing | passed | passed_with_repair | failed | cancelled
     failed_step INTEGER,
     error TEXT NOT NULL DEFAULT '',
     evidence TEXT NOT NULL DEFAULT '{}',         -- JSON: the runner's last result (steps, console, network, trace, screenshots)
@@ -2054,5 +2059,244 @@ export function retireUnsupportedEngines(): { removed: number; relabelled: numbe
   return { removed, relabelled };
 }
 retireUnsupportedEngines();
+
+// THE TESTER LOOP (lib/tester/*): a project's testers send feedback from inside the app; NeonCore
+// groups it and turns each group into a feature plan the owner approves. Testers reach only
+// /api/t/<key>/* — never the fleet token, the dashboard or the rest of the API.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_projects (
+    project_id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,                    -- the project key in the feedback script and tester links
+    origins TEXT NOT NULL DEFAULT '[]',          -- JSON string[]: app origins allowed to post (CORS)
+    app_url TEXT NOT NULL DEFAULT '',            -- where a tester opens the app ("Open the app")
+    planner_agent_id TEXT NOT NULL DEFAULT '',   -- '' = the project's own cartridge
+    revoked_at TEXT,                             -- set: intake answers 410, queued items stay
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS testers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,                  -- the personal link's secret
+    revoked_at TEXT,                             -- set: their page is gone, their items stay
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_testers_project ON testers(project_id);
+  CREATE TABLE IF NOT EXISTS tester_groups (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'bug',            -- bug | change | question | noise
+    source_feature TEXT NOT NULL DEFAULT '',     -- the feature (goal id) the feedback is about, '' = unknown
+    goal_id TEXT NOT NULL DEFAULT '',
+    pilot_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',         -- open | wont_fix | closed — the owner's word; else from the pilot
+    note TEXT NOT NULL DEFAULT '',               -- what the tester is told with won't fix / an answer
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_groups_project ON tester_groups(project_id);
+  CREATE TABLE IF NOT EXISTS tester_feedback (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL DEFAULT '',          -- '' = sent without a personal link
+    note TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    build TEXT NOT NULL DEFAULT '',
+    feature TEXT NOT NULL DEFAULT '',            -- as the app reported it ('' = unknown)
+    console TEXT NOT NULL DEFAULT '[]',          -- JSON: the last console errors and failed requests
+    user_agent TEXT NOT NULL DEFAULT '',
+    screenshot TEXT NOT NULL DEFAULT '',         -- stored file name under the screenshots dir, '' = none
+    group_id TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'received',      -- received | classifying | grouped | needs_info | failed
+    classification TEXT NOT NULL DEFAULT '',     -- JSON: the cartridge's verdict
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    closed_at TEXT                               -- when its group closed: screenshots go 90 days later
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_feedback_project ON tester_feedback(project_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_tester_feedback_group ON tester_feedback(group_id);
+  CREATE TABLE IF NOT EXISTS tester_messages (
+    id TEXT PRIMARY KEY,
+    feedback_id TEXT NOT NULL,
+    author TEXT NOT NULL,                        -- owner | tester
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_messages_feedback ON tester_messages(feedback_id, created_at);
+  CREATE TABLE IF NOT EXISTS tester_requests (
+    id TEXT PRIMARY KEY,
+    feedback_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',      -- pending | ready | failed
+    queued INTEGER NOT NULL DEFAULT 1,
+    prompt TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    dispatched_at TEXT,
+    completed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_requests_status ON tester_requests(status);
+
+  -- STAGE 2 — previews (lib/tester/previews.ts). The HUB is the one Mac that holds a project's testers,
+  -- feedback and previews; any Mac that builds a feature tells the hub, which fetches the pushed branch.
+  CREATE TABLE IF NOT EXISTS tester_previews (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    slug TEXT NOT NULL,                          -- from the feature's name; one live preview per slug
+    feature_name TEXT NOT NULL DEFAULT '',
+    feature_goal_id TEXT NOT NULL DEFAULT '',    -- the feature on THIS machine, '' when it was built elsewhere
+    repo_path TEXT NOT NULL,                     -- the hub's own clone it is fetched into
+    branch TEXT NOT NULL DEFAULT '',
+    commit_sha TEXT NOT NULL DEFAULT '',
+    source_machine TEXT NOT NULL DEFAULT '',
+    changes TEXT NOT NULL DEFAULT '',            -- what changed, for the tester page
+    worktree TEXT NOT NULL DEFAULT '',
+    data_dir TEXT NOT NULL DEFAULT '',           -- its own seed data, made fresh on each build
+    port INTEGER NOT NULL DEFAULT 0,             -- the app
+    gateway_port INTEGER NOT NULL DEFAULT 0,     -- the gate in front of it (tester key, feedback button)
+    pid INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'starting',     -- starting | live | failed | stopped
+    error TEXT NOT NULL DEFAULT '',
+    public_url TEXT NOT NULL DEFAULT '',
+    log TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_previews_project ON tester_previews(project_id, status);
+  -- On a Mac that is NOT the project's hub: where to send its previews.
+  CREATE TABLE IF NOT EXISTS tester_hub_links (
+    project_id TEXT PRIMARY KEY,
+    hub_url TEXT NOT NULL,                       -- the hub's tester address for the project: <base>/api/t/<key>
+    publish_key TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`);
+// Stage 2 columns on a project's tester settings: the preview recipe and the hub's publish key.
+for (const [col, def] of [
+  ['preview_command', "TEXT NOT NULL DEFAULT ''"],    // starts the app; $PORT and $NEONCORE_PREVIEW_DATA are set
+  ['preview_setup', "TEXT NOT NULL DEFAULT ''"],      // seeds its data, run once per build before the command
+  ['preview_dir', "TEXT NOT NULL DEFAULT ''"],        // folder inside the repo to run them in ('' = the repo root)
+  ['preview_path', "TEXT NOT NULL DEFAULT ''"],       // where a tester lands, e.g. /studio/
+  ['preview_wait_sec', 'INTEGER NOT NULL DEFAULT 90'],
+  ['preview_backend_url', "TEXT NOT NULL DEFAULT ''"], // a hosted backend, passed as $BACKEND_URL ('' = none)
+  ['publish_key', "TEXT NOT NULL DEFAULT ''"],        // other Macs present it to send previews here
+  // Stage 3 — tester builds made ON THE HUB (lib/tester/builds.ts): desktop, phones, simulators.
+  ['desktop_kind', "TEXT NOT NULL DEFAULT ''"],       // legacy (PR #14): read once into build_settings
+  ['desktop_base_version', "TEXT NOT NULL DEFAULT '0.1.0'"], // legacy
+  ['desktop_app_dir', "TEXT NOT NULL DEFAULT ''"],    // legacy
+  ['build_settings', "TEXT NOT NULL DEFAULT ''"],     // JSON BuildSettings ('' = all off)
+] as const) {
+  try { db.exec(`ALTER TABLE tester_projects ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
+}
+// STAGE 3 — tester builds. The HUB builds them itself (no CI), and serves them as installers,
+// updates, TestFlight uploads and simulator sessions (lib/tester/builds.ts, releases.ts, sims.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_releases (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,                        -- 1, 2, 3… per project: the n in <base>-tester.<n>
+    version TEXT NOT NULL,
+    feature_name TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    repo TEXT NOT NULL DEFAULT '',               -- legacy (CI builds); unused
+    run_id TEXT NOT NULL DEFAULT '',             -- legacy (CI builds); unused
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',       -- queued | building | ready | failed
+    error TEXT NOT NULL DEFAULT '',
+    files TEXT NOT NULL DEFAULT '[]',            -- JSON ReleaseFile[]
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_releases_project ON tester_releases(project_id, seq);
+  -- A tester using an iPhone simulator or Android emulator on the hub, in their browser.
+  CREATE TABLE IF NOT EXISTS tester_sim_sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL,
+    release_id TEXT NOT NULL,
+    platform TEXT NOT NULL,                      -- ios | android
+    device TEXT NOT NULL DEFAULT '',             -- simulator udid / emulator serial
+    device_name TEXT NOT NULL DEFAULT '',        -- e.g. iPhone 16 Pro · iOS 18.0
+    port INTEGER NOT NULL DEFAULT 0,             -- android: the emulator's console port
+    width INTEGER NOT NULL DEFAULT 0,            -- screen in pixels
+    height INTEGER NOT NULL DEFAULT 0,
+    scale REAL NOT NULL DEFAULT 1,               -- pixels per point (iOS input is in points)
+    status TEXT NOT NULL DEFAULT 'starting',     -- starting | live | ended | failed
+    error TEXT NOT NULL DEFAULT '',
+    last_seen TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_sims_status ON tester_sim_sessions(status);
+`);
+for (const [col, def] of [
+  ['targets', "TEXT NOT NULL DEFAULT '[]'"],          // JSON TargetRun[]: each platform's build, its state and log
+  ['commit_sha', "TEXT NOT NULL DEFAULT ''"],
+  ['repo_path', "TEXT NOT NULL DEFAULT ''"],          // the hub's clone it was built from
+  ['feature_goal_id', "TEXT NOT NULL DEFAULT ''"],    // the feature on THIS Mac, '' when built elsewhere
+] as const) {
+  try { db.exec(`ALTER TABLE tester_releases ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
+}
+// "Fixed — please check" (lib/tester/checks.ts): what THIS tester said about the fix that reached them.
+for (const [col, def] of [
+  ['check_state', "TEXT NOT NULL DEFAULT ''"],        // '' | confirmed | still_broken
+  ['checked_delivery', "TEXT NOT NULL DEFAULT ''"],   // the preview/build they checked ('preview:<id>' | 'release:<id>')
+  ['checked_at', 'TEXT'],
+] as const) {
+  try { db.exec(`ALTER TABLE tester_feedback ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
+}
+// A phone can run a web preview in its own browser instead of a native build.
+try { db.exec(`ALTER TABLE tester_sim_sessions ADD COLUMN preview_id TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
+// TEST ROUNDS (lib/tester/briefs.ts): how to test a feature that reached the testers, what they are asked,
+// and their answers per round (a round = one preview or build of the feature).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_briefs (
+    goal_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'criteria',     -- criteria (drafted) | cartridge (written) | owner (edited)
+    intro TEXT NOT NULL DEFAULT '',
+    steps TEXT NOT NULL DEFAULT '[]',            -- JSON string[]: what to do, in order
+    questions TEXT NOT NULL DEFAULT '[]',        -- JSON {id, text, kind: yes_no|rating|text, criterionId}[]
+    request_id TEXT NOT NULL DEFAULT '',         -- the cartridge request writing it ('' = none)
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tester_answers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    delivery_key TEXT NOT NULL,                  -- preview:<id> | release:<id>: the round
+    version TEXT NOT NULL DEFAULT '',
+    tester_id TEXT NOT NULL,
+    answers TEXT NOT NULL DEFAULT '{}',          -- JSON {questionId: {value, note}}
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (goal_id, delivery_key, tester_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_answers_goal ON tester_answers(goal_id, delivery_key);
+  -- Another tester's word on an issue (lib/tester/confirm.ts): "I see this too" or "Works for me".
+  CREATE TABLE IF NOT EXISTS tester_confirmations (
+    group_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL,
+    verdict TEXT NOT NULL,                       -- same | works
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (group_id, tester_id)
+  );
+`);
+for (const [table, col, def] of [
+  ['tester_requests', 'kind', "TEXT NOT NULL DEFAULT 'classify'"],   // classify | brief
+  ['tester_requests', 'goal_id', "TEXT NOT NULL DEFAULT ''"],         // a brief request's feature
+  ['tester_groups', 'cause', "TEXT NOT NULL DEFAULT ''"],             // defect | usage | unclear ('' = not said)
+  ['tester_groups', 'cause_reason', "TEXT NOT NULL DEFAULT ''"],
+  ['tester_feedback', 'source_question', "TEXT NOT NULL DEFAULT ''"], // <delivery key>:<question id> when it came from a "No"
+] as const) { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already there */ } }
 
 export default db;

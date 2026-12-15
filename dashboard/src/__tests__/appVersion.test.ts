@@ -12,9 +12,9 @@ const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'),
 const APP = readFileSync(resolve(HERE, '../App.tsx'), 'utf8');
 
 describe('the release label', () => {
-  it('the app, dashboard and server packages are on 2.0', () => {
+  it('the app, dashboard and server packages are on 2.1', () => {
     for (const p of ['../../../package.json', '../../package.json', '../../../server/package.json']) {
-      expect(JSON.parse(readFileSync(resolve(HERE, p), 'utf8')).version, p).toMatch(/^2\.0\./);
+      expect(JSON.parse(readFileSync(resolve(HERE, p), 'utf8')).version, p).toMatch(/^2\.1\./);
     }
   });
 
@@ -27,6 +27,6 @@ describe('the release label', () => {
     const at = nav.indexOf('V{__APP_VERSION__');
     expect(at, 'no version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
-    expect(`V${ROOT_PKG.version.split('.').slice(0, 2).join('.')}`).toBe('V2.0');
+    expect(`V${ROOT_PKG.version.split('.').slice(0, 2).join('.')}`).toBe('V2.1');
   });
 });

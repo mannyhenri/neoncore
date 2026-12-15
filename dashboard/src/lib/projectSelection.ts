@@ -37,7 +37,7 @@ export function parseProjectHash(hash: string): ProjectRequest | null {
     const id = decode(goal[1]);
     return id ? { projectId: null, featureId: id } : null;
   }
-  const m = hash.match(/^#project\/([^/]+)(?:\/feature\/([^/]+))?\/?$/);
+  const m = hash.match(/^#project\/([^/]+)(?:\/feature\/([^/]+)|\/tab\/[a-z-]+)?\/?$/);
   if (!m) return null;
   const projectId = decode(m[1]);
   if (!projectId) return null;
@@ -47,6 +47,16 @@ export function parseProjectHash(hash: string): ProjectRequest | null {
 /** The addressable form of a selection. */
 export function projectHash(projectId: string, featureId?: string | null): string {
   return `#project/${encodeURIComponent(projectId)}${featureId ? `/feature/${encodeURIComponent(featureId)}` : ''}`;
+}
+
+/** A project opened on one of its tabs (e.g. the Testers tab, from a Needs-you item). */
+export function projectTabHash(projectId: string, tab: string): string {
+  return `#project/${encodeURIComponent(projectId)}/tab/${encodeURIComponent(tab)}`;
+}
+
+/** The tab a projects link asks for, or null. */
+export function tabFromHash(hash: string): string | null {
+  return hash.match(/^#project\/[^/]+\/tab\/([a-z-]+)\/?$/)?.[1] ?? null;
 }
 
 /** Is this hash something the Projects view answers? (App switches to the view for it.) */

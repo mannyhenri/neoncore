@@ -17,3 +17,13 @@ export interface SeedKit {
   /** Config for a quality gate of the given type. */
   gate(gateType: string): Record<string, unknown>;
 }
+
+/**
+ * The progress doc every epic loop keeps: one definition, so the three loops (Epic: Task by Task,
+ * CE Develop and Optimize, Epic: Two Repos) cannot drift apart. `twoRepos` adds the Repo column and
+ * the WAITING status.
+ */
+export function progressDoc(id: 'EPIC-ID' | 'WORK-ID', where: string, twoRepos = false): string {
+  return `the progress doc \`docs/progress/<${id}>.md\` ${where}: a table, one row per task — ID | Title |${twoRepos ? ' Repo |' : ''} Status | Commit | Notes — `
+    + `Status TODO, DONE, BLOCKED${twoRepos ? ', SKIPPED or WAITING' : ' or SKIPPED'}; then a \`## Log\`. If it exists, keep its statuses`;
+}

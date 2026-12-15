@@ -301,7 +301,8 @@ test('the fast-lane template: build → suite, routed back on red, no Work Stand
     assert.deepEqual(suite.deps, [build.id], `${what}: the suite does not follow the build`);
     assert.equal(suite.cfg.maxRetries, 2, `${what}: 3 attempts = 2 retries`);
     assert.equal(suite.cfg.fallbackGate, 'test');
-    assert.deepEqual(suite.cfg.routingRules.map((x: any) => [x.condition, x.value, x.nextStepId]), [['contains', 'STATUS: FAIL', build.id]], `${what}: routing`);
+    // Red goes back to the build: the step the suite waits on is what the engine retries — no rule needed.
+    assert.equal(suite.cfg.routingRules, undefined, `${what}: a loop-back rule to the build changes nothing`);
     assert.ok(!steps.some((s) => isReportStep(s.cfg)), `${what}: has a report step`);
     assert.ok(!steps.some((s) => s.executor_type === 'quality-gate'), `${what}: has a gate step`);
     if (what === 'template') assert.equal(suite.executor_id, '__deferred__');

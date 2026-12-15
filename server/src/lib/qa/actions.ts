@@ -101,8 +101,20 @@ function assertionKey(a: QaAction): string | null {
  * {kind, equals, contains} of its expects must be IDENTICAL: locators may change, the checked
  * thing may not. Any other sentence may be repaired freely (it asserts nothing).
  */
+/** JSON with every object's keys sorted: two action lists that do the same thing compare equal. */
+export function canonical(v: unknown): string {
+  const sort = (x: unknown): unknown => Array.isArray(x) ? x.map(sort)
+    : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x as object).sort().map((k) => [k, sort((x as Record<string, unknown>)[k])])) : x;
+  return JSON.stringify(sort(v));
+}
+
 export function validateRepair(sentence: string, before: readonly QaAction[], after: readonly QaAction[]): { ok: true } | { ok: false; reason: string } {
   if (after.length === 0) return { ok: false, reason: 'a repair must keep at least one action' };
+  // A "repair" that changes nothing is the failed step again: it can only pass if something else
+  // changed (the data, the timing) — and then the test proves nothing. Refuse it.
+  if (canonical(after) === canonical(before)) {
+    return { ok: false, reason: 'the repair is the same actions that already failed — change how the step is done, or, if nothing needs changing, the step really fails: submit { "impossible": "<what you saw>" }' };
+  }
   const keys = (xs: readonly QaAction[]) => xs.map(assertionKey).filter((k): k is string => k !== null).sort();
   const was = keys(before);
   const now = keys(after);

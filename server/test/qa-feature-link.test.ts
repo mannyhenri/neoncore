@@ -318,3 +318,49 @@ test('THE FIX LOOP: browser QA of a finished epic fails → each feature with a 
     assert.doesNotMatch(fixes(f.pilotId)[0].focus, /AC-2/, 'only what failed');
   }
 });
+
+/**
+ * FOUND RUNNING NEONCORE ON THE STUDIO REPO (2.0 plan §1): a criterion checked by a COMMAND
+ * ("npm run sandbox:check exits 0") became a browser QA sentence — the browser runner can only open
+ * pages, click and read them, so the cartridge could not write actions for it and stopped to ask.
+ * A command is proven by NeonCore's own locked-test run; browser QA gets only what a browser can see.
+ * Every verify method: test → in, checklist → in, command → out.
+ */
+test('browser QA gets the criteria a browser can check — a shell command is not one of them', () => {
+  const p = project();
+  createTarget({ name: 'app', baseUrl: 'http://127.0.0.1:5996', allowHosts: ['127.0.0.1:5996'], projectId: p });
+  const mixed = [...CRITERIA, { id: 'AC-3', text: 'When the work is finished, the system shall pass the project\'s offline checks.', expect: 'npm run check exits 0', verify: 'command' as const, command: 'npm run check' }];
+  const { goalId } = feature(p, 'Mixed', { criteria: mixed as typeof CRITERIA });
+  const synced = syncFeatureTest(goalId)!;
+  assert.deepEqual(synced.test.sentences, CRITERIA.map(sentenceFor), 'the command criterion is not a browser sentence');
+  const report = featureQaReport().flatMap((r) => r.features).find((f) => f.goalId === goalId)!;
+  assert.deepEqual(report.criteria.map((c) => c.id), ['AC-1', 'AC-2']);
+
+  // Only commands: there is nothing for a browser to check — no test, and the report says why.
+  const { goalId: onlyCmd } = feature(p, 'Only a command', { criteria: [mixed[2]] as typeof CRITERIA });
+  assert.equal(syncFeatureTest(onlyCmd), null);
+  const r2 = featureQaReport().flatMap((r) => r.features).find((f) => f.goalId === onlyCmd)!;
+  assert.equal(r2.state, 'no-criteria');
+  assert.match(r2.note, /nothing a browser can check/);
+});
+
+test('a feature whose QA run was CANCELLED reads "not run" — never "failed" — and its fix loop is not triggered', async () => {
+  const { cancelRun } = await import('../src/lib/qa/engine.ts');
+  const p = project();
+  const t = target(p);
+  const f = feature(p, 'Cancelled one');
+  sweepFeatureQa();
+  finishStage(f.stageIds[0]);
+  finishStage(f.stageIds[1]);
+  markDone(f.goalId);
+  assert.deepEqual(sweepFeatureQa(), [f.goalId]);
+  await qaSettled();
+  const [run] = listRuns(t.id);
+  cancelRun(run.id);
+  await qaSettled();
+  const row = feat(p, f.goalId);
+  assert.equal(row.state, 'not-run');
+  assert.match(row.note, /cancelled before it finished/);
+  assert.deepEqual(row.criteria.map((c) => c.status), ['not-run', 'not-run']);
+  assert.equal((db.prepare('SELECT status FROM goals WHERE id = ?').get(f.goalId) as { status: string }).status, 'achieved', 'not reopened by the fix loop');
+});

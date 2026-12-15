@@ -9,6 +9,8 @@ import { CARD, Empty, Loading, StatusPill, when } from './ui';
 
 const KIND_LABEL: Record<QaRun['kind'], string> = { run: 'Test run', explore: 'Exploration', generate: 'Generate from journeys' };
 const LIVE = new Set(['queued', 'dispatched', 'running']);
+/** Not finished yet — testing, or with the cartridge: a run in any of these can be cancelled. */
+const OPEN = new Set([...LIVE, 'waiting']);
 
 function RunDetailView({ detail }: { detail: QaRunDetail }) {
   return (
@@ -66,11 +68,15 @@ function RunDetailView({ detail }: { detail: QaRunDetail }) {
   );
 }
 
-export function RunsTab({ runs, loadDetail }: {
+export function RunsTab({ runs, loadDetail, onCancel }: {
   runs: QaRun[] | undefined;
   loadDetail: (id: string) => Promise<QaRunDetail>;
+  /** Cancel a run that is still going (it comes back cancelled through the runs list). */
+  onCancel?: (id: string) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [cancelErr, setCancelErr] = useState('');
   const [detail, setDetail] = useState<QaRunDetail | null>(null);
   const openRun = runs?.find((r) => r.id === open);
   const openSig = openRun ? `${openRun.id}:${openRun.status}:${openRun.aiCalls}` : '';
@@ -101,8 +107,16 @@ export function RunsTab({ runs, loadDetail }: {
             <span className="font-mono text-[12px] text-gray-500">{when(r.startedAt)}</span>
           </button>
           {r.summary && <div className="mt-2 text-[13px] text-gray-300">{r.summary}</div>}
-          <div className="mt-2 text-[12px]">
+          <div className="mt-2 text-[12px] flex items-center gap-3">
             <a className="text-neon-300 underline" href={reportUrl(r.id)} target="_blank" rel="noreferrer" data-qa-report>HTML report</a>
+            {onCancel && OPEN.has(r.status) && (
+              <button type="button" disabled={cancelling === r.id} aria-label={`Cancel run ${r.id}`}
+                onClick={() => { setCancelling(r.id); setCancelErr(''); onCancel(r.id).catch((e) => setCancelErr(e instanceof Error ? e.message : 'Could not cancel.')).finally(() => setCancelling(null)); }}
+                className="text-red-300 hover:text-red-200 underline disabled:opacity-50">
+                {cancelling === r.id ? 'Cancelling…' : 'Cancel run'}
+              </button>
+            )}
+            {cancelErr && cancelling === null && OPEN.has(r.status) && <span className="text-red-300">{cancelErr}</span>}
           </div>
           {open === r.id && (detail && detail.id === r.id ? <RunDetailView detail={detail} /> : <div className="pt-3 text-[13px] text-gray-500">Loading…</div>)}
         </li>

@@ -108,7 +108,7 @@ function fullCompletionSuffix(stepId: string, structured: boolean): string {
   // engine loads once per session — test/step-completion-instruction.test.ts holds both halves.
   return `\n\n[Completion] When done, call MCP tool \`neoncore_report_step_done\` with stepId: "${stepId}" and fill `
     + `every field its schema describes (result, next, scope, verify, deferred). scope and verify are checked: `
-    + `an unverified completion is rejected and the step stays running. ${BLOCKED_LINE}\n${fallback}`;
+    + `an unverified one is rejected and the step stays running. ${BLOCKED_LINE}\n${fallback}`;
 }
 
 /**

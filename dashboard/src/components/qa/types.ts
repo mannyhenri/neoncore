@@ -39,6 +39,8 @@ export interface QaTarget {
   startDir: string;
   /** How long a run waits for the base URL to answer, 1–600 s. */
   startWaitSec: number;
+  /** Every test on a fresh instance with its own data (server lib/qa/instances.ts): $PORT and $NEONCORE_QA_DATA. */
+  isolate: boolean;
 }
 
 export type QaTestSource = 'manual' | 'explorer' | 'recorder' | 'feature';
@@ -75,8 +77,8 @@ export interface QaTest {
 export type QaRunKind = 'run' | 'explore' | 'generate';
 // The server's run statuses (server/src/lib/qa): `waiting` = a request is with the cartridge;
 // `completed` = an exploration or a generation finished (they have no pass/fail).
-export type QaRunStatus = 'queued' | 'dispatched' | 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error';
-export const QA_RUN_STATUSES: readonly QaRunStatus[] = ['queued', 'dispatched', 'running', 'waiting', 'passed', 'passed_with_repair', 'failed', 'completed', 'error'];
+export type QaRunStatus = 'queued' | 'dispatched' | 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error' | 'cancelled';
+export const QA_RUN_STATUSES: readonly QaRunStatus[] = ['queued', 'dispatched', 'running', 'waiting', 'passed', 'passed_with_repair', 'failed', 'completed', 'error', 'cancelled'];
 
 export interface QaRun {
   id: string;
