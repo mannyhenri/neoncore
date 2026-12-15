@@ -937,6 +937,8 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** The epic's QA run: the newest one, and the one for its current finish (null = not run since it finished). */
   getEpicQa: (epicId: string) => request<{ run: import('./types').EpicQaRun | null; current: import('./types').EpicQaRunSummary | null }>(`/qa/epics/${epicId}`),
+  /** Features in no epic, each checked as an epic of one, with its latest run. Run one with runEpicQa(<feature id>). */
+  getSoloQa: () => request<{ projectId: string; projectName: string; goalId: string; name: string; run: import('./types').EpicQaRunSummary | null }[]>('/qa/solo'),
   /** Run the epic's QA now: every feature's locked tests + its QA command. 409 while it is not finished, already running, or its repo is busy. */
   runEpicQa: (epicId: string) => request<import('./types').EpicQaRun>(`/qa/epics/${epicId}/run`, { method: 'POST', body: '{}' }),
   /** Its features stay in the project, in no epic. */

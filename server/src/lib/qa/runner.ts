@@ -25,11 +25,12 @@ export function runDir(runId: string): string {
   return path.join(qaDataDir(), 'runs', runId);
 }
 
-export type QaRunner = (spec: RunnerSpec, outDir: string) => Promise<RunnerResult>;
+/** `signal`: the run was cancelled — stop the browser now (the result is not recorded). */
+export type QaRunner = (spec: RunnerSpec, outDir: string, signal?: AbortSignal) => Promise<RunnerResult>;
 
 const blocked = (error: string): RunnerResult => ({ status: 'blocked', steps: [], console: [], network: [], trace: '', durationMs: 0, error });
 
-export const spawnRunner: QaRunner = async (spec, outDir) => {
+export const spawnRunner: QaRunner = async (spec, outDir, signal) => {
   fs.mkdirSync(outDir, { recursive: true });
   const specFile = path.join(outDir, 'spec.json');
   fs.writeFileSync(specFile, JSON.stringify(spec, null, 2));
@@ -39,6 +40,9 @@ export const spawnRunner: QaRunner = async (spec, outDir) => {
     const child = spawn(process.execPath, [RUNNER_CLI, 'run', '--spec', specFile, '--out', outDir], { cwd: REPO_ROOT, env: process.env });
     let out = ''; let err = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    const stop = () => child.kill('SIGKILL');
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+    child.on('close', () => signal?.removeEventListener('abort', stop));
     // Its progress goes to the Logs section as terminal output (lib/log-stream.ts); the result is read from stdout as before.
     const sink = terminalSink(`qa · ${(() => { try { return new URL(spec.baseUrl).host; } catch { return 'run'; } })()}`);
     child.stdout.on('data', (d) => { out += d; });

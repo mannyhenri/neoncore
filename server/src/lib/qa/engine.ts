@@ -54,7 +54,7 @@ export function startRun(body: { targetId?: unknown; kind?: unknown; testIds?: u
   const run = insertRun(target.id, kind, testIds, String(body.goal ?? ''), target.agentId);
   if (kind === 'explore') {
     updateRun(run.id, { status: 'waiting' });
-    const ask = (t: QaTarget, inst: Instance | null) => held(dispatchRequest({ runId: run.id, kind: 'explore', agentId: target.agentId, prompt: (id) => explorePrompt(id, t, run.goal, inst) }), inst);
+    const ask = (t: QaTarget, inst: Instance | null) => ended(run.id) ? void inst?.stop() : held(dispatchRequest({ runId: run.id, kind: 'explore', agentId: target.agentId, prompt: (id) => explorePrompt(id, t, run.goal, inst) }), inst);
     // The app first (lib/qa/app-start.ts): the cartridge is asked to explore only once it answers.
     // A target QA does not start asks at once, as it always did. An isolating one: a fresh instance.
     if (isolates(target)) void advanceRun(run.id, async () => { const inst = await startInstance(target, ''); ask(inst.target, inst); });
@@ -96,6 +96,7 @@ async function step(runId: string): Promise<void> {
   const target = getTarget(run.targetId);
   if (!target) { updateRun(runId, { status: 'error', error: 'the target was deleted', finishedAt: nowIso() }); return; }
   for (;;) {
+    if (ended(runId)) return;   // cancelled while the last test ran
     const results = resultsOf(runId);
     if (results.some((r) => r.status === 'authoring' || r.status === 'repairing')) { updateRun(runId, { status: 'waiting' }); return; }
     const next = results.find((r) => r.status === 'pending');
@@ -108,7 +109,8 @@ async function step(runId: string): Promise<void> {
       if (isolates(target)) {
         // Its own instance to work on: empty, or with the setup it already has.
         try { inst = await startInstance(target, test.setup ?? ''); }
-        catch (err) { updateResult(next.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) }); continue; }
+        catch (err) { if (ended(runId)) return; updateResult(next.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) }); continue; }
+        if (ended(runId)) { await inst.stop(); return; }
       }
       updateResult(next.id, { status: 'authoring' });
       const t = inst?.target ?? target;
@@ -130,12 +132,12 @@ const blockedRun = (error: string): RunnerResult => ({ status: 'blocked', steps:
 
 async function replay(run: QaRun, target: QaTarget, result: QaResult, sentences: string[], cache: QaAction[][]): Promise<RunnerResult> {
   const out = path.join(runDir(run.id), `${result.position + 1}-${result.testId.slice(0, 8)}-${result.repairs}`);
-  if (!isolates(target)) return qaRunner()(specFor(target, sentences, cache), out);
+  if (!isolates(target)) return qaRunner()(specFor(target, sentences, cache), out, abortOf(run.id).signal);
   // A fresh instance with the test's own data, every time: nothing an earlier attempt did carries over.
   let inst: Instance;
   try { inst = await startInstance(target, getTest(result.testId)?.setup ?? ''); }
   catch (err) { return blockedRun(err instanceof Error ? err.message : String(err)); }
-  try { return await qaRunner()(specFor(inst.target, sentences, cache), out); }
+  try { return await qaRunner()(specFor(inst.target, sentences, cache), out, abortOf(run.id).signal); }
   finally { await inst.stop(); }
 }
 
@@ -147,6 +149,7 @@ function failedIndex(r: RunnerResult): number {
 /** Replay a test's cache and decide: passed, needs a repair, or failed. */
 async function replayAndJudge(run: QaRun, target: QaTarget, result: QaResult, sentences: string[], cache: QaAction[][]): Promise<void> {
   const r = await replay(run, target, result, sentences, cache);
+  if (ended(run.id)) return;   // cancelled during the replay: what it saw is not recorded
   const fresh = getResult(result.id)!;
   if (r.status === 'passed') {
     updateResult(result.id, { status: fresh.repairs > 0 ? 'passed_with_repair' : 'passed', evidence: r as unknown as Record<string, unknown>, error: '', failedStep: null });
@@ -166,7 +169,8 @@ async function replayAndJudge(run: QaRun, target: QaTarget, result: QaResult, se
   let inst: Instance | null = null;
   if (isolates(target)) {
     try { inst = await startInstance(target, test.setup ?? ''); }
-    catch (err) { updateResult(result.id, { status: 'failed', evidence: r as unknown as Record<string, unknown>, error: err instanceof Error ? err.message : String(err), failedStep: idx }); return; }
+    catch (err) { if (ended(run.id)) return; updateResult(result.id, { status: 'failed', evidence: r as unknown as Record<string, unknown>, error: err instanceof Error ? err.message : String(err), failedStep: idx }); return; }
+    if (ended(run.id)) { await inst.stop(); return; }
   }
   updateResult(result.id, { status: 'repairing', evidence: r as unknown as Record<string, unknown>, error, failedStep: idx });
   const t = inst?.target ?? target;
@@ -177,12 +181,47 @@ async function replayAndJudge(run: QaRun, target: QaTarget, result: QaResult, se
   }), inst);
 }
 
+// ── cancelling ──────────────────────────────────────────────────────────────────────────
+
+/** One abort per run, shared by its replays: cancelling tells the browser to stop. */
+const aborts = new Map<string, AbortController>();
+function abortOf(runId: string): AbortController {
+  let a = aborts.get(runId);
+  if (!a) { a = new AbortController(); aborts.set(runId, a); }
+  return a;
+}
+/** The run ended (cancelled, or finished) while something was still in flight. */
+const ended = (runId: string) => !!getRun(runId)?.finishedAt;
+
+/**
+ * CANCEL A RUN, wherever it is: tests not yet done are marked cancelled; a replay in progress is
+ * told to stop and what it returns is not recorded; a request out with the cartridge fails (its late
+ * answer is refused) and any app instance held for it is stopped. A finished run is left as it is.
+ */
+export function cancelRun(runId: string): QaRun {
+  const run = getRun(runId);
+  if (!run) throw new QaError('run not found', 404);
+  if (run.finishedAt) throw new QaError(`this run already ended (${run.status})`, 409);
+  const results = resultsOf(runId);
+  const open = results.filter((r) => r.status === 'pending' || r.status === 'authoring' || r.status === 'repairing');
+  for (const r of open) updateResult(r.id, { status: 'cancelled', error: 'the run was cancelled' });
+  updateRun(runId, {
+    status: 'cancelled', finishedAt: nowIso(),
+    summary: run.kind === 'run' ? `Cancelled — ${results.length - open.length}/${results.length} test(s) had finished` : 'Cancelled',
+  });
+  aborts.get(runId)?.abort();
+  aborts.delete(runId);
+  for (const q of requestsOf(runId).filter((x) => x.status === 'pending')) failRequest(q.id, 'the run was cancelled');
+  return getRun(runId)!;
+}
+
 function finish(runId: string): void {
   const results = resultsOf(runId);
   const failed = results.filter((r) => r.status === 'failed').length;
   const repaired = results.filter((r) => r.status === 'passed_with_repair').length;
   const passed = results.length - failed;
   const status = failed > 0 ? 'failed' : repaired > 0 ? 'passed_with_repair' : 'passed';
+  aborts.delete(runId);
   updateRun(runId, { status, finishedAt: nowIso(), summary: `${passed}/${results.length} passed${repaired ? `, ${repaired} with repair` : ''}${failed ? `, ${failed} failed` : ''}` });
 }
 
@@ -273,6 +312,7 @@ async function replayAndJudgeAuthored(runId: string, resultId: string): Promise<
   const run = getRun(runId)!; const target = getTarget(run.targetId)!;
   const result = getResult(resultId)!; const test = getTest(result.testId)!;
   const r = await replay(run, target, result, test.sentences, test.cache ?? []);
+  if (ended(runId)) return;
   if (r.status === 'passed') updateResult(resultId, { status: 'passed', evidence: r as unknown as Record<string, unknown>, error: '', failedStep: null });
   else updateResult(resultId, { status: 'failed', evidence: r as unknown as Record<string, unknown>, failedStep: failedIndex(r) >= 0 ? failedIndex(r) : null, error: `the written actions did not pass: ${r.steps.find((s) => s.status === 'failed')?.error ?? r.error ?? ''}` });
 }
@@ -281,7 +321,7 @@ async function replayAndJudgeAuthored(runId: string, resultId: string): Promise<
 onQaRequestFailed((req) => {
   void release(req.id);
   const run = getRun(req.runId);
-  if (!run) return;
+  if (!run || run.finishedAt) return;   // a cancelled run's requests fail with it — nothing more to do
   if (req.kind === 'explore') { updateRun(run.id, { status: 'error', error: req.error, finishedAt: nowIso() }); return; }
   if (req.resultId) updateResult(req.resultId, { status: 'failed', error: `${req.kind === 'author' ? 'writing the actions' : 'the repair'} failed: ${req.error}` });
   void advanceRun(run.id);

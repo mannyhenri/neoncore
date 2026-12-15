@@ -27,7 +27,7 @@ import { epicQaOf } from '../project-spec.js';
 import { QaError } from './types.js';
 import {
   type EpicCheck, type EpicQaRun,
-  currentEpicRun, epicFinishedAt, epicQaEnabledAt, finishEpicRun, insertEpicRun, qaCommandFor, saveEpicChecks,
+  currentEpicRun, epicFinishedAt, epicQaEnabledAt, finishEpicRun, insertEpicRun, qaCommandFor, saveEpicChecks, soloFeature, soloQaEnabledAt,
 } from './epic-qa-store.js';
 
 const inFlight = new Map<string, Promise<void>>();
@@ -52,7 +52,9 @@ function homeRepoOf(contractRepo: string, workspace: GoalPilot['workspace']): st
 }
 
 function membersOf(epicId: string): Member[] {
-  return (db.prepare("SELECT id, name, COALESCE(origin, 'planned') = 'imported' AS imported FROM goals WHERE epic_id = ? ORDER BY position, rowid").all(epicId) as { id: string; name: string; imported: number }[])
+  let rows = db.prepare("SELECT id, name, COALESCE(origin, 'planned') = 'imported' AS imported FROM goals WHERE epic_id = ? ORDER BY position, rowid").all(epicId) as { id: string; name: string; imported: number }[];
+  if (rows.length === 0) { const solo = soloFeature(epicId); if (solo) rows = [{ id: solo.id, name: solo.name, imported: solo.imported }]; }
+  return rows
     .map((g) => {
       const pilot = pilotsForGoal(g.id)[0];
       const contract = pilot ? getContract(pilot.id) : null;
@@ -76,8 +78,10 @@ export function busyRepo(repoPaths: string[]): string | null {
 }
 
 function epicOrThrow(epicId: string): { id: string; name: string; project_id: string; primary_repo: string } {
-  const e = db.prepare('SELECT e.id, e.name, e.project_id, p.primary_repo FROM epics e JOIN projects p ON p.id = e.project_id WHERE e.id = ?')
-    .get(epicId) as { id: string; name: string; project_id: string; primary_repo: string } | undefined;
+  // A feature in no epic is an epic of one: the same run, over just that feature.
+  const e = (db.prepare('SELECT e.id, e.name, e.project_id, p.primary_repo FROM epics e JOIN projects p ON p.id = e.project_id WHERE e.id = ?').get(epicId)
+    ?? db.prepare(`SELECT g.id, g.name, g.project_id, p.primary_repo FROM goals g JOIN projects p ON p.id = g.project_id
+                    WHERE g.id = ? AND COALESCE(g.epic_id, '') = ''`).get(epicId)) as { id: string; name: string; project_id: string; primary_repo: string } | undefined;
   if (!e) throw new QaError('epic not found', 404);
   return e;
 }
@@ -90,6 +94,7 @@ export function startEpicQa(epicId: string): EpicQaRun {
   const epic = epicOrThrow(epicId);
   const finishedAt = epicFinishedAt(epicId);
   if (!finishedAt) {
+    if (soloFeature(epicId)) throw new QaError(`"${epic.name}" is not done — its checks run once it is.`, 409);
     const qa = epicQaOf(epicId);
     throw new QaError(qa === 'none' ? `"${epic.name}" has no feature to QA.` : `"${epic.name}" is not finished — QA runs once every feature of it is done.`, 409);
   }
@@ -187,6 +192,17 @@ export function sweepEpicQa(): string[] {
     if (epicQaOf(id) !== 'waiting' || inFlight.has(id)) continue;
     const at = epicFinishedAt(id);
     if (!at || at < enabledAt || currentEpicRun(id)) continue;
+    try { startEpicQa(id); started.push(id); } catch { /* busy or raced: the next pass */ }
+  }
+  // A feature in NO epic is an epic of one — as browser QA already treats it. Done, built here (not
+  // imported), finished since this check existed, and not yet checked for this finish.
+  const soloSince = [enabledAt, soloQaEnabledAt()].sort().pop()!;
+  const solos = db.prepare(`SELECT id FROM goals WHERE COALESCE(epic_id, '') = '' AND COALESCE(project_id, '') != '' AND status = 'achieved'
+                              AND COALESCE(origin, 'planned') != 'imported'`).all() as { id: string }[];
+  for (const { id } of solos) {
+    if (inFlight.has(id)) continue;
+    const at = epicFinishedAt(id);
+    if (!at || at < soloSince || currentEpicRun(id)) continue;
     try { startEpicQa(id); started.push(id); } catch { /* busy or raced: the next pass */ }
   }
   return started;

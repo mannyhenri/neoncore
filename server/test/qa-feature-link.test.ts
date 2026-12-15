@@ -343,3 +343,24 @@ test('browser QA gets the criteria a browser can check — a shell command is no
   assert.equal(r2.state, 'no-criteria');
   assert.match(r2.note, /nothing a browser can check/);
 });
+
+test('a feature whose QA run was CANCELLED reads "not run" — never "failed" — and its fix loop is not triggered', async () => {
+  const { cancelRun } = await import('../src/lib/qa/engine.ts');
+  const p = project();
+  const t = target(p);
+  const f = feature(p, 'Cancelled one');
+  sweepFeatureQa();
+  finishStage(f.stageIds[0]);
+  finishStage(f.stageIds[1]);
+  markDone(f.goalId);
+  assert.deepEqual(sweepFeatureQa(), [f.goalId]);
+  await qaSettled();
+  const [run] = listRuns(t.id);
+  cancelRun(run.id);
+  await qaSettled();
+  const row = feat(p, f.goalId);
+  assert.equal(row.state, 'not-run');
+  assert.match(row.note, /cancelled before it finished/);
+  assert.deepEqual(row.criteria.map((c) => c.status), ['not-run', 'not-run']);
+  assert.equal((db.prepare('SELECT status FROM goals WHERE id = ?').get(f.goalId) as { status: string }).status, 'achieved', 'not reopened by the fix loop');
+});
