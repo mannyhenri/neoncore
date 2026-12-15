@@ -98,9 +98,10 @@ const TWO_TESTS = [
 async function contractPilot(opts: { criteria?: unknown[]; templates?: string[]; workType?: string; repo?: string; agentType?: string; involvement?: string } = {}) {
   const repo = opts.repo ?? tmpRepo();
   const agent = cartridge(repo, { type: opts.agentType ?? 'claude' });
+  // size large: these walk the planner-designed pipeline, which only a large feature gets (lib/feature-tiers.ts).
   const c = await post('/api/goal-pilots', {
-    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
-    intake: { goal: `Expenses ${++n}`, context: 'c', workType: opts.workType ?? 'feature', done: 'd', involvement: opts.involvement ?? 'hands-on', lane: 'pipeline' }, plannerAgentId: agent,
+    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; the full-pipeline lane at size large is the only one the planner designs (test/fast-lane.test.ts, lib/feature-tiers.ts).
+    intake: { goal: `Expenses ${++n}`, context: 'c', workType: opts.workType ?? 'feature', done: 'd', size: 'large', involvement: opts.involvement ?? 'hands-on', lane: 'pipeline' }, plannerAgentId: agent,
   });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;

@@ -31,6 +31,7 @@ import {
 import { codeCheckPrompt, fixPrompt, reproducePrompt, triagePrompt } from './prompts.js';
 import { sandbox } from './sandbox.js';
 import { checkFix, isTestFile } from './guardrails.js';
+import { addTriagedFeature } from './backlog.js';
 
 // ── one run per issue ─────────────────────────────────────────────────────────────────────
 
@@ -248,7 +249,19 @@ async function actOn(issueId: string, req: TriageRequest, r: Record<string, unkn
     case 'triage': {
       const reason = str(r.reason);
       if (r.classification !== 'bug') {
-        await applyOutcome(issueId, 'not_a_bug', `${r.classification}: ${reason}`, { intended: r.classification === 'feature' ? 'this asks for something new rather than reporting something broken, so it goes to the team as a request' : 'this reads as a question rather than a fault', how: reason });
+        let intended = 'this reads as a question rather than a fault';
+        if (r.classification === 'feature') {
+          // A feature request lands on its project's backlog (lib/triage/backlog.ts) instead of only being closed.
+          const link = issue.origin === 'jira' && source.jiraBaseUrl ? `${source.jiraBaseUrl}/browse/${issue.issueKey}` : '';
+          const added = addTriagedFeature(issue, link);
+          intended = !added
+            ? 'this asks for something new rather than reporting something broken, so it goes to the team as a request'
+            : added.added
+              ? `this asks for something new rather than reporting something broken, so it was added to the ${added.projectName} backlog as a planned feature`
+              : `this asks for something new rather than reporting something broken; the ${added.projectName} backlog already has it`;
+          if (added) logEvent(issueId, 'decision', added.added ? `added to the ${added.projectName} backlog (feature ${added.goalId})` : `already on the ${added.projectName} backlog (feature ${added.goalId})`);
+        }
+        await applyOutcome(issueId, 'not_a_bug', `${r.classification}: ${reason}`, { intended, how: reason });
         return;
       }
       const dup = str(r.duplicateOf);
@@ -518,6 +531,14 @@ export async function fromQaFinding(findingId: string, sourceId: string): Promis
   try { f = db.prepare('SELECT * FROM qa_findings WHERE id = ?').get(findingId) as Record<string, unknown> | undefined; }
   catch { throw new TriageError('the QA section is not installed', 404); }
   if (!f) throw new TriageError('finding not found', 404);
+  // Once: a finding already sent says where it went.
+  let sent: { key?: string } | null = null;
+  try { sent = f.triage ? JSON.parse(String(f.triage)) as { key?: string } : null; } catch { sent = null; }
+  if (sent?.key) throw new TriageError(`this finding is already in triage as ${sent.key}`, 409);
+  const record = (issue: TriageIssue): TriageIssue => {
+    db.prepare('UPDATE qa_findings SET triage = ? WHERE id = ?').run(JSON.stringify({ issueId: issue.id, key: issue.issueKey, sourceId }), findingId);
+    return issue;
+  };
   let steps: string[] = []; try { steps = JSON.parse(String(f.steps ?? '[]')) as string[]; } catch { /* none */ }
   const summary = String(f.title ?? 'QA finding');
   const description = [String(f.detail ?? ''), f.page ? `Page: ${f.page}` : '', steps.length ? `Steps:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '', `Found by the QA Explorer (severity ${f.severity ?? 'unknown'}).`].filter(Boolean).join('\n\n');
@@ -527,7 +548,7 @@ export async function fromQaFinding(findingId: string, sourceId: string): Promis
     const { key } = await jira.createIssue(project, summary, description);
     const made = await intake(source, await jira.getIssue(key));
     if (!made) throw new TriageError('the new Jira issue was not taken in (issue type or project filter)');
-    return made;
+    return record(made);
   }
   const key = `QA-${String(findingId).replace(/[^0-9a-z]/gi, '').slice(0, 8).toUpperCase()}`;
   const made = await intake(source, {
@@ -535,7 +556,7 @@ export async function fromQaFinding(findingId: string, sourceId: string): Promis
     labels: [], created: nowIso(), updated: nowIso(), environment: '', attachments: [], links: [],
   }, 'qa');
   if (!made) throw new TriageError('this finding is already in the pipeline', 409);
-  return made;
+  return record(made);
 }
 
 // ── the sweep ─────────────────────────────────────────────────────────────────────────────

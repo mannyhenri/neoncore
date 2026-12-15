@@ -401,6 +401,8 @@ export interface Goal {
   doneAt?: string;
   /** Where the person placed it on the board: '' = where its state puts it, else 'todo' | 'progress' | 'qa'. */
   roadmapLane?: '' | 'todo' | 'progress' | 'qa';
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp?: boolean;
   /** Its capability group on the spec: '<group> · <sub-area>', '<group>', or '' (unsorted). */
   area?: string;
   /** Where the feature's pipeline stands (its latest pilot); null when it was never started. */
@@ -470,6 +472,10 @@ export interface Project {
   archivedAt?: string;
   /** The command that proves each epic as a whole (lib/qa/epic-acceptance.ts); an epic may override it. */
   qaCommand?: string;
+  /** The next epic's features wait until this one passes QA (opt-in). */
+  epicQaGate?: boolean;
+  /** THE PLAN, IN THE REPO: kept in <repo>/neoncore/ (lib/plan-sync.ts). */
+  planSync?: { enabled: boolean; dir: string; syncedAt: string; error: string };
   id: string;
   goalId: string | null;
   goalName?: string;
@@ -492,6 +498,8 @@ export interface Project {
   architecture?: string;
   /** The project has an architecture page (served at /docs/architecture?format=html, shown in the Architecture tab). */
   hasArchitecturePage?: boolean;
+  /** The planner notes changed since the architecture page was drawn from them. */
+  architecturePageStale?: boolean;
   /** Rewrite docs/product/ in the main repo whenever a feature changes. */
   docsAutoPublish?: boolean;
   /** When docs/product/ was last written ('' = never), and why the last attempt failed. */

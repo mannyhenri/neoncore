@@ -18,6 +18,7 @@ import {
   chartOf, setVision, createEpic, updateEpic, removeEpic, reorderEpics, planFeature, RoadmapError, setEpicQa,
   unmetNeeds, notYetMessage, needsCandidates,
 } from '../lib/roadmap.js';
+import { startEpic, stopEpic, breakDownEpic, startEpicRunSweep } from '../lib/epic-run.js';
 
 const router = Router();
 
@@ -45,6 +46,19 @@ router.put('/epics/:epicId', (req, res) => {
     chart(res, p);
   } catch (err) { fail(res, err); }
 });
+/** Break this epic into features: a plan proposal for this epic, reviewed in the Roadmap's plan review. */
+router.post('/epics/:epicId/breakdown', (req, res) => {
+  try { res.status(202).json(breakDownEpic(req.params.epicId, String((req.body ?? {}).agentId ?? '').trim())); } catch (err) { fail(res, err); }
+});
+/** Start epic: its features start one after another, in roadmap order, with this planner. */
+router.post('/epics/:epicId/start', (req, res) => {
+  try { startEpic(req.params.epicId, String((req.body ?? {}).agentId ?? '').trim()); chart(res, projectOfEpic(req.params.epicId)); } catch (err) { fail(res, err); }
+});
+router.post('/epics/:epicId/stop', (req, res) => {
+  try { stopEpic(req.params.epicId); chart(res, projectOfEpic(req.params.epicId)); } catch (err) { fail(res, err); }
+});
+startEpicRunSweep();
+
 router.delete('/epics/:epicId', (req, res) => {
   try { const p = projectOfEpic(req.params.epicId); removeEpic(req.params.epicId); chart(res, p); } catch (err) { fail(res, err); }
 });

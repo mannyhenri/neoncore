@@ -295,8 +295,8 @@ const reusedOf = (results: { criterionId: string; reused?: boolean }[]) => resul
 async function underReview() {
   const repo = gitRepo();
   const agent = cartridge(repo);
-  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
-  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent });
+  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; the full-pipeline lane at size large is the only one the planner designs (test/fast-lane.test.ts, lib/feature-tiers.ts).
+  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;
@@ -401,9 +401,10 @@ const sites: Site[] = [
       const epic = createEpic(projectId, { name: `Epic ${n}` });
       const QA = `${NODE} -e "console.log('gate ok')"`;
       db.prepare('UPDATE epics SET qa_command = ? WHERE id = ?').run(QA, epic.id);
+      const doneAt = new Date().toISOString();
       const goalId = `cr-g-${++n}`;
       db.prepare(`INSERT INTO goals (id, name, description, status, created_at, updated_at, project_id, position, origin, done_at) VALUES (?,?,'','achieved',?,?,?,?,'planned',?)`)
-        .run(goalId, `Feature ${n}`, '2026-01-01', '2026-01-01', projectId, n, new Date().toISOString());
+        .run(goalId, `Feature ${n}`, '2026-01-01', '2026-01-01', projectId, n, doneAt);
       planFeature(goalId, { epicId: epic.id });
       const pilot = createPilotRow({ goalId, plannerAgentId: 'nobody', intake: { goal: 'x' } });
       implement(repo, 'AC-1', 'one');
@@ -415,6 +416,9 @@ const sites: Site[] = [
         tests: t.map((x) => { const content = fs.readFileSync(path.join(repo, x.files[0]), 'utf8'); return { criterionId: x.criterionId, command: x.command, files: [{ path: x.files[0], sha256: sha256(content), bytes: content.length, content }] }; }),
       });
       const qa = async (body = {}) => {
+        // A failed check REOPENS the feature (lib/qa/fix-loop.ts), and QA runs on a finished epic:
+        // the person marks it done again, untouched, before asking for the next run.
+        db.prepare("UPDATE goals SET status = 'achieved', done_at = ? WHERE id = ?").run(doneAt, goalId);
         const r = await post(`/api/qa/epics/${epic.id}/run`, body);
         assert.equal(r.status, 200, JSON.stringify(r.json));
         await epicQaSettled();

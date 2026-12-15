@@ -360,6 +360,57 @@ function Stepper({ pilot }: { pilot: GoalPilot }) {
   );
 }
 
+/**
+ * The process this feature runs (server: lib/feature-tiers.ts) — its size decides it, and a failed
+ * check moves it up a tier; each move is listed with why.
+ */
+const SIZES = ['small', 'medium', 'large'] as const;
+
+export function TierLine({ pilot, onChanged }: { pilot: GoalPilot; onChanged?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const p = pilot.process;
+  if (!p) return null;
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const raised = p.tier !== p.size;
+  const byHand = (pilot.tierLog ?? []).some((t) => /^You moved it up/.test(t.reason));
+  // "How big is it?", changed (server lib/feature-resize.ts): any size before the build, only up after.
+  const finished = pilot.phase === 'completed' || pilot.phase === 'cancelled';
+  const underWay = pilot.phase === 'running' || pilot.phase === 'paused';
+  const resize = async (size: string) => {
+    if (size === p.tier) return;
+    setBusy(true); setError('');
+    try { await api.resizePilot(pilot.id, size); onChanged?.(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div data-tier={p.tier} className="rounded-[12px] border border-white/[0.08] bg-gl-code/50 px-3 py-2 space-y-1">
+      <p className="text-[13px] text-gray-300">
+        <span className={`mr-2 px-2 py-0.5 rounded-full text-[11px] font-bold tracking-[0.1em] uppercase ${raised ? 'bg-amber-400/15 text-amber-200' : 'bg-white/[0.06] text-gray-200'}`}>
+          {cap(p.tier)} run
+        </span>
+        {raised && <span className="text-amber-200">Sized {p.size} — moved up{byHand ? '' : ' after a failed check'}. </span>}
+        <span className="text-gray-400">{p.summary}</span>
+      </p>
+      {!finished && onChanged && (
+        <label className="flex items-center gap-2 text-[12px] text-gray-400">
+          {underWay ? 'Move it up a size:' : 'Change the size:'}
+          <select aria-label="Change the size" value={p.tier} disabled={busy} onChange={(e) => resize(e.target.value)}
+            className="h-7 px-2 rounded-[8px] glass-input text-[12px] text-gray-200">
+            {SIZES.map((s) => (
+              <option key={s} value={s} disabled={underWay && SIZES.indexOf(s) < SIZES.indexOf(p.tier as (typeof SIZES)[number])}>{cap(s)}</option>
+            ))}
+          </select>
+          {underWay && <span className="text-gray-500">The next size's build is added before the review.</span>}
+        </label>
+      )}
+      {error && <p className="text-[12px] text-amber-400">{error}</p>}
+      {(pilot.tierLog ?? []).map((t) => (
+        <p key={t.at} data-tier-step={t.to} className="text-[12px] text-amber-200/90">⬆ {cap(t.from)} → {t.to}: {t.reason}</p>
+      ))}
+    </div>
+  );
+}
+
 // ── 2a. waiting on the planner ────────────────────────────────────────────────
 
 function PlannerWait({ pilot, agents, onChanged }: { pilot: GoalPilot; agents: Agent[]; onChanged: () => void }) {
@@ -1433,6 +1484,7 @@ export function GoalPilotPanel({ goal, agents, onGoalChanged, projectRepos, star
   return shell(
     <>
       <Stepper pilot={pilot} />
+      <TierLine pilot={pilot} onChanged={load} />
       {body}
       <FeatureFilesCard goalId={goal.id} />
       {pilot.phase !== 'clarifying' && <Conversation pilot={pilot} />}

@@ -36,7 +36,7 @@ import {
   laneOf, scopeRoundsOf, LANES, FAST_LANE_SCOPE_ROUNDS, FAST_LANE_MAX_ATTEMPTS,
 } from '../src/lib/goal-pilot.ts';
 import { advancePilot, stopGoalPilotRunner } from '../src/lib/goal-pilot-runner.ts';
-import { TESTABLE_WORK_TYPES, getContract } from '../src/lib/acceptance-contract.ts';
+import { TESTABLE_WORK_TYPES, FEATURE_SIZES, getContract } from '../src/lib/acceptance-contract.ts';
 import { settleAcceptanceForTests } from '../src/lib/acceptance-runner.ts';
 import { testReviewOf } from '../src/lib/verification-ledger.ts';
 import { saveCheckSettings } from '../src/lib/project-checks.ts';
@@ -216,6 +216,14 @@ test('lane: a new feature takes the fast lane unless it says otherwise — for e
       assert.equal(laneOf(getPilot(said.pilotId)!), l.value, `${w.value} × ${l.value}`);
       assert.equal(getPilot(said.pilotId)!.intake.lane, l.value);
     }
+    // Sized by the person (lib/feature-tiers.ts): it runs that size's process, whatever the work
+    // type — and a lane they also chose still wins.
+    for (const size of FEATURE_SIZES) {
+      const sized = await create({ workType: w.value, size: size.value });
+      assert.equal(laneOf(getPilot(sized.pilotId)!), 'pipeline', `${w.value} sized ${size.value}: its size's process`);
+      const both = await create({ workType: w.value, size: size.value, lane: 'fast' });
+      assert.equal(laneOf(getPilot(both.pilotId)!), 'fast', `${w.value} sized ${size.value}, lane fast: the lane it chose`);
+    }
   }
   // A row from before lanes existed (or created without the route) is an explicit pipeline.
   const goalId = randomUUID();
@@ -265,7 +273,7 @@ test('scoping done: the fast lane proposes its one stage itself; an explicit pip
   assert.deepEqual(requestsOf(fast.pilotId).map((x) => x.kind), ['scope'], 'a pipeline request was sent for the fast lane');
   assert.equal(noticed(fast.pilotId, 'plan').length, 1, 'the person was not told there is a plan to accept');
 
-  const slow = await create({ lane: 'pipeline' });
+  const slow = await create({ lane: 'pipeline', size: 'large' });
   r = await submit(rid(slow.pilotId), { status: 'complete', brief: { summary: 'S.' }, criteria: CRITERIA });
   pilot = getPilot(slow.pilotId)!;
   assert.equal(pilot.phase, 'planning');
@@ -404,7 +412,7 @@ test('test check: hands-on reviews the tests themselves; an explicit pipeline lo
   assert.equal(getContract(hands.pilotId)!.status, 'review');
   assert.equal(noticed(hands.pilotId, 'tests-ready').length, 1);
 
-  const slow = await started({ lane: 'pipeline' });
+  const slow = await started({ lane: 'pipeline', size: 'large' });
   cartridge(slow.repo, 'codex');
   await submitTests(slow.pilotId, slow.repo);
   assert.equal(reviewRequest(slow.pilotId), undefined);
@@ -513,7 +521,7 @@ test('build to green: green on the first attempt completes; an explicit pipeline
   assert.equal(buildStage(p.pilotId).attempts, 1);
   assert.equal(getPilot(p.pilotId)!.phase, 'completed');
 
-  const slow = await building({ lane: 'pipeline' });
+  const slow = await building({ lane: 'pipeline', size: 'large' });
   assert.equal(buildStage(slow.pilotId).template, 'Feature Validation');
   await runFinished(slow.pilotId);
   assert.equal(buildStage(slow.pilotId).status, 'completed', 'an explicit pipeline stage no longer completes with tests failing');

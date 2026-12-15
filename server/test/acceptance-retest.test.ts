@@ -98,8 +98,8 @@ async function review(pilotId: string, met: boolean, evidence: string) {
 async function deliveredWithGaps() {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-repo-'));
   const agent = cartridge(repo);
-  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
-  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent });
+  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; the full-pipeline lane at size large is the only one the planner designs (test/fast-lane.test.ts, lib/feature-tiers.ts).
+  const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;

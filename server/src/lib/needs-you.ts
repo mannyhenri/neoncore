@@ -27,12 +27,14 @@ import { workflowNeedsAttention, PERSON_REASONS, type Attention } from './workfl
 import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './autonomy.js';
 import { personAskFrom } from './workflow-loop.js';
 import { openTesterFailures, testerFailedLine } from './tester-failures.js';
+import { epicQaOf } from './project-spec.js';
+import { QA_STILL_FAILS } from './qa/fix-loop-words.js';
 
 db.exec('CREATE TABLE IF NOT EXISTS needs_you_dismissed (key TEXT PRIMARY KEY, what TEXT NOT NULL, dismissed_at TEXT NOT NULL)');
 
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed' | 'qa-failed';
 
 export interface NeedsYouItem {
   /** Stable while the same thing waits — a surface can tell new from seen. */
@@ -70,6 +72,7 @@ export const ASKS_AS_ITEMS: Record<string, NeedsYouKind> = {
   completed: 'mark-done',
   'prs-opened': 'mark-done',
   'merge-blocked': 'merge-blocked',
+  'qa-fix-limit': 'qa-failed',
 };
 
 interface GoalRow { name: string; project_id: string; status: string }
@@ -134,6 +137,11 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
   const ws = pilot.workspace;
   if (pilot.phase === 'completed') {
     if (goal.status !== 'achieved') out.push(item('mark-done', 'Read the feature report, then mark the feature done.'));
+    // THE FIX LOOP gave up (lib/qa/fix-loop.ts): done, but its epic's QA still fails — until it is reopened or the epic passes.
+    if (goal.status === 'achieved' && pilot.attention.startsWith(QA_STILL_FAILS)) {
+      const epic = (db.prepare('SELECT epic_id FROM goals WHERE id = ?').get(pilot.goalId) as { epic_id?: string } | undefined)?.epic_id ?? '';
+      if (!epic || epicQaOf(epic) !== 'passed') out.push(item('qa-failed', pilot.attention));
+    }
     if (ws && !ws.cleanedAt) {
       const stuck = ws.repos.filter((r) => !r.removed && r.error);
       const open = ws.repos.filter((r) => !r.removed && r.pr?.state === 'open');

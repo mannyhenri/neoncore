@@ -9,6 +9,8 @@
  *
  *   PostToolUse         the call completed            ─┐
  *   PostToolUseFailure  the call failed (FAILURE_EVENTS)┤─► the run of calls, newest first
+ *   PostToolUse whose RESULT says it failed (stepFailed)┘   (Codex and older reporters have no
+ *                                                           failure event: their result carries it)
  *                                                      ▼
  *   error-loop  the SAME call failed SAME_FAILURE_LIMIT times running (retrying without changing anything)
  *   failing     ANY_FAILURE_LIMIT calls running failed, whatever they were (nothing works)
@@ -84,6 +86,37 @@ function errorLine(o: Outcome): string {
   return line.slice(0, 150);
 }
 
+/**
+ * A failure a plain-text result reports about ITSELF — not a mention of errors in what was printed
+ * (reading code, a grep, a test run's names all mention errors; none of them failed).
+ */
+const TEXT_FAILURE = [
+  /\bexit code:? *[1-9]/i, /^Traceback \(most recent call last\)/m, /command not found/,
+  /^(error|fatal)(\[\w+\])?: /im, /^npm ERR!/m, /^\w*Error: /m,
+];
+
+/**
+ * Did this step fail? Asked of the tool, not of the words in its output ("it constantly complains
+ * it's stuck when it isn't": any output containing "error" used to count).
+ *   a structured result (Claude Code's { stdout, stderr, … }, a file read…) → only its own failure
+ *   fields: is_error, error, a non-zero exit code, success: false. A result the reporter truncated
+ *   (`{ result: "{…" }`) was structured: it did not fail.
+ *   plain text (Codex, older reporters) → only a failure the text reports about itself.
+ */
+export function stepFailed(toolResult: string): boolean {
+  let r: unknown;
+  try { r = JSON.parse(toolResult); } catch { r = toolResult; }
+  if (r && typeof r === 'object' && !Array.isArray(r)) {
+    const o = r as Record<string, unknown>;
+    if (o.is_error === true || o.isError === true || o.success === false) return true;
+    if (typeof o.error === 'string' && o.error.trim()) return true;
+    for (const k of ['exitCode', 'exit_code', 'returncode']) if (typeof o[k] === 'number' && o[k] !== 0) return true;
+    if (Object.keys(o).length === 1 && typeof o.result === 'string' && !o.result.trimStart().startsWith('{')) return TEXT_FAILURE.some((p) => p.test(o.result as string));
+    return false;
+  }
+  return typeof r === 'string' && TEXT_FAILURE.some((p) => p.test(r as string));
+}
+
 /** The failures at the head of the agent's tool calls, newest first, up to the last one that worked. */
 function failureRun(agentId: string): Outcome[] {
   const rows = db
@@ -93,7 +126,7 @@ function failureRun(agentId: string): Outcome[] {
     .all(agentId, ...OUTCOME_EVENTS) as Outcome[];
   const run: Outcome[] = [];
   for (const row of rows) {
-    if (!(FAILURE_EVENTS as readonly string[]).includes(row.event_type)) break;
+    if (!(FAILURE_EVENTS as readonly string[]).includes(row.event_type) && !stepFailed(row.tool_result)) break;
     if (parsed(row.tool_result).interrupted === true) continue;
     run.push(row);
   }

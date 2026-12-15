@@ -126,6 +126,7 @@ function normalizeGoal(row: Record<string, unknown>, extra?: Partial<Goal>): Goa
     origin: row.origin === 'imported' ? 'imported' : '',
     doneAt: (row.done_at as string) || '',
     roadmapLane: laneOf(row.roadmap_lane),
+    mvp: !!row.mvp,
     area: (row.area as string) || '',
     name: row.name as string,
     description: (row.description as string) || '',

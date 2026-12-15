@@ -37,6 +37,8 @@ import { guardBusy } from './queue-if-busy.js';
 import { isCartridgeBusy } from './queue-runner.js';
 import { sendCommandToAgent, noChannel, inboxPending, whenInboxSettles } from './send-command.js';
 import { featureFilesBlock } from './feature-files.js';
+import { mockupGate, mockupStageContext } from './mockups.js';
+import { TIER_PROCESS, tierOf, sizeOf, tierProposal, duplicateSkips } from './feature-tiers.js';
 import { createFeatureWorkspace, launchWorkspaceCartridges, openFeaturePRs, mergeFeaturePRs, syncMergedWorkspaces } from './feature-workspace.js';
 import { cartridgeExists } from './cartridge-exists.js';
 import { agentIdForRepoAndType, normalizeRepoPath, setProjectCartridges, getProjectCartridges } from './resolve-agent.js';
@@ -59,7 +61,7 @@ import {
   involvementOf, templateIdForName, answerText, PLANNER_KINDS, laneOf, isFastLaneStage, FAST_LANE_MAX_ATTEMPTS,
 } from './goal-pilot.js';
 import { buildScopePrompt, buildPipelinePrompt, buildReportPrompt, buildTestsPrompt, buildReviewPrompt, buildTestReviewPrompt } from './goal-pilot-prompts.js';
-import { getContract, createContract, testCriteria, checklistCriteria, contractBlocksWork } from './acceptance-contract.js';
+import { getContract, createContract, testCriteria, checklistCriteria, contractBlocksWork, featureSize, DEFAULT_FEATURE_SIZE } from './acceptance-contract.js';
 import {
   driveContract, verifyStage, advanceReviewStage, waiveTests, resetTestsRequest, contractView, type ContractView,
 } from './acceptance-runner.js';
@@ -300,9 +302,29 @@ export function retryPlannerRequest(pilotId: string, agentId?: string): Dispatch
   const pilot = getPilot(pilotId);
   if (!pilot) throw new PilotError('pilot not found', 404);
   if (pilot.phase === 'scoping') return dispatchPlannerRequest(pilot.id, 'scope', agentId);
-  if (pilot.phase === 'planning') return dispatchPlannerRequest(pilot.id, 'pipeline', agentId);
+  if (pilot.phase === 'planning') {
+    // A small or medium feature's build is NeonCore's pick — no request to make again.
+    if (planAfterScope(pilot.id, agentId) === 'proposed') return { request: getRequest(pilot.currentRequestId)!, queued: false };
+    return dispatchPlannerRequest(pilot.id, 'pipeline', agentId);
+  }
   if (pilot.report) return dispatchPlannerRequest(pilot.id, 'report', agentId);
   throw new PilotError(`the pilot is ${pilot.phase} — nothing is waiting on the planner`);
+}
+
+/**
+ * The scope is settled: what runs next depends on the feature's tier (lib/feature-tiers.ts). A
+ * small or medium feature gets NeonCore's own build at once — no planner request; a large one asks
+ * the planner to design the pipeline, as before. The person reviews and accepts either way.
+ */
+export function planAfterScope(pilotId: string, agentId?: string): 'proposed' | 'requested' | 'skipped' {
+  const pilot = getPilot(pilotId);
+  if (!pilot || pilot.phase !== 'planning') return 'skipped';
+  const proposal = tierProposal(tierOf(pilot), pilot.brief);
+  if (!proposal) { dispatchPlannerRequest(pilotId, 'pipeline', agentId); return 'requested'; }
+  db.prepare(`UPDATE goal_pilots SET proposal = ?, phase = 'proposed', attention = '', updated_at = ? WHERE id = ?`)
+    .run(JSON.stringify(proposal), nowIso(), pilotId);
+  emitPilotUpdate(pilotId);
+  return 'proposed';
 }
 
 // ── starting the pipeline ─────────────────────────────────────────────────────
@@ -360,6 +382,10 @@ export function startPilot(pilotId: string, input: StartInput): GoalPilot {
   if (!pilot) throw new PilotError('pilot not found', 404);
   if (pilot.phase !== 'staffing') throw new PilotError(`the pilot is ${pilot.phase} — accept a plan before starting it`);
   if (!pilot.plan) throw new PilotError('there is no accepted plan');
+  // Blueprint Bay (lib/mockups.ts): a medium or large feature waits for a mockup in progress.
+  const waitsOn = mockupGate(pilot.goalId, featureSize(pilot.plan.brief?.size ?? pilot.brief?.size ?? pilot.intake.size) || DEFAULT_FEATURE_SIZE,
+    !!(pilot.plan.brief?.screen ?? pilot.brief?.screen));
+  if (waitsOn) throw new PilotError(`Not yet: ${waitsOn}.`);
 
   const repos: Staffing['repos'] = [];
   for (const r of Array.isArray(input.repos) ? input.repos : []) {
@@ -600,6 +626,9 @@ export function buildStageContext(pilot: GoalPilot, stage: PilotStage, stages: P
       + 'Commit your work to this branch as you go (small, clear commits). Do NOT switch branches, do NOT merge into the base branch, '
       + 'and do NOT open a pull request: NeonCore pushes the branch and opens one PR per repo when the whole pipeline is finished.');
   }
+  // The approved mockup (Blueprint Bay) — the file itself travels with the feature's files below.
+  const mockup = mockupStageContext(pilot.goalId);
+  if (mockup) parts.push(mockup);
   // The feature's files, in every repo this stage works in.
   const files = featureFilesBlock(pilot.goalId, [stage.repoPath, ...stage.participants.map((p) => p.repoPath)]).trim();
   if (files) parts.push(`## Files attached to the feature\n${files}`);
@@ -618,7 +647,10 @@ function laterTemplates(stage: PilotStage, stages: PilotStage[]): string[] {
 
 export function stageSkips(stage: PilotStage, stages: PilotStage[]): string[] {
   const later = stages.filter((s) => s.position > stage.position && s.kind === 'workflow').map((s) => s.template);
-  return [...new Set([...(stage.skipSteps ?? []), ...automaticSkips(later)])];
+  // Work the pipeline already does is not done again by a stage (lib/feature-tiers.ts): the locked
+  // acceptance tests are the failing tests, and the completion report is the stage's one report.
+  const locked = stages.some((s) => s.kind === 'acceptance' && s.status !== 'skipped');
+  return [...new Set([...(stage.skipSteps ?? []), ...automaticSkips(later), ...duplicateSkips(locked)])];
 }
 
 // ── running ───────────────────────────────────────────────────────────────────
@@ -1007,7 +1039,9 @@ export function finishWithReport(pilotId: string): void {
   announcePilot(pilotId, 'completed', `feature report ready${report ? ` — ${report.status}` : ''}`,
     `All ${stages} workflow${stages === 1 ? '' : 's'} finished.${criteria} The feature report is ready: read it, then mark the feature done.`,
     'action');
-  if (report) {
+  // Only a large feature's planner writes a summary on top: a small or medium feature's compiled
+  // report (from its one build stage's completion report and NeonCore's checks) is its report.
+  if (report && finished && TIER_PROCESS[tierOf(finished)].plannerReport) {
     try { dispatchPlannerRequest(pilotId, 'report'); } catch (err) { console.warn('[goal-pilot] report summary request failed:', err); }
   }
 }
@@ -1137,6 +1171,8 @@ export interface StageView extends PilotStage {
 
 export interface PilotView extends GoalPilot {
   goalName: string;
+  /** The process it runs (lib/feature-tiers.ts): its size, the tier it runs now, and what that tier does. */
+  process: { size: string; tier: string; summary: string };
   /** The project the feature belongs to ('' for an old-style goal). */
   projectId: string;
   projectName: string;
@@ -1185,6 +1221,7 @@ export function pilotView(pilot: GoalPilot): PilotView {
     projectName: g?.project_name ?? '',
     plannerName: agentName(pilot.plannerAgentId),
     lane: laneOf(pilot),
+    process: { size: sizeOf(pilot), tier: tierOf(pilot), summary: TIER_PROCESS[tierOf(pilot)].summary },
     stages,
     acceptance: contractView(getContract(pilot.id)),
     currentRequest: pilot.currentRequestId ? getRequest(pilot.currentRequestId) : null,

@@ -5,6 +5,8 @@
  *   run      --spec <file.json> --out <dir> [--state <file>]
  *   act      --spec <file.json> --out <dir> [--state <file>]
  *   snapshot --url <url> --allow <host,…> --out <dir> [--state <file>]
+ *   render   --html <file> --out <dir>            (a local page, offline: scripts off, no requests)
+ *   compare  --a <png> --b <png> --out <dir>       (how alike two screenshots are, and a picture of where they differ)
  *
  * Prints ONE JSON object to stdout. Exit 0 when it ran (passed or failed), 2 on bad input or a
  * guardrail refusal (status "blocked").
@@ -12,7 +14,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { actSpec, runSpec, snapshot } from './src/index.mjs';
+import { actSpec, runSpec, snapshot, render, compareImages } from './src/index.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -44,8 +46,16 @@ try {
     const allowHosts = String(arg('allow') || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!url) out({ status: 'blocked', error: '--url is required' });
     else out(await snapshot({ url, allowHosts, outDir, state }));
+  } else if (cmd === 'render') {
+    const html = arg('html');
+    if (!html) out({ status: 'blocked', error: '--html <file> is required' });
+    else out(await render({ htmlFile: resolve(html), outDir }));
+  } else if (cmd === 'compare') {
+    const a = arg('a'), b = arg('b');
+    if (!a || !b) out({ status: 'blocked', error: '--a <png> and --b <png> are required' });
+    else out(await compareImages({ a: resolve(a), b: resolve(b), outDir }));
   } else {
-    out({ status: 'blocked', error: `unknown command "${cmd ?? ''}" (run, act or snapshot)` });
+    out({ status: 'blocked', error: `unknown command "${cmd ?? ''}" (run, act, snapshot, render or compare)` });
   }
 } catch (err) {
   out({ status: 'blocked', error: `runner error: ${err.message}` });

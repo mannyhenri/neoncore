@@ -229,7 +229,9 @@ test('a new goal goes intake → questions → brief → pipeline → staffing �
   const repo = '/tmp/pilot-flow-repo';
   const planner = cartridge(repo);
 
-  const created = await post('/api/goal-pilots', { intake: INTAKE, plannerAgentId: planner });
+  // size large: the planner designs the pipeline (small / medium get NeonCore's own build — test/feature-tiers.test.ts).
+  const intake = { ...INTAKE, size: 'large' };
+  const created = await post('/api/goal-pilots', { intake, plannerAgentId: planner });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const pilotId = created.json.pilot.id as string;
   const goalId = created.json.goalId as string;
@@ -245,7 +247,7 @@ test('a new goal goes intake → questions → brief → pipeline → staffing �
   const r1 = requestIdIn(p1);
   assert.ok(r1, 'no scope request header in what the planner received');
   for (const q of INTAKE_QUESTIONS) {
-    const v = (INTAKE as Record<string, string>)[q.key];
+    const v = (intake as Record<string, string>)[q.key];
     const shown = q.options?.find((o) => o.value === v)?.label ?? v;
     assert.ok(p1.includes(shown), `the scope prompt does not carry ${q.key}`);
   }
@@ -295,7 +297,9 @@ test('a new goal goes intake → questions → brief → pipeline → staffing �
   const r3 = requestIdIn(p3);
   assert.match(p3, /pipeline request/);
   // Every template that may be a stage of this feature is offered; the rest are not (lib/feature-stages.ts).
-  for (const t of availableTemplates()) assert.equal(p3.includes(`· ${t.name}`), !featureStageProblem(t.name, 'medium'), `the pipeline prompt ${featureStageProblem(t.name, 'medium') ? 'offers' : 'does not offer'} "${t.name}"`);
+  const sized = pilotAfterBrief.brief?.size ?? 'large';
+  assert.equal(sized, 'large');
+  for (const t of availableTemplates()) assert.equal(p3.includes(`· ${t.name}`), !featureStageProblem(t.name, sized), `the pipeline prompt ${featureStageProblem(t.name, sized) ? 'offers' : 'does not offer'} "${t.name}"`);
 
   const piped = await post(`/api/goal-pilots/requests/${r3}/submit`, { result: pipelineOf('Feature Validation', 'Release Documentation') });
   assert.equal(piped.status, 200, JSON.stringify(piped.json));
@@ -369,7 +373,8 @@ test('a new goal goes intake → questions → brief → pipeline → staffing �
 /** A pilot already in `staffing`, built through the routes with canned planner replies. */
 async function stagedPilot(repo: string, templates: string[], intake: Partial<typeof INTAKE> = {}) {
   const planner = cartridge(`${repo}-planner`);
-  const c = await post('/api/goal-pilots', { intake: { ...INTAKE, ...intake }, plannerAgentId: planner });
+  // size large: a planner-designed pipeline is what these walk — only a large feature gets one (lib/feature-tiers.ts).
+  const c = await post('/api/goal-pilots', { intake: { ...INTAKE, size: 'large', ...intake }, plannerAgentId: planner });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
   await post(`/api/goal-pilots/requests/${requestIdIn(lastPrompt(planner))}/submit`, { result: COMPLETE });

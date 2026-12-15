@@ -45,7 +45,7 @@ describe('the Spec tab renders every spec shape a server can send', () => {
   for (const [label, spec, expected] of SHAPES) {
     it(label, async () => {
       mocks.getProjectSpec.mockResolvedValueOnce(spec);
-      render(<SpecTab project={project} agents={[]} version={0} onOpenFeature={() => {}} onChanged={() => {}} />);
+      render(<SpecTab project={project} version={0} onOpenFeature={() => {}} />);
       await screen.findByText(/planned features done/);
       // Groups start open for a short list; open any that are not, then every expected text is on the page.
       for (const b of screen.queryAllByText('Expand all')) fireEvent.click(b);

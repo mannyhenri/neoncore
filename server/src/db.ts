@@ -1622,6 +1622,17 @@ for (const [table, column, decl] of [
   }
 }
 
+// The planner notes the architecture page was drawn from. The page is out of date when the notes no
+// longer match — whoever changed them (an edit by hand, a plan import, a codebase import that kept the
+// notes but not the page). Pages that exist when the column arrives were written with their notes, so
+// they start in sync.
+try {
+  db.prepare('SELECT architecture_html_notes FROM projects LIMIT 1').get();
+} catch {
+  db.exec(`ALTER TABLE projects ADD COLUMN architecture_html_notes TEXT NOT NULL DEFAULT ''`);
+  db.exec(`UPDATE projects SET architecture_html_notes = architecture WHERE architecture_html != ''`);
+}
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_goals_project ON goals(project_id);
   CREATE INDEX IF NOT EXISTS idx_workflows_goal ON workflows(goal_id);
@@ -1663,6 +1674,13 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_project_imports_project ON project_imports(project_id);
 `);
+// "Break this epic into features": a plan request for one epic only (lib/project-import.ts).
+try { db.prepare('SELECT focus_epic FROM project_imports LIMIT 1').get(); } catch { db.exec("ALTER TABLE project_imports ADD COLUMN focus_epic TEXT NOT NULL DEFAULT ''"); }
+// Feature tiers (lib/feature-tiers.ts): the process a feature runs now — its size, raised by a failed check.
+try { db.prepare('SELECT tier FROM goal_pilots LIMIT 1').get(); } catch { db.exec("ALTER TABLE goal_pilots ADD COLUMN tier TEXT NOT NULL DEFAULT ''"); }
+try { db.prepare('SELECT tier_log FROM goal_pilots LIMIT 1').get(); } catch { db.exec("ALTER TABLE goal_pilots ADD COLUMN tier_log TEXT NOT NULL DEFAULT '[]'"); }
+// Mission Briefing: above the MVP cut line (lib/briefing.ts; read by the roadmap chart).
+try { db.prepare('SELECT mvp FROM goals LIMIT 1').get(); } catch { db.exec('ALTER TABLE goals ADD COLUMN mvp INTEGER NOT NULL DEFAULT 0'); }
 // ── QA SECTION (docs/plans/qa-section.md, lib/qa/) ─────────────────────────────────────────
 // Tests a web app with no hand-written scripts. Targets are the apps under test; tests are
 // plain-language sentences with a cached action list NeonCore replays itself (zero AI calls); a

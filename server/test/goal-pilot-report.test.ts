@@ -79,8 +79,8 @@ async function runningPilot(templates: string[]) {
   const repo = `/tmp/rep-repo-${++n}`;
   const agent = cartridge(repo);
   const c = await call('POST', '/api/goal-pilots', {
-    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
-    intake: { goal: 'Add expenses <tracking> & "profit"', context: 'c', workType: 'feature', done: 'd', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent,
+    // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; the full-pipeline lane at size large is the only one the planner designs (test/fast-lane.test.ts, lib/feature-tiers.ts).
+    intake: { goal: 'Add expenses <tracking> & "profit"', context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: agent,
   });
   const pilotId = c.json.pilot.id as string;
   await call('POST', `/api/goal-pilots/requests/${rid(pilotId)}/submit`, { result: { status: 'questions', questions: [{ id: 'cur', text: 'Currency?', options: ['USD', 'Per expense'], suggested: 'USD' }] } });
@@ -237,8 +237,8 @@ test('a pipeline cancelled part-way can still get a report of what ran; one wher
 
   const repo = '/tmp/rep-nothing';
   const planner = cartridge(`${repo}-planner`);
-  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; a new feature now defaults to the fast lane (test/fast-lane.test.ts).
-  const c = await call('POST', '/api/goal-pilots', { intake: { goal: 'G', context: 'c', workType: 'feature', done: 'd', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: planner });
+  // lane: 'pipeline' — this file exercises the explicit, planner-staged pipeline; the full-pipeline lane at size large is the only one the planner designs (test/fast-lane.test.ts, lib/feature-tiers.ts).
+  const c = await call('POST', '/api/goal-pilots', { intake: { goal: 'G', context: 'c', workType: 'feature', done: 'd', size: 'large', involvement: 'balanced', lane: 'pipeline' }, plannerAgentId: planner });
   assert.equal((await call('POST', `/api/goal-pilots/${c.json.pilot.id}/report`)).status, 409);
   assert.equal((await call('GET', `/api/goal-pilots/${c.json.pilot.id}/report/html`)).status, 404);
 });

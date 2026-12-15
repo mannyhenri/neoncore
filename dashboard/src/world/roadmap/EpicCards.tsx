@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import type { RoadmapChart, RoadmapEpic, RoadmapFeature } from '../../types';
 import { STAGE_COLOUR, type EpicStage } from './routeLayout';
 import { EpicQaControls } from '../../components/EpicQaControls';
+import { EpicRunControls } from '../../components/EpicRunControls';
 
 export const CARD_STATE: Record<EpicStage, string> = { commended: 'Done', delivered: 'Done', 'under-way': 'Under way', late: 'Late', blocked: 'Waiting', planned: 'Planned' };
 const FEATURE_WORD: Record<RoadmapFeature['state'], string> = { delivered: 'done', 'under-way': 'under way', planned: 'planned', late: 'late' };
@@ -122,6 +123,7 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                     </div>
                   </div>
                 </div>
+                <div className="mt-3" onClick={(ev) => ev.stopPropagation()}><EpicRunControls epic={e} onChanged={onQaChanged} /></div>
                 <div className="mt-3 flex items-center justify-end gap-1.5 flex-wrap" onClick={(ev) => ev.stopPropagation()}>
                   {e.nextUp && <button data-epic-start={e.id} onClick={() => onStart(e.nextUp!)} className="mr-auto h-9 px-3 rounded-[9px] text-[12px] font-semibold text-neon-200 hover:text-white">Start next ▸</button>}
                   <button data-epic-left aria-label={`Move ${e.name} earlier`} disabled={busy || i === 0} onClick={() => move(i, -1)} className="w-10 h-9 rounded-[9px] border border-white/[0.14] text-gray-200 disabled:opacity-30">←</button>
@@ -141,6 +143,7 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                           className={`w-full flex items-center gap-3 h-11 px-3 rounded-[10px] border text-left ${selectedFeature === f.id ? 'border-[#3FB4FF] bg-[rgba(20,70,130,0.45)]' : 'border-white/[0.08] bg-[rgba(10,18,36,0.7)] hover:border-white/20'}`}>
                           <span aria-hidden="true" className="text-gray-600 tracking-[-0.2em] cursor-grab">⋮⋮</span>
                           <span className={`flex-1 min-w-0 truncate font-mono text-[13px] tracking-[0.12em] uppercase ${f.state === 'delivered' ? 'text-gray-300' : 'text-gray-100'}`}>{f.name}</span>
+                          {f.mvp && <span data-feature-mvp title="In the MVP (Mission Briefing cut line)" className="shrink-0 px-1.5 rounded-full text-[10px] font-bold tracking-[0.12em] border border-amber-300/60 text-amber-200">MVP</span>}
                           <span data-feature-word className={`shrink-0 text-[12px] ${f.state === 'delivered' ? 'text-emerald-300' : f.state === 'late' ? 'text-[#FF8A3D]' : waits ? 'text-amber-200' : f.state === 'under-way' ? 'text-neon-300' : 'text-gray-400'}`}>{word}</span>
                         </button>
                       </li>

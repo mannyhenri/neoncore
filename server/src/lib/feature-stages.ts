@@ -23,8 +23,12 @@ export const NOT_PER_FEATURE: Record<string, string> = {
   'CE: Phase 6 — Ship': 'NeonCore opens the PR, merges it and cleans up when the feature is marked done',
 };
 
-/** A separate review stage only for a LARGE feature: NeonCore's own checks cover the rest. */
-export const LARGE_ONLY: readonly string[] = ['CE: Phase 4 — Review', 'Engineering Architecture Review'];
+/**
+ * Only for a LARGE feature: a separate review stage (NeonCore's own checks cover the rest), and the
+ * CEO and engineering plan reviews (CE: Phase 2 — Plan runs /plan-ceo-review and /plan-eng-review;
+ * a small or medium feature's build plans in one step — lib/feature-tiers.ts).
+ */
+export const LARGE_ONLY: readonly string[] = ['CE: Phase 4 — Review', 'Engineering Architecture Review', 'CE: Phase 2 — Plan', 'Product Strategy Session'];
 
 /** Steps every feature stage leaves out, whatever its template: NeonCore does them itself. */
 export const FEATURE_AUTO_SKIPS: readonly string[] = ['Open PR'];
@@ -33,7 +37,9 @@ export const FEATURE_AUTO_SKIPS: readonly string[] = ['Open PR'];
 export function featureStageProblem(template: string, size: FeatureSize | string | undefined): string {
   if (NOT_PER_FEATURE[template]) return NOT_PER_FEATURE[template];
   if (LARGE_ONLY.includes(template) && size !== 'large') {
-    return `a separate review stage is for a large feature — NeonCore checks the locked tests after every stage and reviews the checklist itself (this one is ${size || 'medium'})`;
+    return /Phase 2|Strategy/.test(template)
+      ? `the CEO and engineering plan reviews are for a large feature — a ${size || 'medium'} one plans in its build step (this one is ${size || 'medium'})`
+      : `a separate review stage is for a large feature — NeonCore checks the locked tests after every stage and reviews the checklist itself (this one is ${size || 'medium'})`;
   }
   return '';
 }

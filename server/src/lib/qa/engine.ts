@@ -21,6 +21,7 @@ import { completeRequest, dispatchRequest, failRequest, getRequest, onQaRequestF
 import { authorPrompt, explorePrompt, repairPrompt } from './prompts.js';
 import { qaRunner, runDir } from './runner.js';
 import { generateFromJourneys } from './recorder.js';
+import { ensureApp } from './app-start.js';
 import { QaError, RUN_KINDS, type QaAction, type RunKind, type RunnerResult, type RunnerSpec } from './types.js';
 
 const nowIso = () => new Date().toISOString();
@@ -48,12 +49,16 @@ export function startRun(body: { targetId?: unknown; kind?: unknown; testIds?: u
   const run = insertRun(target.id, kind, testIds, String(body.goal ?? ''), target.agentId);
   if (kind === 'explore') {
     updateRun(run.id, { status: 'waiting' });
-    dispatchRequest({ runId: run.id, kind: 'explore', agentId: target.agentId, prompt: (id) => explorePrompt(id, target, run.goal) });
+    const ask = () => dispatchRequest({ runId: run.id, kind: 'explore', agentId: target.agentId, prompt: (id) => explorePrompt(id, target, run.goal) });
+    // The app first (lib/qa/app-start.ts): the cartridge is asked to explore only once it answers.
+    // A target QA does not start asks at once, as it always did.
+    if (target.startCommand) void advanceRun(run.id, async () => { await ensureApp(target); ask(); });
+    else ask();
   } else if (kind === 'generate') {
     const out = generateFromJourneys(target.id, Number(body.limit) || 5);
     updateRun(run.id, { status: 'completed', finishedAt: nowIso(), summary: `${out.created.length} test(s) generated from ${out.journeys} journey(s)` });
   } else {
-    void advanceRun(run.id);
+    void advanceRun(run.id, () => ensureApp(target));
   }
   return getRun(run.id)!;
 }

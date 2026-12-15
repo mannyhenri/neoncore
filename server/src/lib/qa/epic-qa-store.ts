@@ -3,9 +3,9 @@
  * The run itself is lib/qa/epic-acceptance.ts; this module only reads and writes the database, so
  * roadmap.ts and goal-pilot-runner.ts can ask it questions without importing the runner.
  *
- *   epic finished ──► run (in the repo) ──► passed · failed · error · no-tests
+ *   epic finished ──► run (in the repo) ──► passed · failed · error · unverified
  *        │                                     │
- *        │                     Passed QA ✓ allowed only on passed / no-tests (epicQaBlock)
+ *        │                     Passed QA ✓ allowed only on passed — never on unverified (epicQaBlock)
  *        ▼
  *   next epic's workflow stages wait until this epic passed QA (epicOrderWait)
  *
@@ -42,8 +42,14 @@ db.prepare("UPDATE epic_qa_runs SET status = 'error', error = 'The server restar
 
 export const MAX_COMMAND_CHARS = 400;
 
-export type EpicRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'no-tests';
-export const EPIC_RUN_STATUSES: readonly EpicRunStatus[] = ['running', 'passed', 'failed', 'error', 'no-tests'];
+/**
+ * `unverified`: NOT VERIFIED — nothing was checked, or a feature of the epic has no check of its own
+ * and no passing QA command covers it. It never passes QA (NeonCore 2.0, "Make QA trustworthy"):
+ * an epic with no tests used to pass. `no-tests` is the same verdict, written by runs before that.
+ */
+export type EpicRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'unverified' | 'no-tests';
+export const EPIC_RUN_STATUSES: readonly EpicRunStatus[] = ['running', 'passed', 'failed', 'error', 'unverified', 'no-tests'];
+export const isUnverified = (s: EpicRunStatus): boolean => s === 'unverified' || s === 'no-tests';
 
 /** One thing a run checked. */
 export type EpicCheckKind = 'test' | 'command' | 'qa-command' | 'tamper' | 'checklist';
@@ -201,6 +207,7 @@ export function epicQaBlock(epicId: string): string | null {
   if (!run) return 'QA has not run since the epic finished — run QA first.';
   if (run.status === 'running') return 'QA is still running.';
   if (run.status === 'error') return `QA could not run: ${run.error || 'unknown error'} — fix that, then run QA again.`;
+  if (isUnverified(run.status)) return `Not verified: ${run.summary || 'QA had nothing to run.'}`;
   if (run.status === 'failed') {
     const failing = run.checks.filter((c) => !c.passed);
     const names = failing.slice(0, 3).map((c) => [c.feature, c.criterionId || c.kind].filter(Boolean).join(' ')).join(', ');
@@ -221,6 +228,8 @@ export interface EpicQaRunSummary {
   failing: { feature: string; criterionId: string; kind: EpicCheckKind; text: string }[];
   /** Why Passed QA is not allowed — null when it is. */
   blockedReason: string | null;
+  /** The run in a sentence — and, when it failed, which features were sent back to be fixed (lib/qa/fix-loop.ts). */
+  summary: string;
 }
 
 export function epicQaRunSummary(epicId: string): EpicQaRunSummary | null {
@@ -230,6 +239,7 @@ export function epicQaRunSummary(epicId: string): EpicQaRunSummary | null {
     id: run.id, status: run.status, passing: run.passing, total: run.total, at: run.startedAt, finishedAt: run.finishedAt,
     failing: run.checks.filter((c) => !c.passed).map((c) => ({ feature: c.feature, criterionId: c.criterionId, kind: c.kind, text: c.text })),
     blockedReason: epicQaBlock(epicId),
+    summary: run.summary,
   };
 }
 

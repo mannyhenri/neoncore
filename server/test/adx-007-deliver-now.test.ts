@@ -229,7 +229,9 @@ test('deliverNow on a cartridge whose SESSION HAS EXITED does not claim the inbo
 test('all eight guardBusy call sites are still there', () => {
   // 7 → 8 with the Goal Pilot planner request (lib/goal-pilot-runner.ts, dispatchPlannerRequest),
   // which queues as its own `goal-pilot` kind. 8 → 9 with "Generate with AI" (routes/projects.ts,
-  // the project-import request to a cartridge, V6 drop). A count that changes must change on purpose.
+  // the project-import request to a cartridge, V6 drop). 9 → 10 with lib/dispatch-request.ts, the one
+  // dispatcher Mission Briefing, Blueprint Bay mockups and "Break this epic into features" share.
+  // A count that changes must change on purpose.
   const walk = (d: string, out: string[] = []): string[] => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
@@ -242,7 +244,7 @@ test('all eight guardBusy call sites are still there', () => {
     if (f.endsWith('queue-if-busy.ts')) continue;
     sites += [...fs.readFileSync(f, 'utf8').matchAll(/guardBusy\(/g)].length;
   }
-  assert.equal(sites, 9, `expected 9 guardBusy call sites, found ${sites}`);
+  assert.equal(sites, 10, `expected 10 guardBusy call sites, found ${sites}`);
 });
 
 /* ── Open question 4 ─────────────────────────────────────────────────────── */

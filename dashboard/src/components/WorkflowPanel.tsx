@@ -71,6 +71,8 @@ const TEMPLATE_CATEGORY: Record<string, TemplateTab> = {
   'Epic: Two Repos':                'development',
   'CE Develop and Optimize':        'development',
   'CE: Phase 3 — Implement':        'development',
+  'Feature: Build':                 'development',
+  'Feature: Plan & Build':          'development',
   'QA Testing Guide':               'quality',
   'Feature Validation':             'quality',
   'Super QA':                       'quality',

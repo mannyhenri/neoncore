@@ -15,15 +15,18 @@ export function blankTarget(): Omit<QaTarget, 'id'> {
   return {
     projectId: '', name: '', baseUrl: '', allowHosts: [], denyActions: [...DEFAULT_DENY],
     credentialsEnv: {}, productionAllowed: false, budgets: { steps: 60, minutes: 15 }, agentId: '',
+    startCommand: '', startDir: '', startWaitSec: 60,
   };
 }
 
 const splitList = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
 const hostOf = (url: string) => { try { return new URL(url).host; } catch { return ''; } };
 
-export function TargetSettings({ initial, agents, onSave, onCancel }: {
+export function TargetSettings({ initial, agents, projects = [], onSave, onCancel }: {
   initial: QaTarget | Omit<QaTarget, 'id'>;
   agents: Agent[];
+  /** The projects it can be linked to: its features' acceptance criteria are QA'd against this app. */
+  projects?: { id: string; name: string }[];
   onSave: (t: Omit<QaTarget, 'id'> & { id?: string }) => Promise<void> | void;
   onCancel?: () => void;
 }) {
@@ -43,7 +46,7 @@ export function TargetSettings({ initial, agents, onSave, onCancel }: {
     if (baseHost && !allowHosts.includes(baseHost)) allowHosts.unshift(baseHost);
     const credentialsEnv: Record<string, QaCredentialEnv> = {};
     for (const c of creds) if (c.role.trim() && c.user && c.pass) credentialsEnv[c.role.trim()] = { user: c.user, pass: c.pass };
-    return onSave({ ...t, name: t.name.trim(), allowHosts, denyActions: splitList(deny), credentialsEnv });
+    return onSave({ ...t, name: t.name.trim(), allowHosts, denyActions: splitList(deny), credentialsEnv, startCommand: t.startCommand.trim(), startDir: t.startDir.trim() });
   };
 
   const field = (label: string, el: React.ReactNode, hint?: string) => (
@@ -59,6 +62,13 @@ export function TargetSettings({ initial, agents, onSave, onCancel }: {
       <div className="grid md:grid-cols-2 gap-3">
         {field('Name', <input className={INPUT} value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} placeholder="Demo app" />)}
         {field('Base URL', <input className={INPUT} value={t.baseUrl} onChange={(e) => setT({ ...t, baseUrl: e.target.value })} placeholder="http://localhost:4061" />)}
+        {field('Project', (
+          <select className={`${INPUT} glass-input`} value={t.projectId} onChange={(e) => setT({ ...t, projectId: e.target.value })} aria-label="Project">
+            <option value="">No project</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {t.projectId && !projects.some((p) => p.id === t.projectId) && <option value={t.projectId}>{t.projectId}</option>}
+          </select>
+        ), 'Its features are QA\'d against this app when their epic is finished, and QA starts the app in its main repo.')}
         {field('Allowed hosts', <input className={INPUT} value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder="localhost:4061, staging.example.com" />, 'The browser never opens anything else. The base URL\'s host is always included.')}
         {field('Never do (deny-list)', <input className={INPUT} value={deny} onChange={(e) => setDeny(e.target.value)} />, 'Buttons whose name matches are refused unless a run explicitly allows destructive actions.')}
         {field('Cartridge that does the AI work', (
@@ -85,6 +95,17 @@ export function TargetSettings({ initial, agents, onSave, onCancel }: {
         ))}
         {badEnv && <div className="text-[12px] text-red-200">A variable name is letters, digits and underscores, e.g. QA_SUPERVISOR_PASS.</div>}
         <button className={BTN_GHOST} onClick={() => setCreds([...creds, { role: '', user: '', pass: '' }])}>+ Add a login</button>
+      </div>
+
+      {/* QA STARTS THE APP (server lib/qa/app-start.ts): only when the base URL does not answer, and stopped after. */}
+      <div data-qa-start-app className="space-y-2">
+        <div className="text-[12px] text-gray-400">Starting the app — when the base URL does not answer at the start of a run, QA runs this on this machine, waits for the URL, and stops it after. An app that is already up is used and never stopped.</div>
+        <div className="grid md:grid-cols-[2fr_2fr_1fr] gap-3">
+          {field('Start command', <input className={`${INPUT} font-mono`} aria-label="Start command" value={t.startCommand} placeholder="npm run dev" onChange={(e) => setT({ ...t, startCommand: e.target.value.replace(/[\r\n]/g, '') })} />)}
+          {field('Start in folder', <input className={`${INPUT} font-mono`} aria-label="Start in folder" value={t.startDir} placeholder="The project's main repo" onChange={(e) => setT({ ...t, startDir: e.target.value })} />)}
+          {field('Wait (seconds)', <input className={INPUT} type="number" min={1} max={600} aria-label="Seconds to wait for it" value={t.startWaitSec}
+            onChange={(e) => setT({ ...t, startWaitSec: Math.min(600, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />)}
+        </div>
       </div>
 
       <label className="flex items-center gap-2 text-[13px] text-gray-300">

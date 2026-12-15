@@ -39,6 +39,18 @@ describe('featureStatus', () => {
     expect(s.label).toBe('Running · 1/4');
   });
 
+  // NeonCore 2.0 §3/§7: a SMALL feature runs fewer stages (one or two), and the gauges must read it
+  // as the stages it has — never a fixed four. Every stage count a tier can have × every point in it.
+  it('a pipeline of ANY length: the gauge is the stages it has, from none done to all done', () => {
+    for (let total = 1; total <= 16; total++) for (let done = 0; done <= total; done++) {
+      const s = featureStatus(pilot('running', { stagesDone: done, stagesTotal: total }));
+      expect(s.progress, `${done}/${total}`).toBe(done / total);
+      expect(s.label).toBe(`Running · ${done}/${total}`);
+    }
+    expect(featureStatus(pilot('running', { stagesDone: 0, stagesTotal: 0 })).progress, 'no stages yet: no gauge').toBeNull();
+    expect(featureStatus(pilot('completed', { stagesDone: 1, stagesTotal: 1 })).progress).toBe(1);
+  });
+
   it('every tone has a Night Glass pill and dot (no old purple)', () => {
     for (const t of ['idle', 'working', 'you', 'bad', 'done'] as FeatureTone[]) {
       expect(TONE_PILL[t]).toBeTruthy();

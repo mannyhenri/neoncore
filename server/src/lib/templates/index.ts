@@ -15,6 +15,7 @@ import { seedReviews } from './reviews.js';
 import { seedCompoundEngineering } from './compound-engineering.js';
 import { seedPrConflicts } from './pr-conflicts.js';
 import { seedFastLane, FAST_LANE_TEMPLATE } from './fast-lane.js';
+import { seedFeatureBuilds } from './feature.js';
 
 /**
  * The standard templates, by name. Exported so the id-stability test iterates the real
@@ -25,7 +26,7 @@ import { seedFastLane, FAST_LANE_TEMPLATE } from './fast-lane.js';
 // (the executor falls back to `description || name`). They looked like the real templates in the
 // picker, which is most of why the list read as convoluted. Both are in `deprecatedNames` below
 // so they are deleted from existing databases too, not merely unlisted.
-export const STANDARD_TEMPLATE_NAMES = ['Confer', 'QA Testing Guide', 'Release Documentation', 'Bug Hunter', 'Feature Validation', 'Deep Research', 'Jira Tasks Validation', 'Epic: Task by Task', 'CE Develop and Optimize', 'Epic: Two Repos', 'Product Strategy Session', 'Engineering Architecture Review', 'Super QA', 'Bug Investigation', 'CE: Phase 2 — Plan', 'CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'CE: Phase 5 — QA', 'CE: Phase 6 — Ship', 'CE: Phase 7 — Compound', 'Resolve PR Conflicts', FAST_LANE_TEMPLATE] as const;
+export const STANDARD_TEMPLATE_NAMES = ['Confer', 'QA Testing Guide', 'Release Documentation', 'Bug Hunter', 'Feature Validation', 'Deep Research', 'Jira Tasks Validation', 'Epic: Task by Task', 'CE Develop and Optimize', 'Epic: Two Repos', 'Product Strategy Session', 'Engineering Architecture Review', 'Super QA', 'Bug Investigation', 'CE: Phase 2 — Plan', 'CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'CE: Phase 5 — QA', 'CE: Phase 6 — Ship', 'CE: Phase 7 — Compound', 'Resolve PR Conflicts', 'Feature: Build', 'Feature: Plan & Build', FAST_LANE_TEMPLATE] as const;
 
 /**
  * Templates launched WITHOUT the auto-added Work Standard Check (workflows.standard_gate = 'off').
@@ -44,6 +45,11 @@ export const NO_STANDARD_GATE_TEMPLATES = [
   // Changes code, but is verified by what NeonCore runs itself — the locked acceptance tests and
   // the suite step — so the audit step would be a second, slower opinion on the same thing.
   FAST_LANE_TEMPLATE,
+  // A small and a medium feature's build (lib/feature-tiers.ts): they do change code, but NeonCore
+  // runs the locked acceptance tests itself after the stage, the build step still files its Work
+  // Standard report (the Stop hook refuses a "done" without verification), and the checklist is
+  // reviewed independently. "Verify once": the check here would be one more verification of one step.
+  'Feature: Build', 'Feature: Plan & Build',
 ] as const;
 
 /**
@@ -156,6 +162,7 @@ export function runStandardTemplateSeed(db: DatabaseType): void {
   seedCompoundEngineering(kit);
   seedPrConflicts(kit);
   seedFastLane(kit);
+  seedFeatureBuilds(kit);
 
   const noGate = db.prepare("UPDATE workflows SET standard_gate = 'off' WHERE name = ? AND template_id IS NULL");
   for (const name of NO_STANDARD_GATE_TEMPLATES) noGate.run(name);

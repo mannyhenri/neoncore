@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 
 const data = vi.hoisted(() => ({ runs: [] as unknown[], rate: null as Record<string, unknown> | null }));
 vi.mock('../../../lib/api', () => ({ api: {
@@ -142,10 +145,17 @@ describe('the quartermaster (Tasks)', () => {
 });
 
 describe('every deck', () => {
+  // NeonCore 2.0, "Keep the game": "Put QA on the bridge with the rest."
+  it('QA is on the bridge with the rest: a deck, and its page in the console frame', () => {
+    expect([...DECK_VIEWS]).toEqual(['projects', 'workflows', 'tasks', 'tokens', 'qa']);
+    const app = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../App.tsx'), 'utf8');
+    expect(app).toMatch(/<div className="bridge-panel bridge-console[^"]*"><QaPage /);
+  });
+
   it.each(DECK_VIEWS.map((v) => ({ v })))('$v: is inside the .bridge scope, and its figure is a drawn sheet or nothing', async ({ v }) => {
     expect(deckProps(v).className).toBe('bridge');
-    const sheetName = { projects: 'captain', workflows: 'engineer', tokens: 'core', tasks: 'quartermaster' }[v];
-    const sheet = DECK_ART.sheets[sheetName];
+    const sheetName = ({ projects: 'captain', workflows: 'engineer', tokens: 'core', tasks: 'quartermaster', qa: '' } as Record<string, string>)[v];
+    const sheet = sheetName ? DECK_ART.sheets[sheetName] : null;
     if (sheet) {
       expect(deckProps(v).style?.backgroundImage ?? '').toContain('/world/bridge/');
       for (const r of Object.values(sheet.rows)) expect(r.frames).toBeGreaterThanOrEqual(2);

@@ -258,7 +258,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
               Beside the list, the project's Spec shows every feature's intent next to what was verified;
               the Roadmap is a route of epics and a To do / In Progress / QA / Done board (drag features between columns) with a
               shareable page; the Changelog gets an entry each time a feature is marked done; Architecture
-              holds how the product is built. For a codebase new to NeonCore, ✦ Generate with AI has a
+              holds how the product is built. For a codebase new to NeonCore, ✦ Refresh from code has a
               cartridge write the architecture, the existing features with their specs, the changelog from
               git and the backlog — you review before anything is kept. All of it can be published into the
               repo as docs/product/ and kept in sync.

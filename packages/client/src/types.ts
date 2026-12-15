@@ -721,6 +721,10 @@ export interface GoalPilot {
   id: string;
   goalId: string;
   goalName: string;
+  /** The process it runs: its size, the tier it runs now (raised by a failed check), and what that tier does. */
+  process?: { size: string; tier: string; summary: string };
+  /** Each time a failed check moved it up a tier, and why. */
+  tierLog?: { from: string; to: string; reason: string; at: string }[];
   /** The project the feature belongs to ('' for an old-style goal not filed under one). */
   projectId?: string;
   projectName?: string;
@@ -857,6 +861,8 @@ export interface Goal {
   doneAt?: string;
   /** Where the person placed it on the board: '' = where its state puts it, else 'todo' | 'progress' | 'qa'. */
   roadmapLane?: '' | 'todo' | 'progress' | 'qa';
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp?: boolean;
   /** Its capability group on the spec: '<group> · <sub-area>', '<group>', or '' (unsorted). */
   area?: string;
   /** Where the feature's pipeline stands (its latest pilot); null when it was never started. */
@@ -933,6 +939,10 @@ export interface Project {
   archivedAt?: string;
   /** The command that proves each epic as a whole (the phase gate); an epic may override it. */
   qaCommand?: string;
+  /** The next epic's features wait until this one passes QA (opt-in). */
+  epicQaGate?: boolean;
+  /** THE PLAN, IN THE REPO: kept in <repo>/neoncore/ (lib/plan-sync.ts). */
+  planSync?: { enabled: boolean; dir: string; syncedAt: string; error: string };
   id: string;
   goalId: string | null;
   goalName?: string;
@@ -955,6 +965,8 @@ export interface Project {
   architecture?: string;
   /** The project has an architecture page (served at /docs/architecture?format=html, shown in the Architecture tab). */
   hasArchitecturePage?: boolean;
+  /** The planner notes changed since the architecture page was drawn from them. */
+  architecturePageStale?: boolean;
   /** Rewrite docs/product/ in the main repo whenever a feature changes. */
   docsAutoPublish?: boolean;
   /** When docs/product/ was last written ('' = never), and why the last attempt failed. */
@@ -1495,6 +1507,8 @@ export type RoadmapFeatureState = 'planned' | 'under-way' | 'delivered' | 'late'
 export interface RoadmapFeature {
   id: string;
   name: string;
+  /** Above the MVP cut line a Mission Briefing set. */
+  mvp?: boolean;
   slug: string;
   state: RoadmapFeatureState;
   /** '' when it is in no epic. */
@@ -1544,6 +1558,8 @@ export interface RoadmapEpic {
   progress: { done: number; total: number };
   /** The earliest feature of this epic that can start now, or null — always null while the epic is blocked. */
   nextUp: string | null;
+  /** Start epic: its next-up feature starts by itself when none is in progress. */
+  run?: { running: boolean; note: string };
   /** YYYY-MM-DD the epic is due; '' or absent when it has none. */
   targetDate?: string;
   /** Epics of this project it waits on. */
@@ -1638,7 +1654,7 @@ export interface DesignPublished { version: number; at: string; repos: DesignRep
 
 
 /** Project rewards (server lib/project-rewards.ts): thresholds a project's own counts have passed. */
-export type RewardFamilyId = 'features' | 'epics' | 'releases' | 'bugs' | 'qa' | 'clean' | 'streak' | 'ontime' | 'fastfix' | 'commend';
+export type RewardFamilyId = 'features' | 'epics' | 'releases' | 'bugs' | 'qa' | 'clean' | 'streak' | 'ontime' | 'fastfix' | 'commend' | 'briefing' | 'mvp' | 'firsttry';
 export interface RewardFamily {
   id: RewardFamilyId; label: string; count: number;
   tiers: { threshold: number; earned: boolean; label: string; /** A medal with a name of its own (commendations). */ name?: string }[];
@@ -1665,7 +1681,7 @@ export interface ThemesList { active: string; activeBase: string; builtIn: { id:
 /** Something waiting on the person right now (server lib/needs-you.ts). Gone when its state changes. */
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed';
 export interface NeedsYouItem {
   key: string;
   kind: NeedsYouKind;
@@ -1680,7 +1696,8 @@ export interface NeedsYouItem {
 
 // ── Epic QA for any project (server lib/qa/epic-acceptance.ts, epic-qa-store.ts) ──
 
-export type EpicQaRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'no-tests';
+/** `unverified` (and the older `no-tests`): nothing checked a feature of the epic — it never passes QA. */
+export type EpicQaRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'unverified' | 'no-tests';
 export type EpicQaCheckKind = 'test' | 'command' | 'qa-command' | 'tamper' | 'checklist';
 
 /** What a roadmap epic carries: its QA run for the current finish, short. */
@@ -1695,6 +1712,8 @@ export interface EpicQaRunSummary {
   failing: { feature: string; criterionId: string; kind: EpicQaCheckKind; text: string }[];
   /** Why Passed QA is not allowed — null when it is. */
   blockedReason: string | null;
+  /** The run in a sentence — when it failed, which features were sent back to be fixed. */
+  summary?: string;
 }
 
 export interface EpicQaCheck {
@@ -1737,4 +1756,30 @@ export interface BlockedHold {
   /** The agent that reported it. */
   by: string;
   at: string;
+}
+
+// ── Mission Briefing (idea → feature list) ────────────────────────────────────
+export type BriefingStatus = 'asking' | 'answering' | 'vision' | 'planned' | 'launched' | 'failed' | 'cancelled';
+export interface BriefingQuestion { id: string; topic: string; text: string; why: string; suggested: string }
+export interface BriefingAnswer { value: string; delegated: boolean }
+export interface BriefingRound { questions: BriefingQuestion[]; answers: Record<string, BriefingAnswer> }
+export interface Briefing {
+  id: string; projectId: string; agentId: string; idea: string; status: BriefingStatus;
+  rounds: BriefingRound[]; visionDoc: string; message: string; writeNow: boolean;
+  importId: string; mvp: string[]; error: string; createdAt: string; updatedAt: string;
+}
+
+// ── Blueprint Bay (mockups) ───────────────────────────────────────────────────
+export type MockupStatus = 'pending' | 'ready' | 'approved' | 'skipped' | 'failed' | 'superseded';
+export interface MockupSummary {
+  id: string; goalId: string; projectId: string; agentId: string; status: MockupStatus; round: number;
+  feedback: string; pagePath: string; canvasUrl: string; notes: string; error: string;
+  createdAt: string; completedAt: string; decidedAt: string; hasHtml: boolean;
+}
+export interface Mockup extends Omit<MockupSummary, 'hasHtml'> { html: string }
+export interface MockupComparison {
+  id: string; goalId: string; mockupId: string; runId: string; pageUrl: string;
+  hasMockupShot: boolean; hasPageShot: boolean; error: string; createdAt: string;
+  /** How alike the built page is to the blueprint, 0–1 (-1 = not measured), and the verdict for it. */
+  similarity: number; verdict: 'matches' | 'partly' | 'different' | ''; hasDiffShot: boolean;
 }

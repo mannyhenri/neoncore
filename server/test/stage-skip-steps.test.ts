@@ -95,8 +95,9 @@ test('a pilot stage combines its planned skips with the automatic ones, and its 
     { ...base, id: 's1', position: 0, key: 's1', template: 'Super QA', title: 'Live run', skipSteps: ['Security Review'] },
     { ...base, id: 's2', position: 1, key: 's2', template: 'CE: Phase 7 — Compound', title: 'Compound', skipSteps: [] },
   ] as unknown as PilotStage[];
-  assert.deepEqual(stageSkips(stages[0], stages), ['Security Review', 'Notify', 'Open PR', 'Capture Learnings']);
-  assert.deepEqual(stageSkips(stages[1], stages), ['Notify', 'Open PR']);
+  // + Build Summary: the stage's completion report is its one report (lib/feature-tiers.ts duplicateSkips).
+  assert.deepEqual(stageSkips(stages[0], stages), ['Security Review', 'Notify', 'Open PR', 'Capture Learnings', 'Build Summary']);
+  assert.deepEqual(stageSkips(stages[1], stages), ['Notify', 'Open PR', 'Build Summary']);
   const pilot = { id: 'p', goalId: 'none', plan: null, rounds: [], workspace: null } as unknown as GoalPilot;
   assert.match(buildStageContext(pilot, stages[0], stages), /Left out of this run\nSecurity Review/);
 });
