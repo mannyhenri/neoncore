@@ -40,6 +40,7 @@ import { featureFilesBlock } from './feature-files.js';
 import { mockupGate, mockupStageContext } from './mockups.js';
 import { TIER_PROCESS, tierOf, sizeOf, tierProposal, duplicateSkips } from './feature-tiers.js';
 import { createFeatureWorkspace, launchWorkspaceCartridges, openFeaturePRs, mergeFeaturePRs, syncMergedWorkspaces } from './feature-workspace.js';
+import { recordInPlace, inPlaceToShip, shipInPlace } from './in-place-ship.js';
 import { cartridgeExists } from './cartridge-exists.js';
 import { agentIdForRepoAndType, normalizeRepoPath, setProjectCartridges, getProjectCartridges } from './resolve-agent.js';
 import { mainRepoOf } from './worktree.js';
@@ -858,6 +859,8 @@ export function advancePilot(pilotId: string): void {
         db.prepare(`UPDATE goal_pilots SET phase = 'completed', completed_at = ?, attention = '', updated_at = ? WHERE id = ?`)
           .run(nowIso(), nowIso(), pilot.id);
         console.log(`[goal-pilot] ${pilot.id.slice(0, 8)} completed all ${stages.length} stage(s)`);
+        // Built in the project's own checkout: remember its branch, so done ships it (lib/in-place-ship.ts).
+        try { recordInPlace(pilot.id); } catch (err) { console.warn('[goal-pilot] could not record the in-place branch:', err); }
         finishWithReport(pilot.id);
         return;
       }
@@ -999,6 +1002,7 @@ export async function openPrsAndTell(pilotId: string): Promise<void> {
  */
 export async function shipOnDone(goalId: string): Promise<void> {
   const pilot = pilotsForGoal(goalId).find((p) => p.workspace && !p.workspace.cleanedAt);
+  if (!pilot) { await shipInPlaceAndTell(goalId); return; }
   if (!pilot || pilot.phase === 'running' || pilot.phase === 'paused') return;
   try {
     let ws = pilot.workspace!;
@@ -1016,6 +1020,24 @@ export async function shipOnDone(goalId: string): Promise<void> {
     await mergeAndTell(pilot.id);
   } catch (err) {
     console.error(`[goal-pilot] shipping ${pilot.id.slice(0, 8)} on done failed:`, err);
+  }
+}
+
+/** Built in the project's own checkout on a branch: the same rule — PR, merged — and said. */
+async function shipInPlaceAndTell(goalId: string): Promise<void> {
+  const todo = inPlaceToShip(goalId);
+  if (!todo) return;
+  try {
+    const ip = await shipInPlace(todo.pilotId);
+    if (!ip) return;
+    emitPilotUpdate(todo.pilotId);
+    if (ip.mergedAt) {
+      announcePilot(todo.pilotId, 'merged', `merged into ${ip.base}`, `${ip.pr?.url ?? ip.branch} merged; the ${ip.branch} branch is deleted.`, 'info');
+    } else if (ip.error) {
+      announcePilot(todo.pilotId, 'merge-blocked', 'not merged yet — your decision', `${ip.branch}: ${ip.error}. Resolve it and merge ${ip.pr?.url ?? 'the PR'} on GitHub.`, 'action');
+    }
+  } catch (err) {
+    console.error(`[goal-pilot] shipping ${todo.pilotId.slice(0, 8)} in place failed:`, err);
   }
 }
 
