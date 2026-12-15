@@ -119,7 +119,11 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
       if (s.status === 'review') {
         out.push(s.kind === 'review'
           ? item('checklist', 'Confirm or overrule the reviewer\'s checklist verdicts.')
-          : item('tests', contract?.feedback ? `The acceptance tests were not locked: ${contract.feedback}` : 'Review the acceptance tests and approve them.'));
+          // Say WHY they are waiting: a stopped lock names the tests and the choice (approve anyway or ask
+          // for changes) — "review them" alone sent the person to a button that only stops again.
+          : item('tests', contract?.approval?.blocked ? `The acceptance tests were not locked: ${contract.approval.blocked}`
+            : contract?.approval ? 'The acceptance tests are being run before they lock.'
+              : 'Review the acceptance tests and approve them.'));
       } else if (s.status === 'waiting' && s.waitReason) {
         out.push(item('cartridge', s.waitReason, { key: `${pilot.id}:cartridge:${s.id}` }));
       } else if (s.status === 'running' && s.runId && pilot.phase === 'running') {

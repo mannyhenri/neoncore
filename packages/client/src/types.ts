@@ -512,6 +512,8 @@ export interface PilotCriterion {
   verify: VerifyMethod;
   /** verify "command" only: one command from the repo root; it passes when it exits 0. */
   command?: string;
+  /** verify "test" only: describes what already works — its test must PASS before any work. */
+  guard?: boolean;
 }
 
 export interface ContractTestFile { path: string; sha256: string; bytes: number; content: string }
@@ -533,6 +535,8 @@ export interface ContractVerification {
 export interface ContractAmendment {
   at: string;
   kind: 'changes-requested' | 'unlock' | 'restore' | 'accept-change' | 'waive';
+  /** Sent back by NeonCore itself (a baseline of the wrong colour), not by the person. */
+  auto?: boolean;
   criterionIds: string[];
   reason: string;
   before?: { text: string; expect: string };

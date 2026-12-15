@@ -70,8 +70,10 @@ export interface GoalReportCriterion {
   output: string;
   checkedAt: string | null;
   checkedAfter: string;
-  /** The run before any work — a sound test was red here. */
+  /** The run before any work — a sound test was red here (a guard's green). */
   baseline: { exitCode: number | null; passed: boolean } | null;
+  /** A guard: it described what already worked, and had to keep working. */
+  guard?: boolean;
   /** Checklist criteria: the independent reviewer's verdict and the person's confirmation. */
   verdict: string;
   evidence: string;
@@ -169,6 +171,7 @@ export function acceptanceSection(c: AcceptanceContract): GoalReportAcceptance {
     command: st.test?.command ?? '', files: st.test?.files ?? [],
     exitCode: st.last?.exitCode ?? null, output: st.last ? excerpt(st.last.output) : '', checkedAt: st.last?.at ?? null, checkedAfter: st.lastStage,
     baseline: st.baseline ? { exitCode: st.baseline.exitCode, passed: st.baseline.passed } : null,
+    ...(st.guard ? { guard: true } : {}),
     verdict: st.verdict?.verdict ?? '', evidence: st.verdict?.evidence ?? '', reviewer: st.reviewer,
     confirmed: st.confirmation ? st.confirmation.accepted : null, note: st.confirmation?.note ?? '',
   }));
@@ -345,7 +348,9 @@ const OUTCOME_LABEL: Record<string, string> = {
 function evidenceLine(c: GoalReportCriterion): string {
   if (c.verify === 'test') {
     if (!c.command) return 'No test was locked for it.';
-    const base = c.baseline ? ` Before any work: exit ${c.baseline.exitCode ?? 'none'}${c.baseline.passed ? ' (already passing)' : ' (failing, as it should)'}.` : '';
+    const base = !c.baseline ? ''
+      : c.guard ? ` Before any work (a guard): exit ${c.baseline.exitCode ?? 'none'}${c.baseline.passed ? ' (already passing, as it should)' : ' (failing — a guard should already pass)'}.`
+        : ` Before any work: exit ${c.baseline.exitCode ?? 'none'}${c.baseline.passed ? ' (already passing)' : ' (failing, as it should)'}.`;
     return c.checkedAt
       ? `NeonCore ran \`${c.command}\` after ${c.checkedAfter}: exit ${c.exitCode ?? 'none'}.${base}`
       : `\`${c.command}\` was not run against the work.${base}`;
