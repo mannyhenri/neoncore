@@ -9,7 +9,7 @@ import type { EpicQaCheckKind, EpicQaRun } from '../../../types';
  * project's QA command. A failure is only actionable if you can see which check failed, its command
  * and its output. SET-BASED over every check kind the server records.
  */
-const calls = vi.hoisted(() => ({ getGoalProjects: vi.fn(), getRoadmap: vi.fn(), getEpicQa: vi.fn(), runEpicQa: vi.fn() }));
+const calls = vi.hoisted(() => ({ getGoalProjects: vi.fn(), getRoadmap: vi.fn(), getEpicQa: vi.fn(), runEpicQa: vi.fn(), getSoloQa: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ api: calls }));
 
 import { EpicQaSection } from '../EpicQaSection';
@@ -35,6 +35,8 @@ beforeEach(() => {
       : [{ id: id === 'p1' ? 'e0' : 'e1', name: 'Phase 0: Setup', qa: 'waiting', qaRun: id === 'p1' ? SUMMARY : null }],
   }));
   calls.getEpicQa.mockReset().mockResolvedValue({ run: RUN, current: SUMMARY });
+  calls.getSoloQa.mockReset().mockResolvedValue([]);
+  calls.runEpicQa.mockReset().mockResolvedValue({});
 });
 
 describe('Epic QA in the QA section', () => {
@@ -56,5 +58,26 @@ describe('Epic QA in the QA section', () => {
     expect(r.getByText(`cmd-${kind}`)).toBeTruthy();
     expect(r.getByText(kind === 'test' ? /fail/i : /pass/i)).toBeTruthy();
     expect(r.getByText(`output of ${kind}`)).toBeTruthy();
+  });
+});
+
+describe('a feature in no epic — checked on its own', () => {
+  it('is listed under its project, marked "no epic", with its run; "Run checks" starts one and reloads', async () => {
+    calls.getSoloQa.mockResolvedValueOnce([
+      { projectId: 'p4', projectName: 'Studio', goalId: 'g-sort', name: 'Gallery sort order', run: null },
+      { projectId: 'p4', projectName: 'Studio', goalId: 'g-count', name: 'N of M items', run: SUMMARY },
+    ]).mockResolvedValue([
+      { projectId: 'p4', projectName: 'Studio', goalId: 'g-sort', name: 'Gallery sort order', run: { ...SUMMARY, status: 'running' } },
+      { projectId: 'p4', projectName: 'Studio', goalId: 'g-count', name: 'N of M items', run: SUMMARY },
+    ]);
+    render(<EpicQaSection />);
+    expect(await screen.findByText('Studio')).toBeTruthy();
+    expect(screen.getByText('Gallery sort order')).toBeTruthy();
+    expect(screen.getAllByText('no epic')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Run checks · Gallery sort order' }));
+    expect(calls.runEpicQa).toHaveBeenCalledWith('g-sort');
+    await screen.findByText(/running/i);
+    expect(screen.queryByRole('button', { name: 'Run checks · Gallery sort order' }), 'not while it runs').toBeNull();
+    expect(screen.getByRole('button', { name: 'Run again · N of M items' })).toBeTruthy();
   });
 });

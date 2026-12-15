@@ -18,6 +18,7 @@ const STATUS: Record<QaRunStatus, { label: string; cls: string; dot: string }> =
   passed_with_repair: { label: 'Passed with repair', cls: 'bg-ember-500/15 text-ember-300', dot: 'bg-ember-400' },
   failed: { label: 'Failed', cls: 'bg-red-500/15 text-red-200', dot: 'bg-red-400' },
   error: { label: 'Error', cls: 'bg-red-500/15 text-red-200', dot: 'bg-red-400' },
+  cancelled: { label: 'Cancelled', cls: 'bg-white/[0.06] text-gray-300', dot: 'bg-gray-500' },
 };
 
 export function StatusPill({ status }: { status: string }) {

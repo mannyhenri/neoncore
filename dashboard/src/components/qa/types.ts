@@ -77,8 +77,8 @@ export interface QaTest {
 export type QaRunKind = 'run' | 'explore' | 'generate';
 // The server's run statuses (server/src/lib/qa): `waiting` = a request is with the cartridge;
 // `completed` = an exploration or a generation finished (they have no pass/fail).
-export type QaRunStatus = 'queued' | 'dispatched' | 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error';
-export const QA_RUN_STATUSES: readonly QaRunStatus[] = ['queued', 'dispatched', 'running', 'waiting', 'passed', 'passed_with_repair', 'failed', 'completed', 'error'];
+export type QaRunStatus = 'queued' | 'dispatched' | 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error' | 'cancelled';
+export const QA_RUN_STATUSES: readonly QaRunStatus[] = ['queued', 'dispatched', 'running', 'waiting', 'passed', 'passed_with_repair', 'failed', 'completed', 'error', 'cancelled'];
 
 export interface QaRun {
   id: string;

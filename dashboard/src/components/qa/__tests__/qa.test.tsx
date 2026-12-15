@@ -200,3 +200,23 @@ describe('Accept / Reject', () => {
     });
   }
 });
+
+describe('cancelling a run', () => {
+  it.each(['running', 'waiting'] as const)('a %s run has "Cancel run"; pressing it cancels and reloads the list', async (status) => {
+    const cancelRun = vi.fn().mockResolvedValue({ ...RUN, status: 'cancelled' });
+    const runs = vi.fn().mockResolvedValueOnce([{ ...RUN, status }]).mockResolvedValue([{ ...RUN, status: 'cancelled', summary: 'Cancelled — 0/1 test(s) had finished' }]);
+    const api = fakeApi(true, { runs, cancelRun } as Partial<QaApi>);
+    await openTab(api, 'runs');
+    const btn = await screen.findByRole('button', { name: 'Cancel run r1' });
+    await act(async () => { fireEvent.click(btn); });
+    expect(cancelRun).toHaveBeenCalledWith('r1');
+    expect(await screen.findByText('Cancelled')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel run r1' })).toBeNull();
+  });
+
+  it.each(['passed', 'failed', 'error', 'cancelled'] as const)('a %s run has nothing to cancel', async (status) => {
+    await openTab(fakeApi(true, { runs: vi.fn().mockResolvedValue([{ ...RUN, status }]) } as Partial<QaApi>), 'runs');
+    await screen.findByText(/HTML report/);
+    expect(screen.queryByRole('button', { name: /Cancel run/ })).toBeNull();
+  });
+});

@@ -10,14 +10,14 @@ import {
   getRun, listRuns, resultsOf, listRepairs, decideRepair,
 } from '../lib/qa/store.js';
 import { listFindings, setFindingStatus } from '../lib/qa/findings.js';
-import { startRun, submitQaResult } from '../lib/qa/engine.js';
+import { startRun, submitQaResult, cancelRun } from '../lib/qa/engine.js';
 import { requestsOf, getRequest } from '../lib/qa/dispatch.js';
 import { addEvents, coverageOf, recorderKeyMatches, recorderKeyOf, recorderScript, startSession } from '../lib/qa/recorder.js';
 import { evidenceFile, evidenceUrl, runReportHtml } from '../lib/qa/report.js';
 
 import { featureQaReport, runFeatureQa, runEpicQa, startFeatureQa } from '../lib/qa/feature-link.js';
 import { startEpicQa } from '../lib/qa/epic-acceptance.js';
-import { latestEpicRun, epicQaRunSummary } from '../lib/qa/epic-qa-store.js';
+import { latestEpicRun, epicQaRunSummary, soloQaRows } from '../lib/qa/epic-qa-store.js';
 
 startFeatureQa();
 const router = Router();
@@ -54,6 +54,7 @@ router.delete('/tests/:id', handle((req) => { deleteTest(id(req)); return { ok: 
 // runs
 router.post('/runs', handle((req) => startRun(req.body ?? {})));
 router.get('/runs', handle((req) => listRuns(q(req, 'targetId'))));
+router.post('/runs/:id/cancel', handle((req) => cancelRun(id(req))));
 router.get('/runs/:id', handle((req) => {
   const run = getRun(id(req));
   if (!run) throw new QaError('run not found', 404);
@@ -106,6 +107,8 @@ router.post('/features/:goalId/run', handle((req) => runFeatureQa(id(req, 'goalI
 router.post('/features/:goalId/run-epic', handle((req) => runEpicQa(id(req, 'goalId'))));
 
 // EPIC QA FOR ANY PROJECT (lib/qa/epic-acceptance.ts): the locked tests of every feature + the QA command.
+/** Features in no epic, each an epic of one, with its latest re-check (the QA section). */
+router.get('/solo', handle(() => soloQaRows()));
 router.get('/epics/:epicId', handle((req) => ({ run: latestEpicRun(id(req, 'epicId')), current: epicQaRunSummary(id(req, 'epicId')) })));
 router.post('/epics/:epicId/run', handle((req) => startEpicQa(id(req, 'epicId'))));
 

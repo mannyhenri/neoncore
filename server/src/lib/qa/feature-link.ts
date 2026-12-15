@@ -276,10 +276,11 @@ function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null
     return { ...c, status, error: st?.error ?? '', screenshot: evidenceUrl(run.id, st?.screenshot) };
   });
   const passed = rows.filter((r) => r.status === 'passed').length;
-  const state: FeatureQaState = working ? 'running' : run.status === 'error' ? 'error' : !current ? 'not-run'
+  const state: FeatureQaState = working ? 'running' : run.status === 'error' ? 'error' : !current || run.status === 'cancelled' ? 'not-run'
     : result?.status === 'passed' || result?.status === 'passed_with_repair' ? 'passed' : 'failed';
   const note = working ? (result?.status === 'authoring' ? 'The target\'s cartridge is working out how to test each criterion in the browser.' : result?.status === 'repairing' ? 'A step changed in the app — the cartridge is repairing it.' : 'Testing in the browser.')
     : state === 'error' ? run.error || 'The run could not finish.'
+      : run.status === 'cancelled' ? 'The last run was cancelled before it finished — run it again.'
       : !current ? 'The criteria changed since the last run — it runs again when its epic is next finished, or run it by hand.'
         : state === 'failed' ? (result?.error || `${rows.length - passed} of ${rows.length} criteria did not pass.`) : '';
   return {

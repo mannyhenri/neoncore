@@ -36,6 +36,9 @@ db.exec(`
 // Epics that finished before epic QA existed are not run on their own (a project's whole history
 // would fire at once) — they are run by hand. The moment it first existed is kept here.
 db.prepare("INSERT OR IGNORE INTO epic_qa_meta (key, value) VALUES ('enabled_at', ?)").run(new Date().toISOString());
+// A feature in NO epic is an epic of one (its runs are keyed by its own id). Only features finished
+// after this check existed are swept — an upgrade must not fire every old feature's commands at once.
+db.prepare("INSERT OR IGNORE INTO epic_qa_meta (key, value) VALUES ('solo_enabled_at', ?)").run(new Date().toISOString());
 // A run cut off by a restart never finishes on its own.
 db.prepare("UPDATE epic_qa_runs SET status = 'error', error = 'The server restarted during the run — run QA again.', finished_at = ? WHERE status = 'running'")
   .run(new Date().toISOString());
@@ -117,7 +120,8 @@ export function latestEpicRun(epicId: string): EpicQaRun | null {
  * a sign-off against. '' while a feature is not done, or when it has none.
  */
 export function epicFinishedAt(epicId: string): string {
-  const fs = db.prepare('SELECT status, done_at, updated_at FROM goals WHERE epic_id = ?').all(epicId) as { status: string; done_at: string; updated_at: string }[];
+  let fs = db.prepare('SELECT status, done_at, updated_at FROM goals WHERE epic_id = ?').all(epicId) as { status: string; done_at: string; updated_at: string }[];
+  if (fs.length === 0) { const solo = soloFeature(epicId); if (solo) fs = [solo]; }
   if (fs.length === 0 || fs.some((f) => f.status !== 'achieved')) return '';
   return fs.map((f) => f.done_at || f.updated_at || '').sort().pop() ?? '';
 }
@@ -148,6 +152,39 @@ export function saveEpicChecks(id: string, checks: EpicCheck[]): void {
   db.prepare('UPDATE epic_qa_runs SET checks = ? WHERE id = ?').run(JSON.stringify(checks), id);
 }
 
+/** A feature in no epic, by its id — the "epic of one" that QA re-checks on its own. Null otherwise. */
+export function soloFeature(id: string): { id: string; name: string; project_id: string; status: string; done_at: string; updated_at: string; imported: number } | null {
+  const g = db.prepare(`SELECT id, name, project_id, status, COALESCE(done_at, '') AS done_at, COALESCE(updated_at, '') AS updated_at,
+                               COALESCE(origin, 'planned') = 'imported' AS imported
+                          FROM goals WHERE id = ? AND COALESCE(epic_id, '') = '' AND COALESCE(project_id, '') != ''`).get(id) as
+    { id: string; name: string; project_id: string; status: string; done_at: string; updated_at: string; imported: number } | undefined;
+  return g ?? null;
+}
+
+export function soloQaEnabledAt(): string {
+  return (db.prepare("SELECT value FROM epic_qa_meta WHERE key = 'solo_enabled_at'").get() as { value: string }).value;
+}
+
+export interface SoloQaRow { projectId: string; projectName: string; goalId: string; name: string; run: EpicQaRunSummary | null }
+
+/** For the QA section: every done feature in no epic (not imported), with its latest re-check. */
+export function soloQaRows(): SoloQaRow[] {
+  const rows = db.prepare(`SELECT g.id, g.name, g.project_id, p.name AS project_name FROM goals g JOIN projects p ON p.id = g.project_id
+                            WHERE COALESCE(g.epic_id, '') = '' AND g.status = 'achieved' AND COALESCE(g.origin, 'planned') != 'imported'
+                            ORDER BY p.name, g.position, g.rowid`).all() as { id: string; name: string; project_id: string; project_name: string }[];
+  return rows.map((g) => {
+    const latest = latestEpicRun(g.id);
+    return {
+      projectId: g.project_id, projectName: g.project_name, goalId: g.id, name: g.name,
+      run: epicQaRunSummary(g.id) ?? (latest ? {
+        id: latest.id, status: latest.status, passing: latest.passing, total: latest.total, at: latest.startedAt, finishedAt: latest.finishedAt,
+        failing: latest.checks.filter((c) => !c.passed).map((c) => ({ feature: c.feature, criterionId: c.criterionId, kind: c.kind, text: c.text })),
+        blockedReason: null, summary: latest.summary,
+      } : null),
+    };
+  });
+}
+
 export function epicQaEnabledAt(): string {
   return (db.prepare("SELECT value FROM epic_qa_meta WHERE key = 'enabled_at'").get() as { value: string }).value;
 }
@@ -158,8 +195,9 @@ export function epicQaEnabledAt(): string {
  * (`bash scripts/run_gates.sh {n}`): see phaseNumberOf.
  */
 export function qaCommandFor(epicId: string): string {
-  const r = db.prepare('SELECT e.qa_command AS own, p.qa_command AS dflt FROM epics e JOIN projects p ON p.id = e.project_id WHERE e.id = ?')
-    .get(epicId) as { own: string; dflt: string } | undefined;
+  const r = (db.prepare('SELECT e.qa_command AS own, p.qa_command AS dflt FROM epics e JOIN projects p ON p.id = e.project_id WHERE e.id = ?')
+    .get(epicId) ?? db.prepare(`SELECT '' AS own, p.qa_command AS dflt FROM goals g JOIN projects p ON p.id = g.project_id
+                                WHERE g.id = ? AND COALESCE(g.epic_id, '') = ''`).get(epicId)) as { own: string; dflt: string } | undefined;
   const command = (r?.own || r?.dflt || '').trim();
   return command.includes('{n}') ? command.replaceAll('{n}', String(phaseNumberOf(epicId))) : command;
 }

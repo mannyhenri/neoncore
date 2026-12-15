@@ -144,6 +144,8 @@ export const qaApi = {
 
   startRun: async (body: { targetId: string; kind: QaRunKind; testIds?: string[]; goal?: string; budgets?: { steps: number; minutes: number } }) =>
     normRun(await request<Partial<QaRun>>('/runs', post(body))),
+  /** Stop a run wherever it is: the browser stops, the cartridge's request is withdrawn, unfinished tests are marked cancelled. */
+  cancelRun: async (id: string) => normRun(await request<Partial<QaRun>>(`/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })),
   runs: async (targetId: string) => list<Partial<QaRun>>(await request(`/runs?targetId=${encodeURIComponent(targetId)}`), 'runs').map(normRun),
   run: async (id: string): Promise<QaRunDetail> => {
     const r = await request<Partial<QaRunDetail>>(`/runs/${encodeURIComponent(id)}`);

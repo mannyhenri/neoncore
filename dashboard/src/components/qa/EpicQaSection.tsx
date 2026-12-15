@@ -13,7 +13,8 @@ import { CARD } from './ui';
  * says what to fix. Browser QA (targets) is the rest of this page; this needs none.
  */
 
-interface Row { projectId: string; projectName: string; epicId: string; epicName: string; qa: string; run: EpicQaRunSummary | null }
+/** `solo`: a feature in no epic, checked on its own (an epic of one) — epicId is the feature's id. */
+interface Row { projectId: string; projectName: string; epicId: string; epicName: string; qa: string; run: EpicQaRunSummary | null; solo?: boolean }
 
 const KIND_LABEL: Record<string, string> = {
   test: 'Locked test', command: 'Command criterion', 'qa-command': 'QA command', tamper: 'Tamper check', checklist: 'Checklist (confirmed at review)',
@@ -24,6 +25,9 @@ export function EpicQaSection() {
   const [open, setOpen] = useState<string | null>(null);
   const [run, setRun] = useState<EpicQaRun | null>(null);
   const [err, setErr] = useState('');
+  const [tick, setTick] = useState(0);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [runErr, setRunErr] = useState('');
 
   useEffect(() => {
     let live = true;
@@ -39,13 +43,16 @@ export function EpicQaSection() {
             out.push({ projectId: x.p.id, projectName: x.p.name, epicId: e.id, epicName: e.name, qa: e.qa ?? 'none', run: e.qaRun ?? null });
           }
         }
+        // Features in no epic: each is checked on its own, like an epic of one.
+        const solo = await api.getSoloQa().catch(() => []);
+        for (const f of solo) out.push({ projectId: f.projectId, projectName: f.projectName, epicId: f.goalId, epicName: f.name, qa: 'waiting', run: f.run, solo: true });
         if (live) setRows(out);
       } catch (e) {
         if (live) setErr(e instanceof Error ? e.message : 'Could not load epic QA.');
       }
     })();
     return () => { live = false; };
-  }, []);
+  }, [tick]);
 
   useEffect(() => {
     if (!open) { setRun(null); return; }
@@ -65,7 +72,8 @@ export function EpicQaSection() {
     <section data-epic-qa-section className={`${CARD} space-y-3`}>
       <div>
         <h3 className="font-display text-lg font-semibold text-gray-100">Epic QA</h3>
-        <p className="text-[13px] text-gray-400">When an epic finishes, every feature's locked tests and the project's QA command run together. A failed run blocks Passed QA.</p>
+        <p className="text-[13px] text-gray-400">When an epic finishes, every feature's locked tests and the project's QA command run together. A failed run blocks Passed QA. A feature in no epic is checked on its own when it is done.</p>
+        {runErr && <p className="text-[12px] text-red-300 mt-1">{runErr}</p>}
       </div>
       {[...byProject.entries()].map(([name, list]) => (
         <div key={name} className="space-y-1.5">
@@ -77,8 +85,16 @@ export function EpicQaSection() {
               <div key={r.epicId} className="rounded-xl border border-white/[0.08] bg-white/[0.02]">
                 <div className="flex items-center gap-2 px-3 py-2 flex-wrap">
                   <span className="text-[14px] text-gray-100 font-semibold truncate">{r.epicName}</span>
+                  {r.solo && <span className="text-[11px] text-gray-500">no epic</span>}
                   <span className={`px-2 h-6 inline-flex items-center rounded-full text-[12px] font-semibold ${chip.cls}`}>{chip.text}</span>
                   <span className="flex-1" />
+                  {r.solo && r.run?.status !== 'running' && (
+                    <button type="button" disabled={starting === r.epicId} aria-label={`${r.run ? 'Run again' : 'Run checks'} · ${r.epicName}`}
+                      onClick={() => { setStarting(r.epicId); setRunErr(''); api.runEpicQa(r.epicId).then(() => setTick((n) => n + 1), (e) => setRunErr(e instanceof Error ? e.message : 'Could not start the checks.')).finally(() => setStarting(null)); }}
+                      className="h-8 px-2.5 rounded-lg text-[12px] font-semibold text-neon-300 hover:bg-white/5 disabled:opacity-50">
+                      {starting === r.epicId ? 'Starting…' : r.run ? 'Run again' : 'Run checks'}
+                    </button>
+                  )}
                   {r.run && (
                     <button type="button" onClick={() => setOpen(isOpen ? null : r.epicId)} aria-expanded={isOpen}
                       aria-label={`Checks · ${r.epicName}`}
