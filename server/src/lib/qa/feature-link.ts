@@ -32,6 +32,7 @@ import { QaError } from './types.js';
 import { sweepEpicQa } from './epic-acceptance.js';
 import { onRunFinished } from './store.js';
 import { sendBackFromBrowserRun } from './fix-loop.js';
+import { sweepAfterFix, backfillFixStates } from './after-fix.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS qa_feature_links (
@@ -329,7 +330,10 @@ let timer: NodeJS.Timeout | null = null;
 /** The sweep runs while the server does (never under test, where a test calls it itself). */
 export function startFeatureQa(intervalMs = 15_000): void {
   if (timer || process.env.NODE_ENV === 'test') return;
+  try { const n = backfillFixStates(); if (n) console.log(`[qa] ${n} feature(s) the fix loop reopened will be marked done again when their fix finishes`); } catch (err) { console.warn('[qa] after-fix backfill:', err); }
   timer = setInterval(() => {
+    // After an automatic fix: done again by itself, merged once QA passes (lib/qa/after-fix.ts).
+    sweepAfterFix().catch((err) => console.error('[qa] after-fix sweep failed:', err));
     try { sweepFeatureQa(); } catch (err) { console.error('[qa] feature sweep failed:', err); }
     // Epic QA for any project — the locked tests and the QA command, with or without a web UI.
     try { sweepEpicQa(); } catch (err) { console.error('[qa] epic sweep failed:', err); }

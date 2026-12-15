@@ -318,6 +318,8 @@ router.put('/:id', (req, res) => {
   // Marked done: when (a date later edits do not move), and the changelog entry written from the
   // feature's own records (lib/project-changelog.ts). Reopened: the date clears, and the entry comes out
   // unless it was released or edited by a person.
+  // A person marking it done or reopening it takes over from an automatic fix (lib/qa/after-fix.ts).
+  if (status && status !== row.status) db.prepare(`UPDATE goals SET qa_fix_state = '' WHERE id = ?`).run(req.params.id);
   if (status === 'achieved' && row.status !== 'achieved') {
     db.prepare('UPDATE goals SET done_at = ? WHERE id = ?').run(now, req.params.id);
     try { entryForDoneFeature(req.params.id); } catch (err) { console.warn('[changelog] entry for a done feature failed:', err); }

@@ -22,7 +22,7 @@ import { workflowNeedsAttention, PERSON_REASONS, type Attention } from './workfl
 import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './autonomy.js';
 import { personAskFrom } from './workflow-loop.js';
 import { epicQaOf } from './project-spec.js';
-import { QA_STILL_FAILS } from './qa/fix-loop-words.js';
+import { QA_STILL_FAILS, QA_COULD_NOT_RUN } from './qa/fix-loop-words.js';
 import { testerNeedsYou } from './tester/needs.js';
 
 export type NeedsYouKind =
@@ -68,6 +68,7 @@ export const ASKS_AS_ITEMS: Record<string, NeedsYouKind> = {
   'prs-opened': 'mark-done',
   'merge-blocked': 'merge-blocked',
   'qa-fix-limit': 'qa-failed',
+  'qa-fix-held': 'qa-failed',
 };
 
 interface GoalRow { name: string; project_id: string; status: string }
@@ -137,6 +138,8 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
   if (pilot.phase === 'completed') {
     if (goal.status !== 'achieved') out.push(item('mark-done', 'Read the feature report, then mark the feature done.'));
     // THE FIX LOOP gave up (lib/qa/fix-loop.ts): done, but its epic's QA still fails — until it is reopened or the epic passes.
+    // Fixed by itself, but QA could not run for it: held, not merged (lib/qa/after-fix.ts).
+    if (goal.status === 'achieved' && pilot.attention.startsWith(QA_COULD_NOT_RUN)) out.push(item('qa-failed', pilot.attention));
     if (goal.status === 'achieved' && pilot.attention.startsWith(QA_STILL_FAILS)) {
       const epic = (db.prepare('SELECT epic_id FROM goals WHERE id = ?').get(pilot.goalId) as { epic_id?: string } | undefined)?.epic_id ?? '';
       if (!epic || epicQaOf(epic) !== 'passed') out.push(item('qa-failed', pilot.attention));

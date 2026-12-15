@@ -61,8 +61,10 @@ export function sendFeatureBack(goalId: string, source: string, failed: FailedCh
     return 'reopened';
   }
   reopen(goalId);
+  // When this fix completes, it is marked done again by itself and merged once QA passes (lib/qa/after-fix.ts).
+  db.prepare(`UPDATE goals SET qa_fix_state = 'fixing' WHERE id = ?`).run(goalId);
   announcePilot(pilot.id, 'qa-sent-back', `sent back to be fixed — ${source} failed`,
-    `${ids.length ? ids.join(', ') : 'A check'} failed. The feature is reopened and a fix stage is running; the review judges it again after.`, 'info');
+    `${ids.length ? ids.join(', ') : 'A check'} failed. The feature is reopened and a fix stage is running. When it finishes, the feature is marked done again and QA re-checks it; its PR is merged once QA passes.`, 'info');
   return 'sent';
 }
 
