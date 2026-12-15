@@ -4,6 +4,7 @@
  * older than 90 days after close are deleted. Every minute, phones nobody is using are shut down.
  */
 import { sweepTesterRequests } from './classify.js';
+import { sweepBriefs } from './briefs.js';
 import { markClosed } from './groups.js';
 import { sweepRetention } from './store.js';
 import { sweepPreviews } from './previews.js';
@@ -33,7 +34,11 @@ let timers: NodeJS.Timeout[] = [];
 
 export function startTesterEngine(): void {
   if (timers.length) return;
-  const tick = () => { try { sweepTesterRequests(); } catch (err) { console.warn('[tester] sweep:', err instanceof Error ? err.message : err); } };
+  const tick = () => {
+    // A feature that reached the testers gets its test brief (lib/tester/briefs.ts) before its requests go out.
+    try { sweepBriefs(); } catch (err) { console.warn('[tester] briefs:', err instanceof Error ? err.message : err); }
+    try { sweepTesterRequests(); } catch (err) { console.warn('[tester] sweep:', err instanceof Error ? err.message : err); }
+  };
   const hourly = () => {
     try {
       markClosed();

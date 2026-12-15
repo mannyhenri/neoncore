@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Agent, Project } from '../types';
 import { api } from '../lib/api';
-import { testerApi, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type ReleaseView, type BuildSettings, type TargetRunView, type PhoneSessionView, type BuildTools } from '../lib/testerApi';
+import { testerApi, type TesterRoundView, type QuestionKind, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type ReleaseView, type BuildSettings, type TargetRunView, type PhoneSessionView, type BuildTools } from '../lib/testerApi';
 import { projectHash } from '../lib/projectSelection';
 import { plannerCandidates } from '../lib/goalPilot';
 import { input, primaryBtn, quietBtn, dangerBtn, errorText } from './pilotStyles';
@@ -84,6 +84,7 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
           <Previews view={view} busy={busy} act={act} projectId={project.id} />
           <Builds view={view} busy={busy} act={act} projectId={project.id} />
           <Testers view={view} busy={busy} act={act} projectId={project.id} />
+          <TestRounds view={view} busy={busy} act={act} />
           <Feedback view={view} busy={busy} act={act} project={project} />
         </>
       )}
@@ -522,6 +523,97 @@ export function Feedback({ view, busy, act, project }: { view: TesterView; busy:
 
 const KIND_WORD: Record<string, string> = { bug: 'Bug', change: 'Change', question: 'Question', noise: 'Not actionable' };
 
+/** TREND: one tester or several — and, for one, why (the classifier's word and the other testers' answers). */
+export function IssueReach({ g }: { g: TesterGroupView }) {
+  const r = g.reach;
+  if (!r || g.kind === 'noise') return null;
+  if (r.spread === 'several') {
+    return <p className="text-[12px] text-amber-300" data-testid="reach">Trend: {r.testers} testers hit this.{g.cause === 'defect' ? ' Looks like a defect.' : ''}</p>;
+  }
+  const others = r.answered ? ` ${r.othersFine} of ${r.answered} other tester${r.answered === 1 ? '' : 's'} did the same thing without trouble.` : '';
+  return (
+    <p className="text-[12px] text-gray-400" data-testid="reach">
+      One tester so far.{others}
+      {g.cause === 'usage' && <> <span className="text-sky-300">Likely how it was used — a learning curve or unclear design</span>{g.causeReason ? `: ${g.causeReason}` : '.'}{!g.pilotId && ' Not planned: reply to help them, or plan a fix anyway. If another tester hits it, it is planned by itself.'}</>}
+      {g.cause === 'defect' && <> Looks like a defect{g.causeReason ? `: ${g.causeReason}` : '.'}</>}
+      {g.cause === 'unclear' && g.causeReason && <> Unclear: {g.causeReason}</>}
+    </p>
+  );
+}
+
+const SOURCE_WORD = { criteria: 'drafted from the acceptance criteria', cartridge: 'written by the cartridge', owner: 'written by you' } as const;
+const KIND_LABEL: Record<QuestionKind, string> = { yes_no: 'yes/no', rating: 'rating', text: 'text' };
+
+/** TEST ROUNDS: each feature that reached the testers — how they test it, what they answer, and how they answered. */
+export function TestRounds({ view, busy, act }: { view: TesterView; busy: boolean; act: Act }) {
+  const rounds = view.rounds ?? [];
+  if (!rounds.length) return null;
+  return (
+    <div className={`${card} space-y-3`} data-testid="test-rounds">
+      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Test rounds</h4>
+      <p className="text-[12px] text-gray-500">Each feature that reaches the testers comes with steps to try and questions to answer. A "No" becomes feedback; answers are kept per version, so you can see whether a fix worked for everyone.</p>
+      {rounds.map((r) => <Round key={r.goalId} r={r} busy={busy} act={act} />)}
+    </div>
+  );
+}
+
+function Round({ r, busy, act }: { r: TesterRoundView; busy: boolean; act: Act }) {
+  const [editing, setEditing] = useState(false);
+  const [intro, setIntro] = useState(r.brief.intro);
+  const [steps, setSteps] = useState(r.brief.steps.join('\n'));
+  const [qs, setQs] = useState(r.brief.questions.map((q) => `${q.kind === 'yes_no' ? 'yes/no' : q.kind}: ${q.text}`).join('\n'));
+  const save = () => act(() => testerApi.saveBrief(r.goalId, {
+    intro, steps: steps.split('\n').map((s) => s.trim()).filter(Boolean),
+    questions: qs.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      const m = l.match(/^(yes\/no|yes_no|rating|text)\s*:\s*(.+)$/i);
+      const kind = (m ? m[1].toLowerCase().replace('yes/no', 'yes_no') : 'yes_no') as QuestionKind;
+      return { text: m ? m[2] : l, kind };
+    }),
+  })).then(() => setEditing(false));
+  return (
+    <div className="rounded-[12px] border border-white/[0.08] p-3 space-y-2" data-testid="round">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[14px] text-gray-100 font-semibold flex-1 min-w-[160px]">{r.feature}</span>
+        <span className="text-[12px] text-gray-500">{r.writing ? 'the cartridge is writing it in plain words…' : SOURCE_WORD[r.brief.source]}</span>
+      </div>
+      {r.brief.error && <p className="text-[12px] text-amber-300">{r.brief.error}</p>}
+      {!editing ? (
+        <>
+          {r.brief.intro && <p className="text-[13px] text-gray-300">{r.brief.intro}</p>}
+          <ol className="list-decimal pl-5 text-[13px] text-gray-300 space-y-0.5">{r.brief.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+          <div className="flex flex-wrap gap-2">
+            <button className={quietBtn} disabled={busy} onClick={() => setEditing(true)}>Edit</button>
+            <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.rewriteBrief(r.goalId))} title="Back to the draft from the criteria; the cartridge writes it again">Write it again</button>
+          </div>
+        </>
+      ) : (
+        <div className="space-y-2">
+          <input className={`${input} text-[13px]`} value={intro} onChange={(e) => setIntro(e.target.value)} aria-label="Intro" placeholder="What changed, in a user's words" />
+          <textarea className={`${input} text-[13px] min-h-[90px]`} value={steps} onChange={(e) => setSteps(e.target.value)} aria-label="Steps, one per line" />
+          <textarea className={`${input} text-[13px] min-h-[90px]`} value={qs} onChange={(e) => setQs(e.target.value)} aria-label="Questions, one per line" />
+          <p className="text-[11px] text-gray-500">Steps: one per line. Questions: one per line, starting with "yes/no:", "rating:" (1–5) or "text:". At least one yes/no about the outcome.</p>
+          <div className="flex gap-2"><button className={primaryBtn} disabled={busy} onClick={save}>Save</button><button className={quietBtn} onClick={() => setEditing(false)}>Cancel</button></div>
+        </div>
+      )}
+      {r.rounds.map((rd) => (
+        <div key={rd.deliveryKey} className="border-t border-white/[0.06] pt-2 space-y-1" data-testid="round-answers">
+          <p className="text-[12px] text-gray-400">Version {rd.version}{rd.current ? ' (testing now)' : ''} — {rd.testers} tester{rd.testers === 1 ? '' : 's'} answered</p>
+          {rd.testers > 0 && rd.questions.map((q) => (
+            <div key={q.id} className="text-[12px] text-gray-300">
+              <span className="text-gray-500">[{KIND_LABEL[q.kind]}]</span> {q.text}{' '}
+              {q.kind === 'yes_no' && <span><span className="text-emerald-300">{q.yes} yes</span> · <span className={q.no ? 'text-rose-300' : ''}>{q.no} no</span> · {q.unsure} not sure</span>}
+              {q.kind === 'rating' && q.average !== null && <span>average {q.average} / 5</span>}
+              {q.said.length > 0 && (
+                <ul className="pl-4 text-gray-400">{q.said.map((s, i) => <li key={i}>{s.tester}: {q.kind === 'yes_no' ? (s.value === 'unsure' ? 'not sure' : s.value) : s.value}{s.note ? ` — ${s.note}` : ''}</li>)}</ul>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; items: TesterItem[]; names: Map<string, string>; busy: boolean; act: Act; project: Project }) {
   const [note, setNote] = useState(g.note);
   const approve = () => act(() => api.approveGoalPilot(g.pilotId));
@@ -533,6 +625,7 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
         <span className="text-[12px] text-gray-500">{g.count} report{g.count === 1 ? '' : 's'}</span>
         <Pill status={g.statusNow} words={g.statusWords} />
       </div>
+      <IssueReach g={g} />
       {g.statusNow === 'to_check' && g.checks && (
         <p className="text-[12px] text-gray-400" data-testid="checks">
           Testers checking the fix: <span className="text-emerald-300">{g.checks.confirmed} say it works</span> · <span className={g.checks.stillBroken ? 'text-rose-300' : ''}>{g.checks.stillBroken} still broken</span> · {g.checks.waiting} not checked yet
@@ -542,6 +635,9 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
       <div className="flex flex-wrap gap-2">
         {g.goalId && <a className={quietBtn + ' inline-flex items-center'} href={projectHash(project.id, g.goalId)}>Open the feature</a>}
         {g.pilotPhase === 'proposed' && <button className={primaryBtn} disabled={busy} onClick={approve} title="Accept the plan as proposed and start building it in the project's repos">Approve &amp; build</button>}
+        {(g.kind === 'bug' || g.kind === 'change') && g.cause === 'usage' && !g.pilotId && g.status === 'open' && (
+          <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.plan(g.id))}>Plan a fix anyway</button>
+        )}
         {(g.kind === 'question' || g.kind === 'noise' || g.status === 'wont_fix') && !g.pilotId && (
           <>
             <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.plan(g.id, 'bug'))}>Plan as a bug fix</button>

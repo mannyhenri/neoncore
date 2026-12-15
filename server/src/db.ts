@@ -2252,5 +2252,41 @@ for (const [col, def] of [
 }
 // A phone can run a web preview in its own browser instead of a native build.
 try { db.exec(`ALTER TABLE tester_sim_sessions ADD COLUMN preview_id TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
+// TEST ROUNDS (lib/tester/briefs.ts): how to test a feature that reached the testers, what they are asked,
+// and their answers per round (a round = one preview or build of the feature).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_briefs (
+    goal_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'criteria',     -- criteria (drafted) | cartridge (written) | owner (edited)
+    intro TEXT NOT NULL DEFAULT '',
+    steps TEXT NOT NULL DEFAULT '[]',            -- JSON string[]: what to do, in order
+    questions TEXT NOT NULL DEFAULT '[]',        -- JSON {id, text, kind: yes_no|rating|text, criterionId}[]
+    request_id TEXT NOT NULL DEFAULT '',         -- the cartridge request writing it ('' = none)
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS tester_answers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    delivery_key TEXT NOT NULL,                  -- preview:<id> | release:<id>: the round
+    version TEXT NOT NULL DEFAULT '',
+    tester_id TEXT NOT NULL,
+    answers TEXT NOT NULL DEFAULT '{}',          -- JSON {questionId: {value, note}}
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (goal_id, delivery_key, tester_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_answers_goal ON tester_answers(goal_id, delivery_key);
+`);
+for (const [table, col, def] of [
+  ['tester_requests', 'kind', "TEXT NOT NULL DEFAULT 'classify'"],   // classify | brief
+  ['tester_requests', 'goal_id', "TEXT NOT NULL DEFAULT ''"],         // a brief request's feature
+  ['tester_groups', 'cause', "TEXT NOT NULL DEFAULT ''"],             // defect | usage | unclear ('' = not said)
+  ['tester_groups', 'cause_reason', "TEXT NOT NULL DEFAULT ''"],
+  ['tester_feedback', 'source_question', "TEXT NOT NULL DEFAULT ''"], // <delivery key>:<question id> when it came from a "No"
+] as const) { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already there */ } }
 
 export default db;

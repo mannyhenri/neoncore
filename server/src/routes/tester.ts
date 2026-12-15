@@ -31,6 +31,8 @@ import { asyncRoute } from '../lib/async-route.js';
 import { getPilot } from '../lib/goal-pilot.js';
 import { deliveryForGoal, deliveryLink } from '../lib/tester/deliveries.js';
 import { checkFix } from '../lib/tester/checks.js';
+import { roundsForTester, answerRound, roundsView, groupReach, setBriefByOwner, rewriteBrief, submitBrief } from '../lib/tester/briefs.js';
+import { getTesterRequest } from '../lib/tester/classify.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
 import { updateFor, latestInstallers, releaseFilePath, listReleases, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
@@ -187,6 +189,30 @@ testerPublicRouter.post('/:key/p/:token/items/:id/check', (req: KeyedRequest, re
   if (!f || f.testerId !== t.id) { res.status(404).json({ error: 'item not found' }); return; }
   if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
   try { res.json(checkFix(f.id, t.id, req.body?.verdict, req.body?.note)); } catch (err) { fail(res, err); }
+});
+
+/** TEST ROUNDS (lib/tester/briefs.ts): each feature to try now — how to test it, and what to answer. */
+testerPublicRouter.get('/:key/p/:token/rounds', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  const p = req.testerProject!;
+  if (p.revokedAt) { res.json({ rounds: [] }); return; }
+  const token = param(req, 'token');
+  res.json({
+    rounds: roundsForTester(p.projectId, t.id).map((r) => ({
+      goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.delivery.kind,
+      link: deliveryLink(r.delivery, p.projectId, token, personalUrl(p.key, token)),
+      intro: r.intro, steps: r.steps, questions: r.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind })), answered: r.answered, answers: r.answers,
+    })),
+  });
+});
+
+testerPublicRouter.post('/:key/p/:token/rounds/:goalId/answers', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  if (req.testerProject!.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
+  if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
+  try { res.json(answerRound(req.testerProject!.projectId, t.id, param(req, 'goalId'), req.body)); } catch (err) { fail(res, err); }
 });
 
 testerPublicRouter.post('/:key/p/:token/feedback', (req: KeyedRequest, res) => {
@@ -371,7 +397,8 @@ export function projectView(projectId: string) {
     // "Please check": who said it works, who says it is still broken, who has not said.
     const its = st === 'to_check' ? feedbackOfGroup(g.id).map((f) => itemStatus(f)) : [];
     const checks = { confirmed: its.filter((x) => x === 'fixed').length, stillBroken: its.filter((x) => x === 'with_team').length, waiting: its.filter((x) => x === 'to_check').length };
-    return { ...g, statusNow: st, statusWords: STATUS_WORDS[st], count: feedbackOfGroupCount(g.id), pilotPhase: pilot?.phase ?? '', checks };
+    // Trend: one tester or several — and, for one, how many others did the same thing fine (lib/tester/briefs.ts).
+    return { ...g, statusNow: st, statusWords: STATUS_WORDS[st], count: feedbackOfGroupCount(g.id), pilotPhase: pilot?.phase ?? '', checks, reach: groupReach(g.id) };
   });
   return {
     enabled: !p.revokedAt, project: p, base: testerBase(), tunnel,
@@ -379,6 +406,7 @@ export function projectView(projectId: string) {
     planner: plannerFor(projectId),
     testers: listTesters(projectId).map((t) => ({ ...t, link: personalUrl(p.key, t.token), items: feedbackOfTester(t.id).length })),
     groups, items: items.map(ownerItem),
+    rounds: roundsView(projectId),
     previews: listPreviews(projectId).map((pv) => ({ ...pv, link: previewLink(pv, p) })),
     hubCode: p.revokedAt ? '' : hubCode(testerBase(), p.key, publishKeyOf(projectId)),
   };
@@ -443,9 +471,21 @@ router.post('/groups/:id/close', route((req) => {
   return projectView(g.projectId);
 }));
 
-/** A cartridge answers a classify request (also the neoncore_submit_tester_feedback tool). */
+/** The owner's own test brief for a feature — kept from then on. */
+router.put('/briefs/:goalId', route((req) => setBriefByOwner(param(req, 'goalId'), req.body ?? {})));
+/** Back to the draft from the criteria, and the cartridge asked to write it again. */
+router.post('/briefs/:goalId/rewrite', route((req) => rewriteBrief(param(req, 'goalId'))));
+
+/** A cartridge answers a classify request (neoncore_submit_tester_feedback) or a brief request (neoncore_submit_tester_brief). */
 router.post('/requests/:id/submit', (req, res) => {
   const body = (req.body ?? {}) as { result?: unknown };
+  if (getTesterRequest(param(req, 'id'))?.kind === 'brief') {
+    try {
+      const out = submitBrief(param(req, 'id'), body.result !== undefined ? body.result : body);
+      res.json({ ok: true, message: out.kept === 'owner' ? 'Thanks — the owner has written this brief themselves, so theirs is kept.' : 'The test brief is in place; testers see it now.' });
+    } catch (err) { fail(res, err); }
+    return;
+  }
   try {
     const out = submitClassification(param(req, 'id'), body.result !== undefined ? body.result : body);
     const g = getGroup(out.groupId)!;

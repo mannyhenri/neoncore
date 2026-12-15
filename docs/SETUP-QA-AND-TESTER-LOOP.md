@@ -8,9 +8,10 @@ Everything needed to go from a fresh NeonCore to:
 - **Tester builds** (Stage 3): the hub Mac builds each finished feature itself — no CI, nothing billed. Desktop apps install once and update themselves; Android testers download the .apk; iPhone testers get it through TestFlight.
 - **Phones in the browser** (Stage 3B): testers use a real iPhone simulator or Android emulator running on the hub, from their browser, and send feedback from beside it. Web apps open in the phone's browser; native apps run their newest build.
 - **"Fixed — please check"**: a fix is called fixed only after it reaches the testers. Each tester confirms it works, or says it's still broken, which sends it straight back to be fixed.
+- **Test rounds and trends**: every version that reaches the testers tells them how to test it (plain steps) and what to answer (yes/no about each outcome, how easy it was, what was confusing). NeonCore tracks each issue as a trend across testers, or as one tester's problem, and says why.
 
 Do the parts in order. Each one ends with a **Check** that proves it works before you move on.
-The QA parts (0–2) work without the tester loop. The tester loop (3–9) needs part 0.
+The QA parts (0–2) work without the tester loop. The tester loop (3–11) needs part 0.
 
 | Part | What | Needed for |
 |---|---|---|
@@ -25,7 +26,8 @@ The QA parts (0–2) work without the tester loop. The tester loop (3–9) needs
 | 8 | Tester builds on the hub: desktop, Android, TestFlight | desktop and mobile apps |
 | 9 | Phones in the browser: iPhone simulator, Android emulator | mobile experience (web or native) |
 | 10 | "Fixed — please check": testers confirm each fix | closing the loop |
-| 11 | Test it yourself, start to finish | — |
+| 11 | Test rounds: what testers do and answer, and trends across testers | knowing it works for everyone |
+| 12 | Test it yourself, start to finish | — |
 
 ---
 
@@ -447,7 +449,53 @@ The fix loop stops after **2** automatic fixes, for QA and testers alike. After 
 
 ---
 
-## 11 · Test it yourself, start to finish
+## 11 · Test rounds: what testers do and answer, and trends
+
+Nothing to switch on: it follows what reaches the testers.
+
+**A round** is a feature in a preview or build made since it was done. A newer preview or build of the same feature is a new round, and testers are asked again.
+
+**The brief** (one per feature) tells testers three things:
+
+- **What changed**, in a user's words.
+- **How to test it**: plain steps, in order, with real example values.
+- **What to answer**:
+  - a **yes/no about each outcome** they can see (one per acceptance criterion);
+  - **how easy** it was (1–5);
+  - **anything confusing** or unexpected.
+
+Where the brief comes from:
+
+1. The moment a feature reaches the testers, a **draft from its acceptance criteria** is in place, so testers are never left without one. Machine-only checks (a command) are left out.
+2. The project's cartridge is asked to **rewrite it in plain words**, naming real buttons. It changes no code.
+3. You can **edit** it under **Testers → Test rounds** (steps one per line; questions as `yes/no:`, `rating:` or `text:`). Your version is never overwritten. **Write it again** goes back to the draft and asks the cartridge again.
+
+**What the tester sees:** on their page, **What to test** lists each feature to try, with **Open it to test**, the steps, and the questions. They can change their answers until the next version.
+
+- **Answering "No"** asks what happened. That answer becomes feedback about the feature, once, and joins the normal loop: sorted, grouped, planned.
+
+**What you see**, under **Testers → Test rounds**, for each feature:
+
+- the brief, and who wrote it (the criteria draft, the cartridge, or you);
+- for each version: how many testers answered, each question's yes / no / not sure, the average ease, and what each tester said when it wasn't a plain yes;
+- versions side by side, so you can tell whether a fix worked for everyone.
+
+**Trends: everyone's problem, or one person's?** Each issue in **Testers → Feedback** says:
+
+- **"Trend: N testers hit this."** when several testers reported it. It's planned.
+- **"One tester so far."**, with how many *other* testers did the same thing without trouble, and **why**. When sorting feedback, the cartridge judges the cause using the other testers' answers:
+  - **Looks like a defect:** the app is wrong. It's planned as usual.
+  - **Likely how it was used:** a learning curve, or a design or wording that misleads. It is **not planned by itself**. Reply in the thread to help them, or press **Plan a fix anyway**. **If a second tester hits it, it becomes a trend and is planned by itself.**
+  - **Unclear:** planned as usual, with the reason shown.
+
+**Check:**
+
+1. With a preview of a finished feature live, open a tester's page. **What to test** shows that feature with steps and questions.
+2. In **Testers → Test rounds**, the same feature shows its brief. Within a minute or two it reads "written by the cartridge".
+
+---
+
+## 12 · Test it yourself, start to finish
 
 Use Studio, or any web app with a preview recipe. You need two browsers: yours (the owner, the NeonCore dashboard) and a **private window or another device** (the tester). Allow about an hour, most of it waiting for builds.
 
@@ -466,17 +514,26 @@ Use Studio, or any web app with a preview recipe. You need two browsers: yours (
 
 **B · A tester reports a problem**
 
-5. In the tester window, open the link. Under **Previews**, the finished feature has **Try it**, **Try on an iPhone** and **Try on Android**.
+5. In the tester window, open the link.
+   - **What to test** shows the finished feature: the steps and the questions (part 11).
+   - Under **Previews**, it has **Try it**, **Try on an iPhone** and **Try on Android**.
 6. Press **Try on Android**.
    - **Expect:** "Starting…", and then in about a minute Studio on an Android phone, in that browser tab. Tap around; type into a field.
 7. Write a note in **Send feedback** next to the phone ("the gallery count is wrong on a phone"), and send it.
    - **Expect:** in your dashboard → Testers → Feedback, it arrives within a minute, sorted into a group, with the phone's screenshot, the preview's commit and the feature.
-8. The group becomes a fix plan in **Needs you**. Approve it with one tap. That is the only approval in the loop.
+8. Back in the tester window, answer the questions under **What to test**: one **No** (say what happened), the rest Yes, and a rating. Press **Send my answers**.
+   - **Expect:** "Thank you — sent." Under *Your items*, the No appears as feedback.
+   - In the dashboard, **Testers → Test rounds** shows 1 tester answered, with the No and what they said.
+   - The issue says **"One tester so far."** and why. If the cartridge judged it *likely how it was used*, it waits for you.
+9. Add a second tester, "Me (2)". From their link, answer the same question **No** too.
+   - **Expect:** the issue now says **"Trend: 2 testers hit this."**, and it becomes a fix plan.
+10. The fix plan appears in **Needs you**. Approve it with one tap. That is the only approval in the loop.
 
 **C · The fix comes back to the tester**
 
-9. While it's being built, the tester's page says *Being built*. When the work is done: *Fixed — coming in the next build*. When the new preview is live: ***Fixed — please check*** with the version.
-10. Press **Try the fix** (or **Try on Android** on the new preview) and check it.
+11. While it's being built, the tester's page says *Being built*. When the work is done: *Fixed — coming in the next build*. When the new preview is live: ***Fixed — please check*** with the version.
+12. Press **Try the fix** (or **Try on Android** on the new preview) and check it.
+    - **What to test** asks the questions again for the new version. Answer them: **Testers → Test rounds** now shows both versions.
     - Press **Still broken** and say what you see.
       - **Expect:** the feature reopens and a fix stage starts at once. The page says *Being built* again, and when the next preview is live it asks again.
     - Then press **Works now**.
@@ -484,7 +541,7 @@ Use Studio, or any web app with a preview recipe. You need two browsers: yours (
 
 **D · Off your network**
 
-11. Repeat step 6 from your phone on mobile data. The tester page, the preview and the phone in the browser all come through the tunnel.
+13. Repeat step 6 from your phone on mobile data. The tester page, the preview and the phone in the browser all come through the tunnel.
 
 If any step doesn't do what it says, the place to look:
 
@@ -492,16 +549,18 @@ If any step doesn't do what it says, the place to look:
 |---|---|
 | 4 | QA → Runs, and the feature's pipeline |
 | 6 | Testers → Builds & phones → *Phones in use* (the error is there), or the tools line next to Save |
+| 5 | No *What to test*: is the preview live, and was it made after the feature was done? Testers → Test rounds shows the brief once it is |
 | 7 | Testers → Feedback → *Being sorted* (the cartridge that sorts it must be running) |
-| 9 | Testers → Previews (did a preview start after the fix finished?) |
+| 8–9 | Testers → Test rounds (the answers), and the issue's line in Testers → Feedback |
+| 11 | Testers → Previews (did a preview start after the fix finished?) |
 
 Automated checks for all of this:
 
 ```bash
 cd server && NODE_ENV=test node --import tsx --test \
   test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts test/qa-after-fix.test.ts test/in-place-ship.test.ts \
-  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts
-cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx src/components/__tests__/TestersChecks.test.tsx
+  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts test/tester-briefs.test.ts
+cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx src/components/__tests__/TestersChecks.test.tsx src/components/__tests__/TestersRounds.test.tsx
 ```
 
 ## Where things live
