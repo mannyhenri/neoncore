@@ -1585,6 +1585,9 @@ for (const [table, column, decl] of [
   ['goals', 'origin', "TEXT NOT NULL DEFAULT ''"],
   // When the feature was marked done — a date that does not move when it is edited later.
   ['goals', 'done_at', "TEXT NOT NULL DEFAULT ''"],
+  // After an automatic fix (lib/qa/after-fix.ts): '' | 'fixing' (the fix loop reopened it and its fix
+  // runs) | 'awaiting_qa' (marked done again by itself; its PR is merged once QA passes for that finish).
+  ['goals', 'qa_fix_state', "TEXT NOT NULL DEFAULT ''"],
   // Where the person PUT it on the board: '' = where its state puts it (To do / In Progress / QA),
   // or 'todo' | 'progress' | 'qa' (older 'now' | 'next' | 'later' read as ''). Done always follows status.
   ['goals', 'roadmap_lane', "TEXT NOT NULL DEFAULT ''"],

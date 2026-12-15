@@ -98,6 +98,22 @@ Nothing to switch on: it follows the roadmap.
   - Older ones: press **Run checks**.
   - Imported features are skipped.
 
+**When QA fails: the fix loop.** You don't need to do anything:
+
+1. The feature is reopened (no longer done), and a "Fix what QA found" stage is added to its pipeline with the failing checks and what QA saw. It starts at once.
+2. When the fix finishes, the feature is **marked done again by itself**. That re-runs QA and starts a new preview or build for testers.
+3. **Its PR is merged only after QA passes** for that finish. If QA fails again, it goes back for another fix.
+4. You're asked only when:
+   - QA still fails after **2** fixes ("your call");
+   - QA couldn't run at all (it's held, not merged);
+   - a locked acceptance test was changed (only you can accept that).
+
+   If nothing checks the fixed feature within 30 minutes (no QA target or tests for it), it's merged, as marking it done would have done.
+
+A tester saying **Still broken** (part 10) goes through the same loop.
+
+Marking a feature done (or reopening it) yourself always takes over from this.
+
 **Acceptance contract (goal pilots).**
 
 - Before building, a pilot writes tests for each criterion.
@@ -438,7 +454,8 @@ Use Studio, or any web app with a preview recipe. You need two browsers: yours (
 
 4. Finish a feature that has acceptance criteria (or mark one done).
    - **Expect:** QA starts within a minute (QA → Runs).
-   - If a check fails, the feature goes back to *active*, and a "Fix what Browser QA found" stage starts on its own. Nothing waits for you.
+   - If a check fails, the feature goes back to *active*, and a "Fix what Browser QA found" stage starts on its own.
+   - When the fix finishes, the feature is done again by itself, QA re-runs, and its PR is merged once QA passes. Nothing waits for you (part 2).
 
 **B · A tester reports a problem**
 
@@ -475,7 +492,7 @@ Automated checks for all of this:
 
 ```bash
 cd server && NODE_ENV=test node --import tsx --test \
-  test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts \
+  test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts test/qa-after-fix.test.ts \
   test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts
 cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx src/components/__tests__/TestersChecks.test.tsx
 ```
