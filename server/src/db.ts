@@ -2280,6 +2280,16 @@ db.exec(`
     UNIQUE (goal_id, delivery_key, tester_id)
   );
   CREATE INDEX IF NOT EXISTS idx_tester_answers_goal ON tester_answers(goal_id, delivery_key);
+  -- Another tester's word on an issue (lib/tester/confirm.ts): "I see this too" or "Works for me".
+  CREATE TABLE IF NOT EXISTS tester_confirmations (
+    group_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL,
+    verdict TEXT NOT NULL,                       -- same | works
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (group_id, tester_id)
+  );
 `);
 for (const [table, col, def] of [
   ['tester_requests', 'kind', "TEXT NOT NULL DEFAULT 'classify'"],   // classify | brief

@@ -65,7 +65,7 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
   return (
     <div className="space-y-5" data-testid="testers-tab">
       <div>
-        <h3 className="text-[13px] text-gray-200 font-semibold">Testers <span className="text-gray-500 font-normal">— people try the app and send feedback from inside it; each piece becomes a plan you approve</span></h3>
+        <h3 className="text-[13px] text-gray-200 font-semibold">Testers <span className="text-gray-500 font-normal">— people try the app and send feedback from inside it; you decide what each piece becomes</span></h3>
       </div>
       {error && <p className="text-[13px] text-amber-300" role="alert">{error}</p>}
 
@@ -498,12 +498,15 @@ export function Feedback({ view, busy, act, project }: { view: TesterView; busy:
   const groups = view.groups ?? [];
   const names = new Map((view.testers ?? []).map((t) => [t.id, t.name]));
   const ungrouped = items.filter((f) => !f.groupId);
-  const open = groups.filter((g) => !['fixed', 'wont_fix', 'answered'].includes(g.statusNow));
+  // Waiting for your decision first — the most confirmed at the top — then the rest.
+  const undecided = (g: TesterGroupView) => (g.kind === 'bug' || g.kind === 'change') && g.status === 'open' && !g.pilotId;
+  const open = groups.filter((g) => !['fixed', 'wont_fix', 'answered'].includes(g.statusNow))
+    .sort((a, b) => Number(undecided(b)) - Number(undecided(a)) || (b.reach?.testers ?? 0) - (a.reach?.testers ?? 0));
   const done = groups.filter((g) => ['fixed', 'wont_fix', 'answered'].includes(g.statusNow));
   return (
     <div className={`${card} space-y-3`}>
       <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Feedback</h4>
-      {items.length === 0 && <p className="text-[13px] text-gray-500">Nothing yet. Feedback appears here as it arrives; a cartridge sorts it and bugs or changes become plans in Needs-you.</p>}
+      {items.length === 0 && <p className="text-[13px] text-gray-500">Nothing yet. Feedback appears here as it arrives; a cartridge sorts it, and each bug or change waits for your decision in Needs-you.</p>}
       {ungrouped.length > 0 && (
         <div className="space-y-2">
           <p className="text-[12px] text-gray-400">Being sorted</p>
@@ -527,16 +530,20 @@ const KIND_WORD: Record<string, string> = { bug: 'Bug', change: 'Change', questi
 export function IssueReach({ g }: { g: TesterGroupView }) {
   const r = g.reach;
   if (!r || g.kind === 'noise') return null;
+  const works = r.worksFor ? ` ${r.worksFor} said it works for them.` : '';
+  const said = (g.confirmations ?? []).map((c) => `${c.tester}: ${c.verdict === 'same' ? 'sees it too' : 'works for them'}${c.note ? ` — ${c.note}` : ''}`);
+  const list = said.length > 0 && <span className="block text-gray-500">{said.join(' · ')}</span>;
   if (r.spread === 'several') {
-    return <p className="text-[12px] text-amber-300" data-testid="reach">Trend: {r.testers} testers hit this.{g.cause === 'defect' ? ' Looks like a defect.' : ''}</p>;
+    return <p className="text-[12px] text-amber-300" data-testid="reach">Confirmed by {r.testers} testers.{works}{g.cause === 'defect' ? ' Looks like a defect.' : ''}{list}</p>;
   }
   const others = r.answered ? ` ${r.othersFine} of ${r.answered} other tester${r.answered === 1 ? '' : 's'} did the same thing without trouble.` : '';
   return (
     <p className="text-[12px] text-gray-400" data-testid="reach">
-      One tester so far.{others}
-      {g.cause === 'usage' && <> <span className="text-sky-300">Likely how it was used — a learning curve or unclear design</span>{g.causeReason ? `: ${g.causeReason}` : '.'}{!g.pilotId && ' Not planned: reply to help them, or plan a fix anyway. If another tester hits it, it is planned by itself.'}</>}
+      One tester so far.{others}{works}
+      {g.cause === 'usage' && <> <span className="text-sky-300">Likely how it was used — a learning curve or unclear design</span>{g.causeReason ? `: ${g.causeReason}` : '.'}</>}
       {g.cause === 'defect' && <> Looks like a defect{g.causeReason ? `: ${g.causeReason}` : '.'}</>}
       {g.cause === 'unclear' && g.causeReason && <> Unclear: {g.causeReason}</>}
+      {list}
     </p>
   );
 }
@@ -635,8 +642,13 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
       <div className="flex flex-wrap gap-2">
         {g.goalId && <a className={quietBtn + ' inline-flex items-center'} href={projectHash(project.id, g.goalId)}>Open the feature</a>}
         {g.pilotPhase === 'proposed' && <button className={primaryBtn} disabled={busy} onClick={approve} title="Accept the plan as proposed and start building it in the project's repos">Approve &amp; build</button>}
-        {(g.kind === 'bug' || g.kind === 'change') && g.cause === 'usage' && !g.pilotId && g.status === 'open' && (
-          <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.plan(g.id))}>Plan a fix anyway</button>
+        {(g.kind === 'bug' || g.kind === 'change') && !g.pilotId && g.status === 'open' && (
+          <>
+            <span className="text-[12px] text-amber-300 self-center" data-testid="decide">Your decision:</span>
+            <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.plan(g.id, 'bug'))}>Plan a bug fix</button>
+            <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.plan(g.id, 'change'))}>Plan a change</button>
+            <button className={quietBtn} disabled={busy || !note.trim()} title={note.trim() ? 'Not a bug: the tester is sent your how-to as the answer' : 'Write how to use it in the box below first'} onClick={() => act(() => testerApi.close(g.id, 'learning', note))}>It's a learning issue</button>
+          </>
         )}
         {(g.kind === 'question' || g.kind === 'noise' || g.status === 'wont_fix') && !g.pilotId && (
           <>
@@ -653,7 +665,7 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
         {g.status !== 'open' && <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.close(g.id, 'open', ''))}>Reopen</button>}
       </div>
       {g.status === 'open' && !SETTLED.includes(g.statusNow) && (
-        <input className={`${input} text-[13px]`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What testers are told with Won't fix or Answered (optional)" aria-label="Note for testers" />
+        <input className={`${input} text-[13px]`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="How to use it (for a learning issue), or what testers are told with Won't fix / Answered" aria-label="Note for testers" />
       )}
       {g.note && g.status !== 'open' && <p className="text-[12px] text-gray-400">Testers were told: {g.note}</p>}
       <div className="space-y-2">{items.map((f) => <Item key={f.id} f={f} who={names.get(f.testerId) ?? 'Anonymous'} busy={busy} act={act} />)}</div>

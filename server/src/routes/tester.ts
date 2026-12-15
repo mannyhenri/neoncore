@@ -33,6 +33,7 @@ import { deliveryForGoal, deliveryLink } from '../lib/tester/deliveries.js';
 import { checkFix } from '../lib/tester/checks.js';
 import { roundsForTester, answerRound, roundsView, groupReach, setBriefByOwner, rewriteBrief, submitBrief } from '../lib/tester/briefs.js';
 import { getTesterRequest } from '../lib/tester/classify.js';
+import { othersIssues, confirmIssue, confirmationsOf } from '../lib/tester/confirm.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
 import { updateFor, latestInstallers, releaseFilePath, listReleases, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
@@ -213,6 +214,22 @@ testerPublicRouter.post('/:key/p/:token/rounds/:goalId/answers', (req: KeyedRequ
   if (req.testerProject!.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
   if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
   try { res.json(answerRound(req.testerProject!.projectId, t.id, param(req, 'goalId'), req.body)); } catch (err) { fail(res, err); }
+});
+
+/** Issues OTHER testers found (lib/tester/confirm.ts): title, feature, how many hit it — no names, no words. */
+testerPublicRouter.get('/:key/p/:token/issues', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  const p = req.testerProject!;
+  res.json({ issues: p.revokedAt ? [] : othersIssues(p.projectId, t.id) });
+});
+
+testerPublicRouter.post('/:key/p/:token/issues/:groupId/confirm', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  if (req.testerProject!.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
+  if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
+  try { res.json(confirmIssue(param(req, 'groupId'), t.id, req.body?.verdict, req.body?.note)); } catch (err) { fail(res, err); }
 });
 
 testerPublicRouter.post('/:key/p/:token/feedback', (req: KeyedRequest, res) => {
@@ -398,7 +415,7 @@ export function projectView(projectId: string) {
     const its = st === 'to_check' ? feedbackOfGroup(g.id).map((f) => itemStatus(f)) : [];
     const checks = { confirmed: its.filter((x) => x === 'fixed').length, stillBroken: its.filter((x) => x === 'with_team').length, waiting: its.filter((x) => x === 'to_check').length };
     // Trend: one tester or several — and, for one, how many others did the same thing fine (lib/tester/briefs.ts).
-    return { ...g, statusNow: st, statusWords: STATUS_WORDS[st], count: feedbackOfGroupCount(g.id), pilotPhase: pilot?.phase ?? '', checks, reach: groupReach(g.id) };
+    return { ...g, statusNow: st, statusWords: STATUS_WORDS[st], count: feedbackOfGroupCount(g.id), pilotPhase: pilot?.phase ?? '', checks, reach: groupReach(g.id), confirmations: confirmationsOf(g.id) };
   });
   return {
     enabled: !p.revokedAt, project: p, base: testerBase(), tunnel,
@@ -466,6 +483,15 @@ router.post('/groups/:id/plan', route((req) => {
 }));
 
 router.post('/groups/:id/close', route((req) => {
+  // A LEARNING ISSUE: not a bug — the tester did not find how to use it. Their answer is the owner's how-to.
+  if (req.body?.how === 'learning') {
+    const note = String(req.body?.note ?? '').trim();
+    if (!note) throw new TesterError('write how to use it — that is what the tester is told');
+    const lg = getGroup(param(req, 'id'));
+    if (!lg) throw new TesterError('group not found', 404);
+    setGroup(lg.id, { cause: 'usage', causeReason: lg.causeReason || 'the owner: a learning issue, not a bug' });
+    return projectView(closeGroup(lg.id, 'closed', note).projectId);
+  }
   const how = req.body?.how === 'closed' ? 'closed' : req.body?.how === 'open' ? 'open' : 'wont_fix';
   const g = closeGroup(param(req, 'id'), how, String(req.body?.note ?? ''));
   return projectView(g.projectId);
@@ -490,7 +516,7 @@ router.post('/requests/:id/submit', (req, res) => {
     const out = submitClassification(param(req, 'id'), body.result !== undefined ? body.result : body);
     const g = getGroup(out.groupId)!;
     const message = out.joined ? `Added to the open group "${g.title}".`
-      : g.kind === 'bug' || g.kind === 'change' ? (out.planError ? `New group "${g.title}"; its plan did not start: ${out.planError}` : `New group "${g.title}"; its plan is being scoped.`)
+      : g.kind === 'bug' || g.kind === 'change' ? `New ${g.kind} "${g.title}" — it waits for the owner to decide what it becomes.`
       : `New ${g.kind} "${g.title}".`;
     res.json({ ok: true, message, notes: out.notes, groupId: out.groupId });
   } catch (err) { fail(res, err); }

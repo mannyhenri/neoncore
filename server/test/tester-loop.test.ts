@@ -158,15 +158,23 @@ test('classify: a request per new item, fenced as untrusted; unknown fields are 
   assert.equal(badKind.status, 422);
 });
 
-test('a bug becomes a group and a balanced, small feature plan in the project — scoping starts, nothing is built', async () => {
+test('a bug becomes a group that waits for the owner; on their word, a balanced, small feature plan — scoping starts, nothing is built', async () => {
   const req = requestsOfFeedback(FIRST)[0];
   const ok = await call('POST', `/api/tester/requests/${req.id}/submit`, { result: { kind: 'bug', title: 'Gallery: Oldest first sorts newest first', summary: 'The sort choice is ignored.', sourceFeature: 'feat-search', size: 'small', reason: 'clear bug' } });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   GROUP = ok.json.groupId;
-  const g = getGroup(GROUP)!;
+  let g = getGroup(GROUP)!;
   assert.equal(g.kind, 'bug');
   assert.equal(g.sourceFeature, 'feat-sort', 'the app\'s own feature id wins over the cartridge\'s guess');
+  // REQUESTED 2026-12-15: "I should approve if a new feature needs to be created from feedback".
+  assert.equal(g.pilotId, '', 'no feature until the owner decides');
+  assert.match(ok.json.message, /waits for the owner/);
+  assert.ok(needsYou().some((i) => i.key === `tester:group:${GROUP}:decide`));
+  const planned = await call('POST', `/api/tester/groups/${GROUP}/plan`, {});
+  assert.equal(planned.status, 200, JSON.stringify(planned.json));
+  g = getGroup(GROUP)!;
   assert.ok(g.pilotId && g.goalId);
+  assert.ok(!needsYou().some((i) => i.key === `tester:group:${GROUP}:decide`), 'decided');
   const pilot = getPilot(g.pilotId)!;
   assert.equal(pilot.involvement ?? pilot.intake.involvement, 'balanced');
   assert.equal(pilot.intake.workType, 'bug');

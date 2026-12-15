@@ -7,7 +7,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 const saveBrief = vi.fn(() => Promise.resolve({}));
-vi.mock('../../lib/testerApi', () => ({ testerApi: { saveBrief: (...a: unknown[]) => (saveBrief as (...x: unknown[]) => unknown)(...a), rewriteBrief: vi.fn(), plan: vi.fn() } }));
+const close = vi.fn(() => Promise.resolve({}));
+const plan = vi.fn(() => Promise.resolve({}));
+vi.mock('../../lib/testerApi', () => ({ testerApi: { saveBrief: (...a: unknown[]) => (saveBrief as (...x: unknown[]) => unknown)(...a), rewriteBrief: vi.fn(),
+  plan: (...a: unknown[]) => (plan as (...x: unknown[]) => unknown)(...a), close: (...a: unknown[]) => (close as (...x: unknown[]) => unknown)(...a) } }));
 vi.mock('../../lib/api', () => ({ api: {} }));
 import { TestRounds, Feedback } from '../TestersTab';
 import type { TesterView, TesterGroupView, TesterRoundView } from '../../lib/testerApi';
@@ -63,23 +66,43 @@ describe('Test rounds', () => {
   });
 });
 
-describe('Trends on each issue', () => {
+describe('Trends and the owner\'s decision on each issue', () => {
   const project = { id: 'proj' } as Project;
-  it('several testers: a trend', () => {
-    render(<Feedback view={view({ groups: [group({ count: 3, reach: { testers: 3, spread: 'several', othersFine: 0, answered: 0 }, cause: 'defect' })] })} busy={false} act={vi.fn()} project={project} />);
-    expect(screen.getByTestId('reach').textContent).toBe('Trend: 3 testers hit this. Looks like a defect.');
+  const act = (fn: () => Promise<unknown>) => fn().then(() => undefined);
+  it('confirmed by several testers: the count, who said what', () => {
+    render(<Feedback view={view({ groups: [group({ count: 1, reach: { testers: 3, spread: 'several', othersFine: 0, answered: 0, worksFor: 1 }, cause: 'defect',
+      confirmations: [{ tester: 'Ben', verdict: 'same', note: 'on my phone too', at: '' }, { tester: 'Cy', verdict: 'works', note: '', at: '' }] })] })} busy={false} act={vi.fn()} project={project} />);
+    expect(screen.getByTestId('reach').textContent).toBe('Confirmed by 3 testers. 1 said it works for them. Looks like a defect.Ben: sees it too — on my phone too · Cy: works for them');
   });
-  it('one tester, likely usage: why, others did it fine, and "Plan a fix anyway"', () => {
-    render(<Feedback view={view({ groups: [group({ cause: 'usage', causeReason: 'the Add tag button is under the menu', reach: { testers: 1, spread: 'single', othersFine: 3, answered: 3 } })] })} busy={false} act={vi.fn()} project={project} />);
+  it('one tester, likely usage: why, and others did it fine', () => {
+    render(<Feedback view={view({ groups: [group({ cause: 'usage', causeReason: 'the Add tag button is under the menu', reach: { testers: 1, spread: 'single', othersFine: 3, answered: 3, worksFor: 0 } })] })} busy={false} act={vi.fn()} project={project} />);
     const t = screen.getByTestId('reach').textContent!;
     expect(t).toMatch(/One tester so far\. 3 of 3 other testers did the same thing without trouble\./);
     expect(t).toMatch(/Likely how it was used.*the Add tag button is under the menu/);
-    expect(t).toMatch(/If another tester hits it, it is planned by itself/);
-    expect(screen.getByRole('button', { name: 'Plan a fix anyway' })).toBeTruthy();
   });
-  it('one tester, a defect: planned as usual — no "Plan a fix anyway"', () => {
-    render(<Feedback view={view({ groups: [group({ pilotId: 'p', cause: 'defect', reach: { testers: 1, spread: 'single', othersFine: 0, answered: 0 } })] })} busy={false} act={vi.fn()} project={project} />);
-    expect(screen.getByTestId('reach').textContent).toBe('One tester so far. Looks like a defect.');
-    expect(screen.queryByRole('button', { name: 'Plan a fix anyway' })).toBeNull();
+  it('undecided: the owner plans a bug fix, a change, or calls it a learning issue (how-to required)', () => {
+    render(<Feedback view={view({ groups: [group({ reach: { testers: 1, spread: 'single', othersFine: 0, answered: 0, worksFor: 0 } })] })} busy={false} act={act} project={project} />);
+    expect(screen.getByTestId('decide')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Plan a bug fix' }));
+    expect(plan).toHaveBeenCalledWith('gr', 'bug');
+    fireEvent.click(screen.getByRole('button', { name: 'Plan a change' }));
+    expect(plan).toHaveBeenCalledWith('gr', 'change');
+    const learning = screen.getByRole('button', { name: "It's a learning issue" }) as HTMLButtonElement;
+    expect(learning.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Note for testers'), { target: { value: 'Tags are under ⋯ → Add tag' } });
+    fireEvent.click(learning);
+    expect(close).toHaveBeenCalledWith('gr', 'learning', 'Tags are under ⋯ → Add tag');
+  });
+  it('already planned: no decision buttons', () => {
+    render(<Feedback view={view({ groups: [group({ pilotId: 'p', statusNow: 'planned', reach: { testers: 1, spread: 'single', othersFine: 0, answered: 0, worksFor: 0 } })] })} busy={false} act={vi.fn()} project={project} />);
+    expect(screen.queryByTestId('decide')).toBeNull();
+  });
+  it('the most confirmed undecided issue comes first', () => {
+    render(<Feedback view={view({ groups: [
+      group({ id: 'a', title: 'Small one', reach: { testers: 1, spread: 'single', othersFine: 0, answered: 0, worksFor: 0 } }),
+      group({ id: 'b', title: 'Big one', reach: { testers: 4, spread: 'several', othersFine: 0, answered: 0, worksFor: 0 } }),
+    ] })} busy={false} act={vi.fn()} project={project} />);
+    const text = document.body.textContent!;
+    expect(text.indexOf('Big one')).toBeLessThan(text.indexOf('Small one'));
   });
 });
