@@ -3,7 +3,7 @@
 Everything needed to go from a fresh NeonCore to:
 
 - **QA**: every finished feature is checked against its acceptance criteria in a real browser, and every finished epic is re-checked as a whole.
-- **The tester loop**: people outside your network try the app and send feedback from inside it. Each piece of feedback becomes a plan you approve with one tap.
+- **The tester loop**: people outside your network try the app and send feedback from inside it. NeonCore sorts each piece of feedback, and **you decide what it becomes**: a bug fix, a change, a learning issue, or won't fix. Nothing becomes a feature without you.
 - **Previews** (Stage 2): each finished feature runs as its own link that testers can open.
 - **Tester builds** (Stage 3): the hub Mac builds each finished feature itself — no CI, nothing billed. Desktop apps install once and update themselves; Android testers download the .apk; iPhone testers get it through TestFlight.
 - **Phones in the browser** (Stage 3B): testers use a real iPhone simulator or Android emulator running on the hub, from their browser, and send feedback from beside it. Web apps open in the phone's browser; native apps run their newest build.
@@ -382,7 +382,7 @@ Testers can:
 - click to tap, drag to swipe, type, and press Home or Back;
 - send feedback with **Send feedback** next to the phone. **What the phone shows is attached**, along with the build (or the preview's commit) and its feature.
 
-From there it follows the same loop as any feedback: it is grouped on that feature and becomes a plan you approve with one tap.
+From there it follows the same loop as any feedback: it is grouped on that feature, and waits for your decision.
 
 It runs on the hub, so it's free. The limits that come with that:
 
@@ -480,13 +480,31 @@ Where the brief comes from:
 - for each version: how many testers answered, each question's yes / no / not sure, the average ease, and what each tester said when it wasn't a plain yes;
 - versions side by side, so you can tell whether a fix worked for everyone.
 
-**Trends: everyone's problem, or one person's?** Each issue in **Testers → Feedback** says:
+**Testers confirm each other's issues.** Each tester's page lists **Issues other testers found**: each issue's title, feature, how many testers saw it, and where it stands.
 
-- **"Trend: N testers hit this."** when several testers reported it. It's planned.
+- They never see another tester's name or words, and they don't see the issues they reported themselves.
+- **I see this too** (with an optional note) counts them in. **Works for me** counts against. They can change their answer.
+
+**Trends: everyone's problem, or one person's?** Each issue in **Testers → Feedback** says one of:
+
+- **"Confirmed by N testers."** when several testers reported it or said *I see this too*. It also shows how many said *Works for me*, and who said what.
 - **"One tester so far."**, with how many *other* testers did the same thing without trouble, and **why**. When sorting feedback, the cartridge judges the cause using the other testers' answers:
-  - **Looks like a defect:** the app is wrong. It's planned as usual.
-  - **Likely how it was used:** a learning curve, or a design or wording that misleads. It is **not planned by itself**. Reply in the thread to help them, or press **Plan a fix anyway**. **If a second tester hits it, it becomes a trend and is planned by itself.**
-  - **Unclear:** planned as usual, with the reason shown.
+  - **Looks like a defect:** the app is wrong.
+  - **Likely how it was used:** a learning curve, or a design or wording that misleads.
+  - **Unclear**, with the reason.
+
+**You decide what each issue becomes. Nothing becomes a feature without you**, so the pipeline holds only what you chose, in your order. Every undecided bug or change:
+
+- is a **Needs you** item that says how many testers confirmed it and why;
+- sits at the top of **Testers → Feedback**, most-confirmed first.
+
+Your answer is one of:
+
+- **Plan a bug fix** or **Plan a change:** a feature is created and its plan is written; you approve the plan before anything is built.
+- **It's a learning issue:** not a bug. Write how to use it in the box; the tester gets it as the answer, and the issue closes.
+- **Won't fix**, with what testers are told.
+
+Fixing a feature that is *already* built (QA failed, or a tester says **Still broken** about a fix) is not new work, so it still happens automatically (parts 2 and 10).
 
 **Check:**
 
@@ -524,10 +542,11 @@ Use Studio, or any web app with a preview recipe. You need two browsers: yours (
 8. Back in the tester window, answer the questions under **What to test**: one **No** (say what happened), the rest Yes, and a rating. Press **Send my answers**.
    - **Expect:** "Thank you — sent." Under *Your items*, the No appears as feedback.
    - In the dashboard, **Testers → Test rounds** shows 1 tester answered, with the No and what they said.
-   - The issue says **"One tester so far."** and why. If the cartridge judged it *likely how it was used*, it waits for you.
-9. Add a second tester, "Me (2)". From their link, answer the same question **No** too.
-   - **Expect:** the issue now says **"Trend: 2 testers hit this."**, and it becomes a fix plan.
-10. The fix plan appears in **Needs you**. Approve it with one tap. That is the only approval in the loop.
+   - The issue says **"One tester so far."** and why. **Needs you** asks you to decide.
+9. Add a second tester, "Me (2)". Open their link: **Issues other testers found** lists the issue. Press **I see this too**.
+   - **Expect:** the issue now says **"Confirmed by 2 testers."**, and moves to the top. It still waits for you.
+10. Decide. Press **Plan a bug fix**, then approve the plan when it is written; nothing is built before that.
+    - To try the other path on another issue: write a how-to in its box and press **It's a learning issue**. The tester's item reads *Answered*, with your how-to.
 
 **C · The fix comes back to the tester**
 
@@ -559,7 +578,7 @@ Automated checks for all of this:
 ```bash
 cd server && NODE_ENV=test node --import tsx --test \
   test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts test/qa-after-fix.test.ts test/in-place-ship.test.ts \
-  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts test/tester-briefs.test.ts
+  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts test/tester-briefs.test.ts test/tester-confirm.test.ts
 cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx src/components/__tests__/TestersChecks.test.tsx src/components/__tests__/TestersRounds.test.tsx
 ```
 

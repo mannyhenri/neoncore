@@ -43,7 +43,9 @@ export interface TesterGroupView {
   /** Why testers hit it, as the classifier judged ('' = not said). */
   cause?: '' | 'defect' | 'usage' | 'unclear'; causeReason?: string;
   /** How many testers hit it; for one, how many others did the same thing fine. */
-  reach?: { testers: number; spread: 'single' | 'several'; othersFine: number; answered: number };
+  reach?: { testers: number; spread: 'single' | 'several'; othersFine: number; answered: number; worksFor: number };
+  /** Other testers' word on it: "I see this too" (same) or "Works for me" (works). */
+  confirmations?: { tester: string; verdict: 'same' | 'works'; note: string; at: string }[];
 }
 
 export type QuestionKind = 'yes_no' | 'rating' | 'text';
@@ -109,7 +111,7 @@ export const testerApi = {
   retry: (feedbackId: string) => request<TesterView>(`/feedback/${feedbackId}/retry`, post()),
   regroup: (feedbackId: string, groupId: string | null) => request<TesterView>(`/feedback/${feedbackId}/regroup`, post({ groupId })),
   plan: (groupId: string, kind?: 'bug' | 'change') => request<TesterView>(`/groups/${groupId}/plan`, post(kind ? { kind } : {})),
-  close: (groupId: string, how: 'wont_fix' | 'closed' | 'open', note: string) => request<TesterView>(`/groups/${groupId}/close`, post({ how, note })),
+  close: (groupId: string, how: 'wont_fix' | 'closed' | 'open' | 'learning', note: string) => request<TesterView>(`/groups/${groupId}/close`, post({ how, note })),
   screenshotUrl: (feedbackId: string) => `${BASE}/feedback/${feedbackId}/screenshot`,
   saveBrief: (goalId: string, brief: BriefInput) => request<TesterBrief>(`/briefs/${goalId}`, { method: 'PUT', body: JSON.stringify(brief) }),
   rewriteBrief: (goalId: string) => request<TesterBrief>(`/briefs/${goalId}/rewrite`, post()),

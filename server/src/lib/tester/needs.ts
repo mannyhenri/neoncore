@@ -4,12 +4,15 @@
  *   · an item NeonCore could not classify (its cartridge failed or there is none) — retry it;
  *   · a tester's question nobody has answered yet;
  *   · a tester's reply in a "needs info" thread, waiting on the owner.
- * A bug or change group needs nothing here: its plan is already a feature's `plan` item.
+ *   · a bug or change nobody has decided on: the owner decides what it becomes — plan a fix, a
+ *     learning issue (a how-to for the tester), or won't fix. Nothing becomes a feature without them.
+ *     The line says how many testers it is confirmed by, so the trends are decided first.
  */
 import db from '../../db.js';
 import type { NeedsYouItem } from '../needs-you.js';
 import { listFeedback, messagesOf } from './store.js';
 import { listGroups, groupStatus, FINAL_STATUSES, feedbackOfGroupCount } from './groups.js';
+import { groupReach } from './briefs.js';
 
 export function testerNeedsYou(): NeedsYouItem[] {
   const projects = db.prepare('SELECT p.project_id, COALESCE(pr.name, \'\') AS name FROM tester_projects p LEFT JOIN projects pr ON pr.id = p.project_id').all() as { project_id: string; name: string }[];
@@ -33,6 +36,15 @@ export function testerNeedsYou(): NeedsYouItem[] {
       }
     }
     for (const g of groups.values()) {
+      if ((g.kind === 'bug' || g.kind === 'change') && g.status === 'open' && !g.pilotId) {
+        const r = groupReach(g.id);
+        const who = r.spread === 'several' ? `Confirmed by ${r.testers} testers` : 'One tester';
+        const against = r.worksFor ? `, ${r.worksFor} say it works for them` : '';
+        const why = g.cause === 'usage' ? ' — looks like how it was used' : g.cause === 'defect' ? ' — looks like a defect' : '';
+        out.push({ ...base, key: `tester:group:${g.id}:decide`, kind: 'feedback', title: `Tester ${g.kind} · ${p.name}`,
+          what: `${who}${against}${why}: ${g.title} — decide in the project's Testers tab: plan a fix, a learning issue, or won't fix.`, since: g.createdAt });
+        continue;
+      }
       if (g.kind !== 'question' || g.status !== 'open') continue;
       const answered = db.prepare(`SELECT 1 FROM tester_messages m JOIN tester_feedback f ON f.id = m.feedback_id WHERE f.group_id = ? AND m.author = 'owner' LIMIT 1`).get(g.id);
       if (answered) continue;

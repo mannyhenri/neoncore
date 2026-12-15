@@ -37,7 +37,6 @@ import { createRelease, setRelease, releaseDir } from '../src/lib/tester/release
 import { setSimDriverForTests, getSession, sessionSettled, sweepSims, cleanupSimsOnBoot, adbText, SIM_IDLE_MS, type SimDriver, type SimInput, type SimTools } from '../src/lib/tester/sims.ts';
 import { setTesterSender, sweepTesterRequests, requestsOfFeedback } from '../src/lib/tester/classify.ts';
 import { getGroup } from '../src/lib/tester/groups.ts';
-import { getPilot } from '../src/lib/goal-pilot.ts';
 import { setProjectCartridges } from '../src/lib/resolve-agent.ts';
 import { stopGoalPilotRunner } from '../src/lib/goal-pilot-runner.ts';
 
@@ -176,7 +175,7 @@ test('5 · another tester\'s link cannot see or drive the session', async () => 
   assert.equal((await call('GET', `/api/t/${KEY}/p/not-a-token/phones/${iosSession}/status`)).status, 404);
 });
 
-test('6 · feedback from the phone: screen + build + feature → grouped on that feature → a plan awaiting approval', async () => {
+test('6 · feedback from the phone: screen + build + feature → grouped on that feature → waiting for the owner', async () => {
   resetRateLimits();
   const r = await call('POST', `${t(DANA)}/phones/${iosSession}/feedback`, { note: 'Export does nothing when I tap it' });
   assert.equal(r.status, 201, r.text);
@@ -199,8 +198,7 @@ test('6 · feedback from the phone: screen + build + feature → grouped on that
   assert.equal(ok.status, 200, await ok.clone().text());
   const g = getGroup(getFeedback(f.id)!.groupId)!;
   assert.equal(g.sourceFeature, 'g-export', 'tied to the feature the phone was running');
-  const pilot = getPilot(g.pilotId)!;
-  assert.equal(pilot.phase, 'scoping', 'a plan is being written; nothing is built until it is approved');
+  assert.equal(g.pilotId, '', 'it waits for the owner to decide; nothing is planned or built by itself');
 });
 
 test('7 · idle and old sessions end and their devices stop; a restart ends all and removes leftovers', async () => {

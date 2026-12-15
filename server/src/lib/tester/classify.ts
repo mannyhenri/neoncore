@@ -20,9 +20,9 @@ import { PLANNER_SILENT_MS, TURN_END_ENGINES } from '../goal-pilot-runner.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
 import { TesterError, nowIso, getFeedback, setFeedback, type Classification, type Feedback } from './store.js';
 import {
-  openGroups, createGroup, getGroup, setGroup, mayJoin, planGroup, resolveFeature, fencedFeedback, plannerFor, type TesterGroup,
+  openGroups, createGroup, getGroup, setGroup, mayJoin, resolveFeature, fencedFeedback, plannerFor, type TesterGroup,
 } from './groups.js';
-import { answersForPrompt, briefRequestFailed, groupReach } from './briefs.js';
+import { answersForPrompt, briefRequestFailed } from './briefs.js';
 
 export const KINDS = ['bug', 'change', 'question', 'noise'] as const;
 export const SIZES = ['small', 'medium', 'large'] as const;
@@ -127,9 +127,10 @@ function contextFor(projectId: string) {
 }
 
 /**
- * Apply a verdict to its item: join a group (same feature + named duplicate), or start one. A new
- * bug / change group is planned at once; a question waits for the owner's answer; noise is closed
- * as won't fix (the owner can reopen it).
+ * Apply a verdict to its item: join a group (same feature + named duplicate), or start one. Nothing
+ * becomes work here: a bug or change waits for the OWNER to decide (lib/tester/needs.ts) — plan a fix,
+ * a learning issue, or won't fix — with how many testers it is confirmed by. A question waits for
+ * their answer; noise is closed as won't fix (the owner can reopen it).
  */
 export function applyClassification(feedbackId: string, cls: Classification): { groupId: string; joined: boolean; planError: string | null } {
   const f = getFeedback(feedbackId);
@@ -139,13 +140,7 @@ export function applyClassification(feedbackId: string, cls: Classification): { 
   if (cls.kind !== 'noise' && mayJoin(target, itemFeature)) {
     setFeedback(f.id, { classification: cls, groupId: target.id, state: 'grouped', error: '' });
     if (cls.cause === 'defect' && target.cause !== 'defect') setGroup(target.id, { cause: 'defect', causeReason: cls.causeReason ?? '' });
-    // A TREND: a second tester hit the same thing. One tester's usage issue waited for the owner; now it is planned.
-    let planError: string | null = null;
-    const g = getGroup(target.id)!;
-    if ((g.kind === 'bug' || g.kind === 'change') && !g.pilotId && groupReach(g.id).spread === 'several') {
-      try { planError = planGroup(g.id).error; } catch (err) { planError = err instanceof Error ? err.message : String(err); }
-    }
-    return { groupId: target.id, joined: true, planError };
+    return { groupId: target.id, joined: true, planError: null };
   }
   const g = createGroup({
     projectId: f.projectId, title: cls.title, kind: cls.kind, sourceFeature: itemFeature,
@@ -153,14 +148,7 @@ export function applyClassification(feedbackId: string, cls: Classification): { 
     ...(cls.kind === 'noise' ? { status: 'wont_fix' as const, note: 'Nothing to change here.' } : {}),
   });
   setFeedback(f.id, { classification: cls, groupId: g.id, state: 'grouped', error: '', ...(cls.kind === 'noise' ? { closedAt: nowIso() } : {}) });
-  let planError: string | null = null;
-  // One tester, and it looks like how it was used (others did it fine): it waits for the owner — help them,
-  // or plan a fix anyway. A second tester hitting it makes it a trend, planned then (above).
-  if ((cls.kind === 'bug' || cls.kind === 'change') && cls.cause !== 'usage') {
-    try { planError = planGroup(g.id).error; } catch (err) { planError = err instanceof Error ? err.message : String(err); }
-    if (planError) console.warn(`[tester] plan for "${g.title}" did not start: ${planError}`);
-  }
-  return { groupId: g.id, joined: false, planError };
+  return { groupId: g.id, joined: false, planError: null };
 }
 
 export function submitClassification(requestId: string, raw: unknown): { feedbackId: string; groupId: string; joined: boolean; notes: string[]; planError: string | null } {

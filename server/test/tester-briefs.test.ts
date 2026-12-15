@@ -223,7 +223,7 @@ test('B7 · reach: one tester or several; for one, how many others did it fine',
   assert.equal(groupReach(single.groupId).testers, 2);
 });
 
-test('B8 · the classifier says why; one tester\'s usage issue waits; a second tester makes it a trend and it is planned', () => {
+test('B8 · the classifier says why; nothing is planned by itself — a second tester makes it a confirmed trend for the owner', () => {
   const ctx = { groupIds: new Set<string>(), featureIds: new Set<string>() };
   assert.equal(normaliseClassification({ kind: 'bug', title: 't', summary: '', size: 'small', reason: '', cause: 'usage', causeReason: 'others did it fine' }, ctx).value!.cause, 'usage');
   assert.equal(normaliseClassification({ kind: 'bug', title: 't', summary: '', size: 'small', reason: '' }, ctx).value!.cause, 'unclear', 'old answers still accepted');
@@ -238,18 +238,19 @@ test('B8 · the classifier says why; one tester\'s usage issue waits; a second t
 
   const usage = applyClassification(f.id, { kind: 'bug', title: 'Adding a tag is hard to find', summary: '', duplicateOf: '', sourceFeature: g, size: 'small', reason: '', cause: 'usage', causeReason: 'Two others added tags fine' });
   let grp = getGroup(usage.groupId)!;
-  assert.equal(grp.pilotId, '', 'one tester, likely how it was used: not planned');
+  assert.equal(grp.pilotId, '', 'one tester, likely how it was used: waits for the owner');
   assert.equal(grp.cause, 'usage');
   assert.equal(grp.causeReason, 'Two others added tags fine');
 
   const f2 = createFeedback(P, T.Dee.id, { note: 'where do tags go?', feature: g });
   applyClassification(f2.id, { kind: 'bug', title: 'Adding a tag is hard to find', summary: '', duplicateOf: usage.groupId, sourceFeature: g, size: 'small', reason: '', cause: 'usage', causeReason: '' });
   grp = getGroup(usage.groupId)!;
-  assert.ok(grp.pilotId, 'a second tester: a trend — planned');
+  assert.equal(groupReach(usage.groupId).spread, 'several', 'a second tester: a trend');
+  assert.equal(grp.pilotId, '', 'still the owner\'s call (REQUESTED: approve before feedback becomes a feature)');
 
   const defect = createFeedback(P, T.Ann.id, { note: 'the save button crashes', feature: g });
   const d = applyClassification(defect.id, { kind: 'bug', title: 'Save crashes', summary: '', duplicateOf: '', sourceFeature: g, size: 'small', reason: '', cause: 'defect', causeReason: '' });
-  assert.ok(getGroup(d.groupId)!.pilotId, 'a defect is planned at once, as before');
+  assert.equal(getGroup(d.groupId)!.pilotId, '', 'a defect waits for the owner too');
 });
 
 test('B9 · routes: the tester\'s own link only; the owner edits the brief', async () => {

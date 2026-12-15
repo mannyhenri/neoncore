@@ -584,7 +584,7 @@ const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
   { key: 'changelog', label: 'Changelog', hint: 'What shipped, by release' },
   { key: 'architecture', label: 'Architecture', hint: 'How it\'s built: a page with diagrams, drawn from the planner notes and the code' },
   { key: 'checks', label: 'Checks & test builds', hint: 'How the project is tested, where the time went, and builds for a tester' },
-  { key: 'testers', label: 'Testers', hint: 'Let people try the app and send feedback from inside it — each piece becomes a plan you approve with one tap' },
+  { key: 'testers', label: 'Testers', hint: 'Let people try the app and send feedback from inside it — you decide what each piece becomes' },
 ];
 
 /** "Already in the product": features that existed before NeonCore (generated from the codebase). */

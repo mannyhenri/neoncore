@@ -39,6 +39,7 @@ ol.steps{margin:8px 0 4px;padding-left:22px}ol.steps li{margin:4px 0}.q{border-t
 <p class="sub">Hi ${esc(opts.testerName)} — this page shows what you sent and what happened to it.</p>
 ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">Open the app</a></p><p class="meta">Use the Feedback button inside the app: it can add a screenshot and the details the team needs.</p>` : ''}
 <div id="rounds-wrap" hidden><h2>What to test</h2><div class="meta">For each new version: follow the steps, then answer the questions. Your answers tell the team whether it works — and whether a problem is everyone's or just yours.</div><div id="rounds"></div></div>
+<div id="issues-wrap" hidden><h2>Issues other testers found</h2><div class="meta">Do you see the same thing? Tell us either way — it shows the team whether a problem is everyone's or one person's.</div><div id="issues"></div></div>
 <div id="previews-wrap" hidden><h2>Ready to try</h2><div id="previews"></div></div>
 <div id="install"></div><div id="phones-wrap" hidden><h2>Try it on a phone — in your browser</h2><div class="meta">A real iPhone simulator or Android emulator runs the newest build; you tap and type on it here. Use “Send feedback” next to the phone: it includes what the phone shows.</div><div id="phones"></div></div>
 <div id="installs-wrap" hidden><h2>Install the app</h2><div id="installs"></div></div>
@@ -150,6 +151,33 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
     }).catch(function () {});
   }
   loadRounds();
+  // Issues other testers found (lib/tester/confirm.ts): confirm them, or say it works for you.
+  function loadIssues() {
+    fetch(BASE + '/issues').then(function (r) { return r.json(); }).then(function (j) {
+      var is = j.issues || [], box = document.getElementById('issues'); box.textContent = '';
+      document.getElementById('issues-wrap').hidden = !is.length;
+      is.forEach(function (it) {
+        var c = el('div', 'card'), top = el('div', 'top');
+        top.appendChild(el('strong', '', it.title)); top.appendChild(el('span', 'pill', it.statusWords)); c.appendChild(top);
+        c.appendChild(el('div', 'meta', (it.feature ? it.feature + ' · ' : '') + (it.testers === 1 ? 'Seen by 1 tester' : 'Seen by ' + it.testers + ' testers')));
+        var note = el('textarea'); note.placeholder = 'Optional: what you see'; note.hidden = true;
+        var row = el('div', 'row'), msg = el('span', it.mine ? 'done' : 'meta', it.mine === 'same' ? 'You said you see it too.' : it.mine === 'works' ? 'You said it works for you.' : '');
+        var same = el('button', it.mine === 'same' ? 'btn' : 'btn q', 'I see this too'); same.type = 'button';
+        var works = el('button', it.mine === 'works' ? 'btn' : 'btn q', 'Works for me'); works.type = 'button';
+        var send = function (verdict) {
+          same.disabled = works.disabled = true;
+          fetch(BASE + '/issues/' + encodeURIComponent(it.groupId) + '/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verdict: verdict, note: note.value }) })
+            .then(function (r) { return r.json().then(function (x) { if (!r.ok) throw new Error(x.error || 'not sent'); }); })
+            .then(loadIssues).catch(function (e) { same.disabled = works.disabled = false; msg.className = 'err'; msg.textContent = e.message; });
+        };
+        same.onclick = function () { if (note.hidden) { note.hidden = false; note.focus(); same.textContent = 'Send: I see this too'; return; } send('same'); };
+        works.onclick = function () { send('works'); };
+        row.appendChild(same); row.appendChild(works); row.appendChild(msg); c.appendChild(note); c.appendChild(row);
+        box.appendChild(c);
+      });
+    }).catch(function () {});
+  }
+  loadIssues();
   function loadPreviews() {
     fetch(BASE + '/previews').then(function (r) { return r.json(); }).then(function (j) {
       var ps = (j.previews || []).filter(function (p) { return /^https?:/.test(p.link); });

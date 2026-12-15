@@ -340,13 +340,23 @@ export function roundSummary(goalId: string): { goalId: string; rounds: RoundSum
   };
 }
 
-export interface Reach { testers: number; spread: 'single' | 'several'; othersFine: number; answered: number }
+export interface Reach {
+  /** Testers who hit it: who reported it, and who said "I see this too" (lib/tester/confirm.ts). */
+  testers: number; spread: 'single' | 'several';
+  /** Of the other testers who answered the same round, how many did it fine. */
+  othersFine: number; answered: number;
+  /** Testers who looked at it and said "Works for me". */
+  worksFor: number;
+}
 
 /** How many testers hit an issue — and, when one did, how many others did the same thing fine. */
 export function groupReach(groupId: string): Reach {
   const g = getGroup(groupId);
   const items = g ? feedbackOfGroup(groupId) : [];
   const who = new Set(items.map((f) => f.testerId || `anon:${f.id}`));
+  const words = db.prepare('SELECT tester_id, verdict FROM tester_confirmations WHERE group_id = ?').all(groupId) as { tester_id: string; verdict: string }[];
+  for (const c of words) if (c.verdict === 'same') who.add(c.tester_id);
+  const worksFor = words.filter((c) => c.verdict === 'works' && !who.has(c.tester_id)).length;
   const testers = who.size;
   let othersFine = 0; let answered = 0;
   const goalId = g?.sourceFeature || items.find((f) => f.feature)?.feature || '';
@@ -364,7 +374,7 @@ export function groupReach(groupId: string): Reach {
       return yn.length > 0 && yn.every((x) => x.value === 'yes');
     }).length;
   }
-  return { testers, spread: testers >= 2 ? 'several' : 'single', othersFine, answered };
+  return { testers, spread: testers >= 2 ? 'several' : 'single', othersFine, answered, worksFor };
 }
 
 function latestRoundKey(goalId: string): string {
