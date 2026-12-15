@@ -276,10 +276,107 @@ describe('a pasted Jira board link', () => {
     fakeFetch();
     const api = { ...triageApi, sources: async () => [], boardLookup: vi.fn(async () => BOARD) } as TriageApi;
     await act(async () => { render(<TriagePage api={api} origin="http://localhost:4040" />); });
-    await waitFor(() => expect(screen.getByLabelText('Jira board link')).toBeTruthy());
-    await paste();
+    // The page's own link box connects; the form (under "Set it up by hand") still fills from a link.
+    const byHand = await waitFor(() => { const d = document.querySelector('[data-triage-by-hand]'); expect(d).not.toBeNull(); return d as HTMLElement; });
+    fireEvent.change(byHand.querySelector('[data-triage-board-link] input')!, { target: { value: BOARD_LINK } });
+    await act(async () => { fireEvent.click(screen.getByText('Fill from board')); });
     expect(api.boardLookup).toHaveBeenCalledTimes(1);
     expect((screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value).toBe('WEB, APP');
+  });
+});
+
+/**
+ * REQUESTED: "for adding a jira board it should be JUST adding a url link....and neoncore does the rest."
+ * The set is every place a source is added from (CONNECT_FROM): each shows one link box and a
+ * Connect button, and the full form only behind "Set it up by hand".
+ */
+describe('connecting a Jira board is pasting its link', () => {
+  const NEW_SOURCE: TriageSource = { ...SOURCE, id: 's2', name: 'Web board', jiraBaseUrl: 'https://acme.atlassian.net', projects: ['WEB', 'APP'], repoFor: { WEB: '/code/web' } };
+  const connected = (notes: string[] = []) => ({ source: NEW_SOURCE, created: true, added: ['WEB', 'APP'], notes });
+  /** An api whose list of sources grows when a board is connected, like the server's. */
+  function growingApi(start: TriageSource[], connectBoard: TriageApi['connectBoard']) {
+    let all = start;
+    const wrapped = vi.fn(async (url: string) => { const r = await connectBoard(url); all = [...all, r.source]; return r; });
+    return fakeApi(true, { sources: vi.fn(async () => all), connectBoard: wrapped as TriageApi['connectBoard'] });
+  }
+  const CONNECT_FROM: [string, TriageSource[], () => Promise<void>][] = [
+    ['the first source (none yet)', [], async () => undefined],
+    ['"+ New source" beside existing ones', [SOURCE], async () => { await act(async () => { fireEvent.click(await screen.findByText('+ New source')); }); }],
+  ];
+  const box = async () => waitFor(() => { const b = document.querySelector('[data-triage-connect]'); expect(b).not.toBeNull(); return b as HTMLElement; });
+  const pasteAndConnect = async (how: 'click' | 'enter' = 'click') => {
+    const b = await box();
+    const input = b.querySelector('input')!;
+    fireEvent.change(input, { target: { value: `  ${BOARD_LINK} ` } });
+    await act(async () => { if (how === 'click') fireEvent.click(screen.getByText('Connect')); else fireEvent.keyDown(input, { key: 'Enter' }); });
+  };
+
+  for (const [where, start, open] of CONNECT_FROM) {
+    it(`${where}: a link box and Connect; the form is behind "Set it up by hand", closed`, async () => {
+      render(<TriagePage api={growingApi(start, async () => connected())} origin="http://localhost:4040" />);
+      await open();
+      const b = await box();
+      expect(b.querySelectorAll('input').length).toBe(1);
+      expect(b.querySelector('input[type="password"]')).toBeNull();
+      expect((screen.getByText('Connect') as HTMLButtonElement).disabled).toBe(true); // nothing pasted yet
+      const byHand = document.querySelector('details[data-triage-by-hand]') as HTMLDetailsElement;
+      expect(byHand).not.toBeNull();
+      expect(byHand.open).toBe(false);
+      expect(byHand.querySelector('[data-triage-source-form]')).not.toBeNull();
+      expect(document.querySelector('[data-triage-source-form]')?.closest('details[data-triage-by-hand]')).toBe(byHand);
+    });
+
+    it(`${where}: the link alone makes the source, which is then the one on screen`, async () => {
+      const api = growingApi(start, async () => connected());
+      render(<TriagePage api={api} origin="http://localhost:4040" />);
+      await open();
+      await pasteAndConnect();
+      expect(api.connectBoard).toHaveBeenCalledTimes(1);
+      expect(api.connectBoard).toHaveBeenCalledWith(BOARD_LINK);
+      expect(api.createSource).not.toBe(undefined);
+      await waitFor(() => expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('s2'));
+      expect(document.querySelector('[data-triage-connect]')).toBeNull();
+      expect(document.querySelector('[data-triage-source-form]')).toBeNull();
+      expect(document.querySelector('[data-triage-connected]')?.textContent).toMatch(/Web board.*WEB, APP/);
+      expect(await screen.findByRole('tab', { name: /^Board/ })).toBeTruthy();
+    });
+  }
+
+  it('Enter connects too', async () => {
+    const api = growingApi([], async () => connected());
+    render(<TriagePage api={api} origin="http://localhost:4040" />);
+    await pasteAndConnect('enter');
+    expect(api.connectBoard).toHaveBeenCalledWith(BOARD_LINK);
+  });
+
+  it('what NeonCore could not work out is shown after connecting, and can be dismissed', async () => {
+    const notes = ['No repository was matched to Jira project APP — set it in Source settings.', 'JIRA_EMAIL and JIRA_API_TOKEN are not set where NeonCore runs.'];
+    render(<TriagePage api={growingApi([], async () => connected(notes))} origin="http://localhost:4040" />);
+    await pasteAndConnect();
+    const done = await waitFor(() => { const d = document.querySelector('[data-triage-connected]'); expect(d).not.toBeNull(); return d as HTMLElement; });
+    for (const n of notes) expect(done.textContent).toContain(n);
+    await act(async () => { fireEvent.click(done.querySelector('button[aria-label="Dismiss"]')!); });
+    expect(document.querySelector('[data-triage-connected]')).toBeNull();
+  });
+
+  it('a link that cannot be used: the reason is shown in the box, which stays with the link in it', async () => {
+    const api = growingApi([], async () => { throw new Error('That is not a link to a Jira board.'); });
+    render(<TriagePage api={api} origin="http://localhost:4040" />);
+    await pasteAndConnect();
+    const b = await box();
+    await waitFor(() => expect(b.querySelector('[data-triage-connect-error]')?.textContent).toMatch(/not a link to a Jira board/));
+    expect((b.querySelector('input') as HTMLInputElement).value.trim()).toBe(BOARD_LINK);
+    expect(document.querySelector('[data-triage-connected]')).toBeNull();
+  });
+
+  it('triageApi.connectBoard posts ONLY the link to /api/triage/sources/from-board', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ source: NEW_SOURCE, created: false, added: ['APP'], notes: ['a note'] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const r = await triageApi.connectBoard(BOARD_LINK);
+    expect([r.source.id, r.created, r.added, r.notes]).toEqual(['s2', false, ['APP'], ['a note']]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/triage\/sources\/from-board$/);
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ url: BOARD_LINK });
   });
 });
 

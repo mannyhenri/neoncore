@@ -11,7 +11,7 @@
 import { isDemoEnabled, createDemoFetch } from './demoMode';
 import type {
   TriageEvent, TriageIssue, TriageIssueDetail, TriageIssueState, TriageMetrics, TriageRequest,
-  TriageBoardLookup, TriageSettings, TriageSource, TriageStage, TriageEventKind,
+  TriageBoardConnect, TriageBoardLookup, TriageSettings, TriageSource, TriageStage, TriageEventKind,
 } from '../components/triage/types';
 import { TRIAGE_EVENT_KINDS, TRIAGE_ISSUE_STATES } from '../components/triage/types';
 
@@ -149,6 +149,11 @@ export const triageApi = {
   pollSource: (id: string) => request<unknown>(`/sources/${encodeURIComponent(id)}/poll`, post()),
   /** A pasted Jira board link → the site and projects that fill the source form. The login is env NAMES. */
   boardLookup: (url: string, authEnv: TriageSource['authEnv']) => request<TriageBoardLookup>('/board-lookup', post({ url, authEnv })),
+  /** A pasted Jira board link, and nothing else → the source (new, or its site's with the board's projects added). */
+  connectBoard: async (url: string): Promise<TriageBoardConnect> => {
+    const r = await request<Partial<TriageBoardConnect>>('/sources/from-board', post({ url }));
+    return { source: normSource(r.source ?? {}), created: r.created === true, added: arr<string>(r.added).map(String), notes: arr<string>(r.notes).map(String) };
+  },
 
   issues: async (sourceId: string) =>
     list<Partial<TriageIssue> & Record<string, unknown>>(await request(`/issues?sourceId=${encodeURIComponent(sourceId)}`), 'issues').map(normIssue),

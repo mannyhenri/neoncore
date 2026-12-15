@@ -16,6 +16,7 @@ import {
 import { dispatchedToday, requestsOf } from '../lib/triage/dispatch.js';
 import { triageMetrics } from '../lib/triage/metrics.js';
 import { lookupBoard } from '../lib/triage/board.js';
+import { connectBoard } from '../lib/triage/connect.js';
 import { asyncRoute } from '../lib/async-route.js';
 
 const router = Router();
@@ -38,6 +39,8 @@ const q = (req: Request, k: string) => (typeof req.query[k] === 'string' ? req.q
 // sources
 router.get('/sources', handle(() => listSources()));
 router.post('/sources', handle((req) => createSource(req.body ?? {})));
+// a pasted Jira board link, and nothing else → a source (or its site's source, with the board's projects added)
+router.post('/sources/from-board', handle((req) => connectBoard(req.body?.url)));
 router.get('/sources/:id', handle((req) => { const s = getSource(id(req)); if (!s) throw new TriageError('source not found', 404); return s; }));
 router.put('/sources/:id', handle((req) => updateSource(id(req), req.body ?? {})));
 router.delete('/sources/:id', handle((req) => { deleteSource(id(req)); return { ok: true }; }));
