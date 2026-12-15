@@ -44,6 +44,5 @@ export function seedFastLane({ now, stableId, insertWorkflow, step, cc, gate }: 
     300, 255, 'suite',
     {
       ...gate('test'), maxRetries: FAST_LANE_MAX_ATTEMPTS - 1, fallbackGate: 'test',
-      routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s1 }],
-    }, [s1]);
+      }, [s1]);
 }

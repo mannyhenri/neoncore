@@ -73,7 +73,7 @@ export function seedCompoundEngineering({ now, stableId, insertWorkflow, step, c
     step(wfId, s3, 'Run Tests',
       'Execute full test suite. Routes back to CE Implement if any tests fail (max 3 cycles).',
       300, 605, 'suite',
-      { ...gate('test'), fallbackGate: 'test', routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s2 }], maxCycles: 3 }, [s2]);
+      { ...gate('test'), fallbackGate: 'test', maxCycles: 3 }, [s2]);
 
     step(wfId, s4, 'Build Summary',
       'Run type check, lint, and coverage check. Write todos/[slug]/build-summary.md. STATUS: PASS starts Phase 4.',
@@ -214,9 +214,17 @@ export function seedCompoundEngineering({ now, stableId, insertWorkflow, step, c
       { ...cc('planner'), workflowContext: true, prompt: 'Run /document-release for the [slug] feature.\n\n1. Read the full diff: git diff main...HEAD\n2. Read every documentation file in the project: README.md, ARCHITECTURE.md, CONTRIBUTING.md, CLAUDE.md, any docs/ files.\n3. For each doc file: does the diff change anything this document describes? If yes, update it.\n4. Cross-reference the implementation against the docs. Flag any documentation that:\n   - Describes behavior that no longer exists\n   - Is missing documentation for new behavior\n   - Has stale file paths, function names, or configuration keys\n5. Update what you can automatically. Flag what requires human judgment.\n\nOutput:\n```\n## Document Release Report\n\n### Files Updated\n[file | what was updated]\n\n### Stale Docs Flagged (require human update)\n[file | what is stale | why it needs human judgment]\n\n### Coverage\n[All docs current] | [N items flagged for human review]\n```' }, []);
 
     step(wfId, s2, 'Merge Gate',
-      'Human merge approval gate. Review the PR, QA report, and doc release report before approving merge.',
-      300, 255, 'claude-code',
-      { ...cc('planner'), prompt: 'Prepare the merge approval summary for human review.\n\nCollect and summarize:\n1. PR URL and title\n2. QA status from todos/[slug]/qa-report.md\n3. Doc release status from above\n4. Build summary: tests, coverage, lint\n5. Any remaining P1 findings\n\nOutput:\n```\n## Phase 6 — AWAITING MERGE APPROVAL\n\nPR: [URL]\nQA: [ALL FLOWS PASSING]\nDocs: [updated / N items flagged]\nBuild: Tests [N] | Coverage [N%] | Lint [clean]\nP1 findings: [None | list]\n```\n\nDo NOT merge.', }, [s1], false);
+      'Your call: merge this PR. Read the PR, todos/[slug]/qa-report.md and the doc release report first.',
+      300, 255, 'decision',
+      {
+        question: 'Merge this PR and deploy it?',
+        eli10: 'The docs are updated (report above). Before choosing, read the PR, the QA report in todos/[slug]/qa-report.md, and any open P1 findings. Merge runs Land & Deploy, then a 10-minute canary watch.',
+        stakes: 'Merging deploys to production, where real users see it.',
+        options: [
+          { id: 'merge', label: 'Merge and deploy', description: 'Land the PR, deploy, and watch production for 10 minutes.' },
+          { id: 'stop', label: 'Not now — stop here', description: 'Leave the PR open and end this run.', skip: 'rest' },
+        ],
+      }, [s1]);
 
     step(wfId, s3, 'Land & Deploy',
       'Run /land-and-deploy: merge PR, wait for CI, deploy, verify production health endpoint.',
@@ -237,16 +245,16 @@ export function seedCompoundEngineering({ now, stableId, insertWorkflow, step, c
         stakes: 'A regression in production affects real users right now. Rollback is safe and reversible. Hotfix is riskier but avoids downtime.',
         recommendation: 'all-clear',
         options: [
-          { id: 'all-clear', label: 'All clear — proceed to Compound', description: 'Canary is clean. No errors, no regressions. The feature is stable in production.' },
+          { id: 'all-clear', label: 'All clear — proceed to Compound', description: 'Canary is clean. No errors, no regressions. The feature is stable in production.', skip: 'next' },
           { id: 'rollback', label: 'Rollback immediately', description: 'Regression confirmed. Revert the merge and restore the previous production state.' },
           { id: 'hotfix', label: 'Ship a hotfix', description: 'Regression is minor and fixable in-place. Patch and redeploy without reverting.' },
         ],
       }, [s4]);
 
     step(wfId, s4c, 'Recovery Action',
-      'Execute the chosen recovery: pass through on all-clear, rollback the merge, or implement and deploy a hotfix.',
+      'Execute the chosen recovery: roll back the merge, or implement and deploy a hotfix. Does not run when the canary is all clear.',
       300, 955, 'claude-code',
-      { ...cc('backend'), prompt: 'The canary decision is above. Execute based on the choice:\n\n**If ALL CLEAR:**\nNo action needed. Output: "Production is stable. Proceeding to Phase 7."\n\n**If ROLLBACK:**\n1. Revert the merge commit: `git revert <merge-sha> --no-edit`\n2. Push the revert: `git push`\n3. Wait for CI and deploy to complete.\n4. Verify the health endpoint returns 200 OK.\n5. Output: "Rollback complete. Feature reverted. Re-plan from Phase 2 if you want to retry."\n\n**If HOTFIX:**\n1. Identify the regression from the canary report.\n2. Implement the minimal fix.\n3. Commit: "hotfix: [slug] — [description of regression fix]"\n4. Push and wait for CI + deploy.\n5. Verify the regression is gone in production.\n6. Output: "Hotfix deployed. Verify production before proceeding."' }, [s4b]);
+      { ...cc('backend'), prompt: 'The canary decision above found a regression. Execute the choice:\n\n**If ROLLBACK:**\n1. Revert the merge commit: `git revert <merge-sha> --no-edit`\n2. Push the revert: `git push`\n3. Wait for CI and deploy to complete.\n4. Verify the health endpoint returns 200 OK.\n5. Output: "Rollback complete. Feature reverted. Re-plan from Phase 2 if you want to retry."\n\n**If HOTFIX:**\n1. Identify the regression from the canary report.\n2. Implement the minimal fix.\n3. Commit: "hotfix: [slug] — [description of regression fix]"\n4. Push and wait for CI + deploy.\n5. Verify the regression is gone in production.\n6. Output: "Hotfix deployed. Verify production before proceeding."' }, [s4b]);
 
     step(wfId, s5, 'Phase 6 Complete',
       'Phase 6 — Ship complete. Feature is live in production.',
