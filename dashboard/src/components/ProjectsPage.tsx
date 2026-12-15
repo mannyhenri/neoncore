@@ -33,7 +33,8 @@ import {
   ProjectForm, FeatureForm, ProjectLearningsPanel, HeartbeatsPanel, LaunchFromProjectModal, Modal,
   INTENT_FIELDS, IntentBlock, TASK_STATUS_DOT, formatUsd, type ProjectFormData,
 } from './ProjectParts';
-import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, type ProjectRequest } from '../lib/projectSelection';
+import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, tabFromHash, type ProjectRequest } from '../lib/projectSelection';
+import { TestersTab } from './TestersTab';
 import { featureStatus, nextUp, anyInFlight, TONE_PILL, TONE_DOT, type FeatureStatus } from '../lib/featureStatus';
 import { progressView, healthView } from '../lib/goalRollup';
 import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ArchitectureTab, RefreshFromCode, REFRESH_INITIAL } from './ProjectHub';
@@ -573,7 +574,7 @@ function AddFeatures({ projectId, empty }: { projectId: string; empty: boolean }
   );
 }
 
-type ProjectTab = 'design' | 'features' | 'spec' | 'roadmap' | 'changelog' | 'architecture';
+type ProjectTab = 'design' | 'features' | 'spec' | 'roadmap' | 'changelog' | 'architecture' | 'testers';
 const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
   // The roadmap comes first: it is where the project is planned (vision → epics → features) before anything is built.
   { key: 'roadmap', label: 'Roadmap', hint: 'Vision → epics → features on a timeline — plan here first; what you add is in Features too' },
@@ -582,6 +583,7 @@ const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
   { key: 'spec', label: 'Spec', hint: 'What the product does, and whether it\'s proven: every feature\'s intent beside what was verified' },
   { key: 'changelog', label: 'Changelog', hint: 'What shipped, by release' },
   { key: 'architecture', label: 'Architecture', hint: 'How it\'s built: a page with diagrams, drawn from the planner notes and the code' },
+  { key: 'testers', label: 'Testers', hint: 'Let people try the app and send feedback from inside it — each piece becomes a plan you approve with one tap' },
 ];
 
 /** "Already in the product": features that existed before NeonCore (generated from the codebase). */
@@ -621,7 +623,13 @@ function ProjectDetail({ project }: { project: Project }) {
   };
   // What each feature waits on before it can be marked done (NeedsFirst.tsx).
   const waits = useProjectWaits(project.id, version);
-  const [tab, setTab] = useState<ProjectTab>('features');
+  const [tab, setTab] = useState<ProjectTab>(() => (typeof window !== 'undefined' && tabFromHash(window.location.hash) === 'testers' ? 'testers' : 'features'));
+  // A link to a tab (a Needs-you feedback item) switches to it, also while the project is already open.
+  useEffect(() => {
+    const onHash = () => { const t = tabFromHash(window.location.hash); if (t && PROJECT_TABS.some((x) => x.key === t)) setTab(t as ProjectTab); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const all = features.filter((f) => f.projectId === project.id);
   const mine = all.filter((f) => f.origin !== 'imported');
   const existing = all.filter((f) => f.origin === 'imported');
@@ -707,6 +715,7 @@ function ProjectDetail({ project }: { project: Project }) {
       {tab === 'roadmap' && <RoadmapTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
       {tab === 'changelog' && <ChangelogTab project={project} version={version} onChanged={refresh} />}
       {tab === 'architecture' && <ArchitectureTab project={project} version={version} onChanged={refresh} />}
+      {tab === 'testers' && <TestersTab project={project} agents={agents} />}
 
       {tab === 'features' && (<>
       {/* The features */}

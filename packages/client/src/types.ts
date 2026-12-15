@@ -1668,7 +1668,9 @@ export interface ThemesList { active: string; activeBase: string; builtIn: { id:
 /** Something waiting on the person right now (server lib/needs-you.ts). Gone when its state changes. */
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed'
+  /** The tester loop: feedback that could not be sorted, a tester's question, a tester's reply. */
+  | 'feedback';
 export interface NeedsYouItem {
   key: string;
   kind: NeedsYouKind;

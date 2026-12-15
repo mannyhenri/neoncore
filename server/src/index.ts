@@ -44,6 +44,12 @@ import qaRouter, { recorderRouter as qaRecorderRouter } from './routes/qa.js';
 import { startQaEngine } from './lib/qa/engine.js';
 import triageRouter, { triageWebhook } from './routes/triage.js';
 import { startTriageEngine } from './lib/triage/engine.js';
+import testerRouter, { testerPublicRouter } from './routes/tester.js';
+import { startTesterEngine } from './lib/tester/engine.js';
+import { resumeTunnel, stopTunnelOnExit } from './lib/tester/tunnel.js';
+import { stopAllPreviewProcesses } from './lib/tester/previews.js';
+import { stopAllInstances } from './lib/qa/instances.js';
+import { setPreviewServerPort } from './lib/tester/preview-gate.js';
 import { openBackgroundTasks, sweepBackgroundDeadlines, sweepQuietWorking } from './lib/background-tasks.js';
 import designSystemRouter from './routes/design-system.js';
 import rewardsRouter from './routes/rewards.js';
@@ -81,7 +87,10 @@ const server = createServer(app);
 // the moment an origin allowlist appears here. The bearer token is the gate, not the
 // origin — an allowlist adds no security over a shared secret and silently breaks the
 // merged grid. Do not "harden" this without replacing the auth model first.
-app.use(cors());
+// The ONE exception: the tester routes (/api/t/*, routes/tester.ts) answer CORS themselves, for the
+// project's registered app origins only — they are the part reachable from outside, through the tunnel.
+const openCors = cors();
+app.use((req, res, next) => (req.path.startsWith('/api/t/') ? next() : openCors(req, res, next)));
 // Bug Triage's Jira webhook (routes/triage.ts): the RAW body, for its HMAC signature — so before the
 // JSON parser — and before fleet auth, since Jira cannot hold the fleet token (the signature is its credential).
 app.post('/api/triage/webhook/:sourceId', express.raw({ type: '*/*', limit: '2mb' }), (req, res) => { void triageWebhook(req, res); });
@@ -133,6 +142,9 @@ app.use('/api/qa', qaRouter);
 app.use('/qa', qaRecorderRouter);
 // Bug Triage (docs/plans/bug-triage.md): Jira bugs worked through triage → fix → PR.
 app.use('/api/triage', triageRouter);
+// The tester loop (lib/tester/*): /api/t is the testers' side (key-checked, auth-exempt), /api/tester the owner's.
+app.use('/api/t', testerPublicRouter);
+app.use('/api/tester', testerRouter);
 app.use('/api/design-system', designSystemRouter);
 app.use('/api/rewards', rewardsRouter);
 app.use('/api/logs', logsRouter);
@@ -360,6 +372,12 @@ startMemoryAnalyzer();
 startCleanupScheduler();
 startQaEngine();
 startTriageEngine();
+startTesterEngine();
+setPreviewServerPort(PORT);
+void resumeTunnel(PORT);
+process.on('exit', stopTunnelOnExit);
+process.on('exit', stopAllPreviewProcesses);
+process.on('exit', stopAllInstances);   // QA's per-test app instances (lib/qa/instances.ts)
 startWorkflowExecutorV2();
 // Reports written before delivery existed are on the cartridge's disk, complete, and were
 // never asked for. One scan on boot brings them into the journal. Idempotent: a report already

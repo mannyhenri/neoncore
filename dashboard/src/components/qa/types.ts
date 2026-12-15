@@ -39,6 +39,8 @@ export interface QaTarget {
   startDir: string;
   /** How long a run waits for the base URL to answer, 1–600 s. */
   startWaitSec: number;
+  /** Every test on a fresh instance with its own data (server lib/qa/instances.ts): $PORT and $NEONCORE_QA_DATA. */
+  isolate: boolean;
 }
 
 export type QaTestSource = 'manual' | 'explorer' | 'recorder' | 'feature';

@@ -58,6 +58,19 @@ describe('4a. QA starts the app', () => {
     expect(normTarget({ startCommand: 'npm start', startDir: '', startWaitSec: 30 })).toMatchObject({ startCommand: 'npm start', startDir: '', startWaitSec: 30 });
     expect(normTarget({})).toMatchObject({ startCommand: '', startDir: '', startWaitSec: 60 });
   });
+  it('"every test on its own data" needs a start command, and is saved', () => {
+    const onSave = vi.fn();
+    render(<TargetSettings initial={{ ...blankTarget(), name: 'Demo', baseUrl: 'http://localhost:4061' }} agents={[]} projects={PROJECTS} onSave={onSave} />);
+    const own = screen.getByRole('checkbox', { name: 'Every test on its own data' }) as HTMLInputElement;
+    expect(own.disabled).toBe(true);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Start command' }), { target: { value: 'npm run dev' } });
+    expect(own.disabled).toBe(false);
+    fireEvent.click(own);
+    fireEvent.click(screen.getByRole('button', { name: 'Save target' }));
+    expect(onSave.mock.calls[0][0]).toMatchObject({ startCommand: 'npm run dev', isolate: true });
+    expect(normTarget({ isolate: true })).toMatchObject({ isolate: true });
+    expect(normTarget({})).toMatchObject({ isolate: false });
+  });
 });
 
 describe('4b. Send to triage', () => {

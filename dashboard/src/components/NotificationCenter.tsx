@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { focusIfIdle } from '../lib/focus';
 import type { PermissionRequest, StuckAlert, Agent, WorkflowNotification, NeedsYouItem } from '../types';
-import { projectHash, UNFILED } from '../lib/projectSelection';
+import { projectHash, projectTabHash, UNFILED } from '../lib/projectSelection';
 
 interface Props {
   pendingPermissions: PermissionRequest[];
@@ -178,11 +178,11 @@ function WorkflowNotificationItem({
 
 const NEEDS_YOU_LABEL: Record<NeedsYouItem['kind'], string> = {
   questions: 'Questions', plan: 'Plan', start: 'Start', tests: 'Tests', checklist: 'Checklist', cartridge: 'Cartridge',
-  stopped: 'Stopped', run: 'Waiting', 'mark-done': 'Done?', 'merge-blocked': 'Merge', 'merge-yourself': 'Merge', 'qa-failed': 'QA failed',
+  stopped: 'Stopped', run: 'Waiting', 'mark-done': 'Done?', 'merge-blocked': 'Merge', 'merge-yourself': 'Merge', 'qa-failed': 'QA failed', feedback: 'Feedback',
 };
 
 function NeedsYouRow({ item, onOpen }: { item: NeedsYouItem; onOpen: () => void }) {
-  const link = !!item.goalId;
+  const link = !!item.goalId || (item.kind === 'feedback' && !!item.projectId);
   return (
     <button type="button" onClick={onOpen} disabled={!link} data-testid="needs-you-item"
       className="w-full text-left p-3.5 rounded-xl border bg-ember-500/[0.07] border-ember-500/35 hover:bg-ember-500/[0.12] disabled:cursor-default">
@@ -198,6 +198,8 @@ function NeedsYouRow({ item, onOpen }: { item: NeedsYouItem; onOpen: () => void 
 /** Open the feature the item is about. A run that is no feature's says what to do in its line. */
 function openNeedsYou(item: NeedsYouItem): void {
   if (item.goalId) window.location.hash = projectHash(item.projectId || UNFILED, item.goalId);
+  // Tester feedback opens its project on the Testers tab.
+  else if (item.kind === 'feedback' && item.projectId) window.location.hash = projectTabHash(item.projectId, 'testers');
 }
 
 export function NotificationCenter({ pendingPermissions, stuckAlerts, workflowNotifications, needsYou = [], agents, onDecide, onDismissStuck, onDismissWorkflow }: Props) {

@@ -73,6 +73,14 @@ export function criteriaOf(goalId: string): Criterion[] {
   const list = fromContract?.length ? fromContract : ((pilot as unknown as { criteria?: Criterion[] }).criteria ?? []);
   return Array.isArray(list) ? list.filter((c) => c && typeof c.id === 'string' && typeof c.text === 'string' && c.text.trim()) : [];
 }
+/**
+ * What browser QA checks: every criterion but the ones proven by a shell COMMAND ("npm run check
+ * exits 0") — a browser opens pages, clicks and reads them; it cannot run a command. Those are
+ * proven by NeonCore's own locked-test run (acceptance-runner.ts).
+ */
+export function browserCriteriaOf(goalId: string): Criterion[] {
+  return criteriaOf(goalId).filter((c) => c.verify !== 'command');
+}
 /** One criterion as a QA check sentence. It starts with "Verify", so its actions must assert something. */
 export const sentenceFor = (c: Criterion): string => oneLine(`Verify ${c.id}: ${c.text}${c.expect ? ` Expected: ${c.expect}` : ''}`);
 const hashOf = (sentences: string[]) => createHash('sha256').update(sentences.join('\n')).digest('hex').slice(0, 16);
@@ -110,7 +118,7 @@ export function syncFeatureTest(goalId: string): { link: Link; test: QaTest } | 
   const goal = goalRow(goalId);
   if (!goal) return null;
   const target = targetForProject(goal.project_id);
-  const criteria = criteriaOf(goalId);
+  const criteria = browserCriteriaOf(goalId);
   if (!target || criteria.length === 0) return null;
   const sentences = criteria.map(sentenceFor);
   const hash = hashOf(sentences);
@@ -233,16 +241,18 @@ export interface ProjectQa {
 
 function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null {
   const pilot = pilotOf(goal.id);
-  const criteria = criteriaOf(goal.id);
+  const all = criteriaOf(goal.id);
+  const criteria = all.filter((c) => c.verify !== 'command');
   // A feature nobody has started on, with nothing to test, is not QA's business yet.
-  if (!pilot && criteria.length === 0) return null;
+  if (!pilot && all.length === 0) return null;
   const base: FeatureQa = {
     goalId: goal.id, name: goal.name, phase: pilot?.phase ?? '', state: 'not-run', note: '',
     criteria: criteria.map((c) => ({ id: c.id, text: c.text, expect: c.expect ?? '', status: 'not-run' as CriterionQa, error: '', screenshot: '' })),
     passed: 0, total: criteria.length, runId: '', runAt: '', repaired: false, reportUrl: '',
     epic: (({ epicId, name, done, total }) => ({ id: epicId, name, done, total }))(epicProgressOf(goal.id)),
   };
-  if (criteria.length === 0) return { ...base, state: 'no-criteria', note: 'No acceptance criteria yet — they are written when the feature is scoped.' };
+  if (all.length === 0) return { ...base, state: 'no-criteria', note: 'No acceptance criteria yet — they are written when the feature is scoped.' };
+  if (criteria.length === 0) return { ...base, state: 'no-criteria', note: 'Every criterion is checked by a command — nothing a browser can check. NeonCore\'s own test run proves them.' };
   if (!target) return { ...base, state: 'no-target', note: 'QA does not know where this project\'s app runs. Add a QA target for the project.' };
   const link = linkOf(goal.id);
   const run = link?.lastRunId ? getRun(link.lastRunId) : null;

@@ -11,6 +11,7 @@
  * where they differ. ≥ 90% alike → "matches", ≥ 70% → "partly", below → "different". Still advisory:
  * a built page has real data and states a mockup does not, so it never fails QA.
  */
+import { isolates, startInstance, type Instance } from './instances.js';
 import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -134,10 +135,19 @@ export async function compareWithMockup(goalId: string, runId = ''): Promise<Moc
   const target = targetForProject(projectOf(goalId));
   if (!target) throw new Error('this feature\'s project has no QA target — QA needs to know where the app runs');
   const id = randomUUID();
-  const url = new URL(m.pagePath || '/', target.baseUrl).toString();
-  let shots: Awaited<ReturnType<Shooter>>;
-  try { shots = await shooter({ html: m.html, url, allowHosts: target.allowHosts, outDir: comparisonsDir(id) }); }
-  catch (err) { shots = { error: err instanceof Error ? err.message : String(err) }; }
+  // An isolating target: the page is shot on a fresh instance of its own, not a shared app.
+  let inst: Instance | null = null;
+  let shots: Awaited<ReturnType<Shooter>> = {};
+  if (isolates(target)) {
+    try { inst = await startInstance(target, ''); } catch (err) { shots = { error: err instanceof Error ? err.message : String(err) }; }
+  }
+  const seen = inst?.target ?? target;
+  const url = new URL(m.pagePath || '/', seen.baseUrl).toString();
+  if (!shots.error) {
+    try { shots = await shooter({ html: m.html, url, allowHosts: seen.allowHosts, outDir: comparisonsDir(id) }); }
+    catch (err) { shots = { error: err instanceof Error ? err.message : String(err) }; }
+    finally { await inst?.stop(); }
+  }
   // How alike: only with both pictures.
   let similarity = -1, diffShot = '';
   const errors = [shots.error ?? ''];

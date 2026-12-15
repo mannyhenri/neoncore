@@ -10,6 +10,21 @@ import { RUNNER_CLI } from './runner.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
 import type { QaTarget, QaTest } from './store.js';
 import type { QaAction } from './types.js';
+import type { Instance } from './instances.js';
+
+/** The cartridge's own instance of the app (an isolating target): where it is, and that its data is this test's alone. */
+function ownInstance(inst: Instance | null, setup: string | null): string {
+  if (!inst) return '';
+  return `
+YOUR OWN INSTANCE OF THE APP — this test's alone, started fresh for you:
+  address:      ${inst.url}
+  data folder:  ${inst.dataDir}   (the app keeps its data here; it ${setup ? 'holds what the test\'s setup below created' : 'started EMPTY'})
+  To run a command against it, export: PORT=${inst.port} NEONCORE_QA_DATA=${inst.dataDir} QA_BASE_URL=${inst.url}
+  It stops when you submit. Every replay of the test runs on a NEW instance that gets only the test's setup.${setup ? `
+  The test's setup (already run on this instance):
+    ${setup}` : ''}
+`;
+}
 
 const ACTION_FORMAT = `ACTION FORMAT (JSON, interpreted by NeonCore's runner — never code):
   Locator = { role?, name?, label?, text?, placeholder?, testId?, css? }  (prefer role+name, then label, then text; css last)
@@ -53,23 +68,28 @@ If the submission is rejected, the reply says why — fix it and submit again. D
 
 const numbered = (sentences: readonly string[]) => sentences.map((s, i) => `  ${i + 1}. ${s}`).join('\n');
 
-export function authorPrompt(requestId: string, t: QaTarget, test: QaTest): string {
+export function authorPrompt(requestId: string, t: QaTarget, test: QaTest, inst: Instance | null = null): string {
   return `${header('author', requestId)}
 Work out the browser actions for a plain-language test of ${t.name} (${t.baseUrl}).
 
 TEST "${test.name}":
 ${numbered(test.sentences)}
 
-For each sentence, find the concrete actions that do exactly what it says — look at the real pages with the runner, try your actions with \`act\`, and only submit actions you have seen work. Do not add checks the sentence does not ask for, and do not weaken one it does.
+${inst ? `${ownInstance(inst, test.setup)}
+FIRST, THE TEST'S DATA. Write "setup": ONE self-contained shell command (python3 -c / node -e / curl calls joined with &&; no new files — it must work on any machine with the repo as it is) run from the app's folder once the app answers, with PORT, NEONCORE_QA_DATA and QA_BASE_URL set. It must create EXACTLY the data the sentences' "Expected" describes (files, records, dates) in this instance — through the app's API or its data folder — and nothing else. It runs before every replay on a fresh, empty instance, so it must work from empty. Run it on your instance now and check the data is there before you work out the actions. "" if the test needs no data.
+${test.cache ? `\nThe test already has actions — keep them if they pass on this data:\n${JSON.stringify(test.cache)}\n` : ''}
+` : ''}For each sentence, find the concrete actions that do exactly what it says — look at the real pages with the runner, try your actions with \`act\`, and only submit actions you have seen work. Do not add checks the sentence does not ask for, and do not weaken one it does.
 
 ${ACTION_FORMAT}
 
 ${guardrails(t)}
 
-${submitHow(requestId, '{ "cache": [[actions for sentence 1], [actions for sentence 2], …] }  (one list per sentence, same order)')}`;
+${submitHow(requestId, inst
+    ? '{ "setup": "<command>", "cache": [[actions for sentence 1], [actions for sentence 2], …] }  (one list per sentence, same order)'
+    : '{ "cache": [[actions for sentence 1], [actions for sentence 2], …] }  (one list per sentence, same order)')}`;
 }
 
-export function repairPrompt(requestId: string, t: QaTarget, test: QaTest, sentenceIndex: number, before: QaAction[], error: string): string {
+export function repairPrompt(requestId: string, t: QaTarget, test: QaTest, sentenceIndex: number, before: QaAction[], error: string, inst: Instance | null = null): string {
   return `${header('repair', requestId)}
 A cached step of a test of ${t.name} (${t.baseUrl}) stopped working — probably the page changed. Find the NEW way to do the SAME thing.
 
@@ -80,10 +100,12 @@ FAILED: sentence ${sentenceIndex + 1} — "${test.sentences[sentenceIndex]}"
 Its cached actions were:
 ${JSON.stringify(before, null, 2)}
 The runner said: ${error || '(no detail)'}
-
+${ownInstance(inst, test.setup)}
 RULES OF A REPAIR:
 - You may change how the step is done: locators, the order of clicks, an extra wait.
 - You may NEVER change what it checks. Every expect keeps its kind and its expected value exactly; the server rejects any repair that changes, drops or adds one.
+- A repair must CHANGE the actions. The same actions already failed: if you find nothing to change, the step really fails — submit { "impossible": "<what you saw>" }. The server refuses a repair identical to the failed actions.
+- Never change the app's data to make a step pass (no creating, editing or deleting records or files). If the data is not what the test expects, that is not a broken step: submit { "impossible": "the data is not what the test expects: <what you saw>" }.
 - If what the sentence asks for can no longer be done at all (the feature is gone, or it now behaves differently), do NOT work around it: submit { "impossible": "<what you saw>" } and the test fails, as it should.
 
 ${ACTION_FORMAT}
@@ -93,9 +115,10 @@ ${guardrails(t)}
 ${submitHow(requestId, `{ "sentenceIndex": ${sentenceIndex}, "actions": [ … ] }   or   { "impossible": "…" }`)}`;
 }
 
-export function explorePrompt(requestId: string, t: QaTarget, goal: string): string {
+export function explorePrompt(requestId: string, t: QaTarget, goal: string, inst: Instance | null = null): string {
   return `${header('explore', requestId)}
 Explore ${t.name} (${t.baseUrl}) like a curious user and find real bugs.${goal ? `\nFOCUS: ${goal}` : ''}
+${ownInstance(inst, null)}
 
 Keep a map of the pages and states you have visited and go for new ground instead of looping. Look for: page crashes, console errors, failed network calls, broken links, dead buttons, forms that accept invalid input, missing validation messages, screens that look visibly broken. Report each bug ONCE, however many paths reach it.
 
