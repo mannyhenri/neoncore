@@ -5,10 +5,11 @@ Everything needed to go from a fresh NeonCore to:
 - **QA**: every finished feature is checked against its acceptance criteria in a real browser, and every finished epic is re-checked as a whole.
 - **The tester loop**: people outside your network try the app and send feedback from inside it. Each piece of feedback becomes a plan you approve with one tap.
 - **Previews** (Stage 2): each finished feature runs as its own link that testers can open.
-- **Desktop installs** (Stage 3): a desktop app is installed once and then updates itself with each finished feature.
+- **Tester builds** (Stage 3): the hub Mac builds each finished feature itself — no CI, nothing billed. Desktop apps install once and update themselves; Android testers download the .apk; iPhone testers get it through TestFlight.
+- **Phones in the browser** (Stage 3B): testers use a real iPhone simulator or Android emulator running on the hub, from their browser, and send feedback from beside it.
 
 Do the parts in order. Each one ends with a **Check** that proves it works before you move on.
-The QA parts (0–2) work without the tester loop. The tester loop (3–8) needs part 0.
+The QA parts (0–2) work without the tester loop. The tester loop (3–9) needs part 0.
 
 | Part | What | Needed for |
 |---|---|---|
@@ -20,8 +21,9 @@ The QA parts (0–2) work without the tester loop. The tester loop (3–8) needs
 | 5 | Turn testing on: script tag, origins, testers | the tester loop |
 | 6 | The hub, and linking your other Macs | more than one Mac |
 | 7 | Previews | web apps / web UIs |
-| 8 | Desktop installs (GitHub Actions + signing) | desktop apps (Tauri) |
-| 9 | Checking all of it end to end | — |
+| 8 | Tester builds on the hub: desktop, Android, TestFlight | desktop and mobile apps |
+| 9 | Phones in the browser: iPhone simulator, Android emulator | mobile apps |
+| 10 | Checking all of it end to end | — |
 
 ---
 
@@ -221,91 +223,172 @@ How a preview runs:
 
 ---
 
-## 8 · Desktop installs (Tauri apps)
+## 8 · Tester builds on the hub (desktop, Android, TestFlight)
 
-What it does:
+When a feature finishes, **the hub Mac builds its pushed branch itself**:
 
-- When a feature finishes, the hub asks **GitHub Actions** to build its pushed branch as version `<base>-tester.<n>`. `n` counts up, so every build is an update.
-- CI signs the build with **your** certificates, which live in the repo's GitHub secrets and never in NeonCore.
-- CI tells the hub; the hub downloads the installers and serves them.
-- Testers install once from their page. After that, the app's updater checks the hub and updates itself, and the Feedback button is inside, because the UI is the same web code.
+- There is no CI and nothing is billed.
+- Builds run one at a time, in a throwaway checkout, for every platform turned on in **Testers → Builds & phones**.
+- Each build is version `<base>-tester.<n>`, and `n` counts up per project, so every build is newer than the last.
+- A feature finished on a linked Mac is built on the hub, from the pushed branch.
 
-### 8.1 The app (once)
+Signing never leaves the hub:
 
-- Add the updater plugin: `npm run tauri add updater`. This adds `tauri-plugin-updater` and its capability.
-- On start, check for an update and install it. Use `check()` / `downloadAndInstall()` from `@tauri-apps/plugin-updater`, then relaunch.
-- You don't need to set the endpoint or the public key in the repo; the workflow writes both into `tauri.conf.json` at build time.
-- Load the feedback script in the app's HTML (part 5). Add `tauri://localhost` (macOS) and `http://tauri.localhost` (Windows) to the **allowed origins**.
+- The Tauri updater key is **read from a file path** you give.
+- The Apple certificate is in this Mac's **keychain**.
+- Apple notarization and the Tauri key's password come from **NeonCore's own environment**.
+- The App Store Connect key (`.p8`) sits in `~/.appstoreconnect/private_keys/`.
+- NeonCore stores only the names: a path, an identity, a key id.
 
-### 8.2 In NeonCore
+Set **Base version** first, e.g. `1.4.0`. Keep it **below** your next public release, because a full `1.4.0` counts as newer than every `1.4.0-tester.n`.
 
-**Testers → Desktop installs → Turn on desktop installs.**
+Every command you give NeonCore runs in the feature's checkout, with these variables set:
 
-- Set the **base version** (e.g. `1.4.0`, so builds are `1.4.0-tester.1`, `.2`, …). Keep it **below** your next public release: a full `1.4.0` counts as newer than any `1.4.0-tester.n`.
-- Set the **app folder** if the Tauri app isn't at the repo root. It is the folder containing `src-tauri`.
+| Variable | Example | Use it for |
+|---|---|---|
+| `NEONCORE_VERSION` | `1.4.0-tester.3` | the version name testers see |
+| `NEONCORE_BASE_VERSION` | `1.4.0` | iOS `CFBundleShortVersionString` (must be plain numbers) |
+| `NEONCORE_BUILD_NUMBER` | `3` (always increasing) | Android `versionCode`, iOS `CFBundleVersion` |
+| `NEONCORE_OUT` | a fresh empty folder | **put the built .apk / .ipa / .app here** |
+
+### 8.1 Desktop app (Tauri)
+
+**Once, on the hub:**
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin    # universal Mac builds
+npx tauri signer generate -w ~/.tauri/testers.key              # the updater key pair; keep the file safe
+```
 
 Then:
 
-1. **Add the build workflow.** This writes `.github/workflows/neoncore-tester-build.yml` into the project's repo. **Commit and push it**; it must be on the branches you build. It never overwrites a copy you've changed unless you confirm.
-2. **Add the secrets** in GitHub: repo → Settings → Secrets and variables → Actions.
+- Put the key's password in NeonCore's environment as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, for example in the shell profile it starts from.
+- For notarized Mac builds, also set `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Your *Developer ID Application* certificate must be in this Mac's login keychain.
 
-| Secret | Where it comes from |
+**In the app:**
+
+- Add the updater plugin: `npm run tauri add updater`.
+- On start, check for an update and install it, using `check()` / `downloadAndInstall()` from `@tauri-apps/plugin-updater`.
+- Load the feedback script (part 5). Add `tauri://localhost` and `http://tauri.localhost` to the allowed origins.
+- You don't need to set the update address or public key in the repo. NeonCore passes them with `tauri build --config`, and nothing in the repo is changed.
+
+**In Testers → Builds & phones → Desktop app (Tauri):**
+
+| Setting | Value |
 |---|---|
-| `NEONCORE_HUB_URL` | Desktop installs → Copy (the hub's tester address for this project) |
-| `NEONCORE_PUBLISH_KEY` | Desktop installs → Copy (shown hidden) |
-| `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | `npx tauri signer generate -w ~/.tauri/neoncore-testers.key` (keep the file safe) |
-| `TAURI_UPDATER_PUBKEY` | the `.pub` printed by the same command |
-| `APPLE_CERTIFICATE` | your *Developer ID Application* certificate exported as `.p12`, then `base64 -i cert.p12` |
-| `APPLE_CERTIFICATE_PASSWORD` | the `.p12` export password |
-| `APPLE_SIGNING_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | notarization: your Apple ID, an **app-specific password** (appleid.apple.com), and the team id |
+| App folder | the folder holding `src-tauri`, e.g. `apps/desktop` |
+| Mac build | *Universal* (Apple silicon + Intel) or *Apple silicon only* (faster) |
+| Updater signing key | `~/.tauri/testers.key` |
+| Updater public key | the text of `~/.tauri/testers.key.pub` |
+| Apple signing identity | `Developer ID Application: Your Name (TEAMID)`. Leave it blank for ad-hoc signing: testers must right-click → Open the first time. |
+| Windows installer | optional, **experimental**. Tauri cross-compiles it on the Mac. Install `brew install nsis llvm`, `cargo install cargo-xwin` and `rustup target add x86_64-pc-windows-msvc`. The installer is unsigned, so Windows shows an "unknown publisher" warning. |
 
-What happens if a secret is missing:
+Rust's build cache is kept per project under `~/.neoncore/tester/releases/cache/`, so rebuilds take minutes, not a cold compile.
 
-- **Windows signing:** the workflow builds unsigned Windows installers. Testers see a SmartScreen warning on first install, and updates still verify by the Tauri key. To sign, add your Windows certificate per Tauri's Windows signing guide.
-- **No Apple secrets:** the Mac build is unsigned, and Gatekeeper blocks it on testers' Macs. Fine for your own Mac only.
-- **No Tauri signing key:** updates can't be verified, and the updater refuses them.
+### 8.2 Android
 
-3. **The tunnel must be on** (part 4). GitHub reports to the hub through it, and testers download through it.
+In **Android (.apk testers download)**:
 
-The workflow builds on macOS (Apple silicon and Intel) and Windows:
-
-- Each platform's files are one artifact named `tester-<platform>`.
-- The hub picks the **update**, the file with a `.sig` beside it (`.app.tar.gz` / `-setup.exe` / `.msi` / `.AppImage`).
-- It picks the **installer**, the file a person opens (`.dmg` / `-setup.exe` / `.msi` / `.AppImage`).
-- Files are kept in `~/.neoncore/tester/releases/<release id>/`.
-
-**Addresses the hub serves** (all under the tunnel, all keyed):
-
-| Path | What |
+| Setting | Value |
 |---|---|
-| `/api/t/<key>/updates/{{target}}/{{arch}}/{{current_version}}` | the Tauri updater: JSON when newer, else 204 |
-| `/api/t/<key>/downloads/<release>/<file>` | installers and updates (only files a release lists) |
-| `/api/t/<key>/p/<tester>/installs` | the newest installer per platform, for the tester page |
-| `POST /api/t/<key>/releases` | CI reports a finished build (publish key) |
+| Build command | e.g. `./gradlew assembleRelease -PversionCode=$NEONCORE_BUILD_NUMBER -PversionName=$NEONCORE_VERSION && cp app/build/outputs/apk/release/*.apk $NEONCORE_OUT/`. Use whatever your project builds with (Gradle, `npx tauri android build`, `eas build --local`, `flutter build apk`); the only rule is that the `.apk` ends up in `$NEONCORE_OUT`. |
+| Folder | e.g. `android` |
+| Package id | e.g. `com.acme.app`. Leave it blank to read it from the .apk. |
 
-**Check:**
+Testers download the `.apk` from their page and allow installing from that source. Each new build is installed the same way; Android has no silent updates outside the Play Store.
 
-1. **Desktop installs → Build a pushed branch now** → a row `1.4.0-tester.N · building`, with a link to the CI run once it reports.
-2. After CI finishes (about 15–40 min): the row turns **ready**, listing `darwin-aarch64 · darwin-x86_64 · windows-x86_64`.
-3. A tester's page shows **Install the app** with a Download per platform.
-4. Install it, build another branch, and reopen the app: it offers the update.
-5. Done by hand:
+### 8.3 iPhone → TestFlight
+
+TestFlight is Apple's own tester channel and free with your developer account.
+
+**Once:**
+
+1. In App Store Connect → Users and Access → **Integrations**, create an API key with the *App Manager* role.
+2. Put the downloaded `AuthKey_<KEYID>.p8` in `~/.appstoreconnect/private_keys/` on the hub.
+3. In TestFlight, create an *external* group and turn on its **public link**.
+
+In **iPhone → TestFlight**:
+
+| Setting | Value |
+|---|---|
+| Build command | it must leave a **signed .ipa** in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -configuration Release -archivePath build/App.xcarchive archive MARKETING_VERSION=$NEONCORE_BASE_VERSION CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && xcodebuild -exportArchive -archivePath build/App.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath $NEONCORE_OUT` (`ExportOptions.plist` with `method` = `app-store-connect`) |
+| Folder | e.g. `ios` |
+| TestFlight public link | `https://testflight.apple.com/join/…` |
+| Key id, Issuer id | from step 1 |
+
+NeonCore uploads the .ipa with `xcrun altool --upload-app`. Testers see **iPhone (TestFlight)** on their page. New builds appear in TestFlight after Apple processes them, usually within 5–30 minutes. The first build for an external group also waits for Apple's beta review.
+
+**Check (all of part 8):**
+
+1. **Build a pushed branch now** → a row `1.4.0-tester.N` with one line per platform (*Mac: building*, *Android: queued*…).
+2. Click a platform to see its log.
+3. When it's **ready**, a tester's page shows **Install the app**: Mac / Windows / Android downloads with how-to text, and *iPhone (TestFlight)*.
+4. Install the Mac app, build another branch, and reopen the app: it offers the update.
+5. By hand:
    ```bash
-   curl -i https://testers.example.com/api/t/<key>/updates/darwin/aarch64/0.0.1    # 200 + JSON
-   curl -i https://testers.example.com/api/t/<key>/updates/darwin/aarch64/9.9.9    # 204
+   curl -i https://testers.example.com/api/t/<key>/updates/darwin/aarch64/0.0.1   # 200 + JSON
+   curl -i https://testers.example.com/api/t/<key>/updates/darwin/aarch64/9.9.9   # 204
    ```
 
-If a build row says **failed**, its message says what to do:
+When a platform fails, the others still ship. The release says which one failed and why:
 
-- the workflow isn't on that branch → commit and push it;
-- the repo isn't on GitHub;
-- the CI build failed → see the run;
-- no `tester-<platform>` artifacts → the build produced nothing to serve.
+- the branch isn't pushed;
+- no `src-tauri` in the app folder;
+- the signing key isn't at the path given;
+- no `.apk` / `.ipa` / `.app` was left in `$NEONCORE_OUT`;
+- the App Store Connect key isn't set.
 
 ---
 
-## 9 · End to end
+## 9 · Phones in the browser (iPhone simulator, Android emulator)
+
+Testers press **Try it on an iPhone / Android** on their page. The hub then:
+
+- boots a fresh simulator or emulator;
+- installs the newest build, then launches it;
+- streams its screen to their browser at about 2–4 frames a second (enough to test flows; this is not a game stream).
+
+Testers can:
+
+- click to tap, drag to swipe, type, and press Home or Back;
+- send feedback with **Send feedback** next to the phone. **What the phone shows is attached**, along with the build and its feature.
+
+From there it follows the same loop as any feedback: it is grouped on that feature and becomes a plan you approve with one tap.
+
+It runs on the hub, so it's free. The limits that come with that:
+
+- **Phones at once** defaults to 2.
+- A phone nobody touches for 10 minutes is shut down, and any phone after an hour.
+- Restarting NeonCore ends every session and deletes the devices it made (simulators named `nc-sim-…`).
+- Phones work only while the hub is awake.
+
+### 9.1 iPhone simulator
+
+- Xcode, with an iOS simulator runtime (Xcode → Settings → Components).
+- **For taps and typing:** install **AXe** (`brew install cameroncooke/axe/axe`) or Meta's **idb**. `simctl` can't tap. Without either, the iPhone is *view-only*: testers can look and send feedback, and the panel says so.
+- In **iPhone simulator in the browser**:
+  - **Simulator build command:** it must leave a *simulator* `.app` in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/`. A simulator build needs no signing. It must be built for this Mac's chip; an Intel Mac runs `x86_64` simulator apps.
+  - **Simulator:** e.g. `iPhone 16 Pro`, from `xcrun simctl list devicetypes`. NeonCore uses the newest iOS runtime that runs it.
+
+### 9.2 Android emulator
+
+- The Android SDK with the emulator, at `~/Library/Android/sdk`, or set `ANDROID_HOME`.
+- One **Android Virtual Device**, made in Android Studio → Device Manager.
+- Turn on **Android emulator in the browser** and pick the AVD. It runs the Android `.apk` from part 8.2, so turn that on too.
+- Each session starts the AVD *read-only*, so several can run from one AVD and nothing a tester does is kept.
+
+**Check (part 9):**
+
+```bash
+cd server && npx tsx scripts/check-phones.ts \
+  --ios path/to/App.app --android path/to/app.apk --avd Pixel_9 --tap 0.5,0.5
+```
+
+This boots each phone with your app, saves a frame, taps and types, saves another frame, and shuts it down. It uses a throwaway database. The frames are saved to a folder it prints; open them. Then, from a tester link: **Try it on Android** → the app appears in about a minute → tap something → **Send feedback** → the item shows up under Feedback with the phone's screenshot, the build and the feature.
+
+---
+
+## 10 · End to end
 
 | # | Do | Expect |
 |---|---|---|
@@ -315,15 +398,17 @@ If a build row says **failed**, its message says what to do:
 | 4 | Open a tester link from your phone (off Wi-Fi) | Their page loads through the tunnel |
 | 5 | Send feedback with a screenshot from the app | It arrives grouped, with URL, build and screenshot; **Plan** → approve with one tap |
 | 6 | Finish a feature (web) | Tester page: **Try it** → the preview |
-| 7 | Finish a feature (desktop) | A build turns ready; the installed app offers the update |
+| 7 | Finish a feature (desktop) | A build turns ready on the hub; the installed app offers the update |
+| 8 | Finish a feature (mobile) | Android .apk and iPhone TestFlight on the tester page; **Try it on an iPhone / Android** opens a phone in the browser |
+| 9 | Send feedback from a phone in the browser | It arrives with the phone's screen, the build and the feature, grouped on that feature |
 
 Automated checks for all of this:
 
 ```bash
 cd server && NODE_ENV=test node --import tsx --test \
   test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts \
-  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-releases.test.ts
-cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersDesktop.test.tsx
+  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts
+cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx
 ```
 
 ## Where things live
@@ -333,6 +418,7 @@ cd dashboard && npx vitest run src/components/qa src/components/__tests__/Tester
 | QA evidence (screenshots, traces, reports) | `~/.neoncore/qa/runs/<run>/` (`NEONCORE_QA_DIR`) |
 | Tester screenshots | `~/.neoncore/tester/screenshots/` (`NEONCORE_TESTER_DIR`) |
 | Preview worktrees and data | `~/.neoncore/previews/` (`NEONCORE_PREVIEW_DIR`; ports from `NEONCORE_PREVIEW_PORT_START`, default 4100) |
-| Desktop builds | `~/.neoncore/tester/releases/` (`NEONCORE_RELEASES_DIR`) |
+| Tester builds, and the Rust build cache | `~/.neoncore/tester/releases/` (`NEONCORE_RELEASES_DIR`; `cache/` is safe to delete) |
+| Build time limit per platform | 60 min (`NEONCORE_BUILD_TIMEOUT_MIN`) |
 | Named tunnel config | `~/.neoncore/tester/cloudflared.yml` |
 | Design notes | `docs/plans/qa-section.md`, `docs/plans/epic-qa-any-project.md`; code in `server/src/lib/qa/*` and `server/src/lib/tester/*` |

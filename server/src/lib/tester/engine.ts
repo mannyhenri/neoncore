@@ -1,12 +1,13 @@
 /**
  * The tester loop's clock: every 15 s, new feedback gets its classify request and queued requests
  * go when their cartridge is free; every hour, finished items get their close date and screenshots
- * older than 90 days after close are deleted.
+ * older than 90 days after close are deleted. Every minute, phones nobody is using are shut down.
  */
 import { sweepTesterRequests } from './classify.js';
 import { markClosed } from './groups.js';
 import { sweepRetention } from './store.js';
 import { sweepPreviews } from './previews.js';
+import { sweepSims, cleanupSimsOnBoot } from './sims.js';
 import { deliveryOf, deliverPreview } from './hub.js';
 import { onFeatureDelivered } from '../goal-pilot-runner.js';
 
@@ -41,8 +42,11 @@ export function startTesterEngine(): void {
     } catch (err) { console.warn('[tester] retention:', err instanceof Error ? err.message : err); }
   };
   const previews = () => { sweepPreviews().catch((err) => console.warn('[tester] previews:', err instanceof Error ? err.message : err)); };
+  const phones = () => { sweepSims().catch((err) => console.warn('[tester] phones:', err instanceof Error ? err.message : err)); };
   hookPreviews();
-  timers = [setInterval(tick, 15_000), setInterval(hourly, 3_600_000), setInterval(previews, 5 * 60_000)];
+  // Phones a previous run of the hub left behind are not anyone's any more.
+  cleanupSimsOnBoot().catch((err) => console.warn('[tester] phones cleanup:', err instanceof Error ? err.message : err));
+  timers = [setInterval(tick, 15_000), setInterval(hourly, 3_600_000), setInterval(previews, 5 * 60_000), setInterval(phones, 60_000)];
   for (const t of timers) t.unref?.();
   setTimeout(() => { tick(); hourly(); previews(); }, 5_000).unref?.();
 }

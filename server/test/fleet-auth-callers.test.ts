@@ -82,6 +82,10 @@ const EXEMPT: Record<string, string> = {
   'server/src/lib/tester/page.ts':
     'the TESTER PAGE it serves is opened by a tester through the tunnel: it reads and posts only under '
     + '/api/t/<key>/p/<token>/…, public in lib/auth.ts and checked against the project key and the personal token',
+  'server/src/lib/tester/sim-page.ts':
+    'the PHONE PAGE it serves is opened by a tester through the tunnel: it reads and posts only under '
+    + '/api/t/<key>/p/<token>/phones/<session>/…, public in lib/auth.ts and checked against the project key, '
+    + 'the personal token and that tester owning the session',
   'server/src/lib/tester/preview-gate.ts':
     'a preview\'s gate FORWARDS only /__neoncore/t/<that project key>/* to /api/t/* (public, key-checked), stripping '
     + 'Authorization and Cookie, exactly like the tunnel gateway — testers never reach the token-gated API',

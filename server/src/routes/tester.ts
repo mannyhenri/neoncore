@@ -28,9 +28,13 @@ import { getServerBaseUrl } from '../lib/server-url.js';
 import { rotateFleetToken, presentsFleetToken, getFleetToken } from '../lib/auth.js';
 import { asyncRoute } from '../lib/async-route.js';
 import { getPilot } from '../lib/goal-pilot.js';
-import { originOf, previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
+import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
-import { requestDesktopBuild, reportBuild, updateFor, latestInstallers, releaseFilePath, listReleases, installWorkflow, workflowYaml, WORKFLOW_PATH } from '../lib/tester/releases.js';
+import { updateFor, latestInstallers, releaseFilePath, listReleases, getRelease, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
+import { requestBuild } from '../lib/tester/builds.js';
+import { buildsAnything } from '../lib/tester/build-settings.js';
+import { startSession, getSession, listSessions, frameOf, sendInput, endSession, simFeedback, simTools } from '../lib/tester/sims.js';
+import { simPage } from '../lib/tester/sim-page.js';
 
 /** A path parameter as one string (Express types allow a list). */
 const param = (req: Request, k: string): string => { const v = (req.params as Record<string, unknown>)[k]; return Array.isArray(v) ? String(v[0] ?? '') : String(v ?? ''); };
@@ -191,8 +195,12 @@ testerPublicRouter.post('/:key/previews', asyncRoute(async (req: KeyedRequest, r
   if (!p.publishKey || !same(presented, p.publishKey)) { res.status(403).json({ error: 'wrong publish key — link this Mac again with the hub code' }); return; }
   if (rateLimited(`publish:${p.projectId}`, 60)) { res.status(429).json({ error: 'too many previews in the last hour' }); return; }
   const b = (req.body ?? {}) as Record<string, unknown>;
-  // Stage 3: a desktop app gets a tester build too — even when it has no web preview.
-  const build = p.desktop.kind ? requestDesktopBuild(p.projectId, { remote: String(b.remote ?? ''), branch: String(b.branch ?? ''), featureName: String(b.featureName ?? ''), changes: String(b.changes ?? '') }) : null;
+  // Stage 3: tester builds (desktop, phones, simulators) — whether or not there is a web preview.
+  let build: Release | null = null;
+  if (buildsAnything(p.builds)) {
+    try { build = requestBuild({ projectId: p.projectId, remote: String(b.remote ?? ''), repoName: String(b.repoName ?? ''), branch: String(b.branch ?? ''), featureName: String(b.featureName ?? ''), changes: String(b.changes ?? '') }); }
+    catch (err) { fail(res, err); return; }
+  }
   if (build && !p.recipe.command) { res.status(202).json({ release: { id: build.id, version: build.version, status: build.status, error: build.error } }); return; }
   try {
     const pv = await startPreview({
@@ -203,17 +211,7 @@ testerPublicRouter.post('/:key/previews', asyncRoute(async (req: KeyedRequest, r
   } catch (err) { fail(res, err); }
 }));
 
-// ── Stage 3: desktop tester builds (lib/tester/releases.ts) ─────────────────────────────
-
-/** CI finished a tester build — the workflow's last step. Publish key, like a preview from another Mac. */
-testerPublicRouter.post('/:key/releases', (req: KeyedRequest, res) => {
-  const p = req.testerProject!;
-  if (p.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off on the hub' }); return; }
-  const presented = String(req.headers['x-neoncore-publish'] ?? '');
-  if (!p.publishKey || !same(presented, p.publishKey)) { res.status(403).json({ error: 'wrong publish key — copy NEONCORE_PUBLISH_KEY again from Testers → Desktop installs' }); return; }
-  if (rateLimited(`release:${p.projectId}`, 60)) { res.status(429).json({ error: 'too many builds in the last hour' }); return; }
-  try { const r = reportBuild(p.projectId, (req.body ?? {}) as Record<string, unknown>); res.status(202).json({ id: r.id, version: r.version, status: r.status }); } catch (err) { fail(res, err); }
-});
+// ── Stage 3: tester builds, made on the hub (lib/tester/builds.ts, releases.ts, sims.ts) ──
 
 /** The Tauri updater: 200 + JSON when there is something newer, else 204. */
 testerPublicRouter.get('/:key/updates/:target/:arch/:current', (req: KeyedRequest, res) => {
@@ -232,13 +230,88 @@ testerPublicRouter.get('/:key/downloads/:release/:name', (req: KeyedRequest, res
   res.download(file, param(req, 'name'));
 });
 
-/** For a tester's page: the newest installer per platform. */
+/**
+ * For a tester's page: what to install per platform, what can be tried on a phone in the browser,
+ * and the recent builds (so feedback sent from the page names the build and its feature).
+ */
 testerPublicRouter.get('/:key/p/:token/installs', (req: KeyedRequest, res) => {
   const t = personal(req);
   if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
   const p = req.testerProject!;
-  res.json({ installs: latestInstallers(p, `${testerBase()}/api/t/${p.key}`) });
+  res.json({
+    installs: latestInstallers(p, `${testerBase()}/api/t/${p.key}`),
+    phones: simulatable(p).map((x) => ({ platform: x.platform, label: x.platform === 'ios' ? 'iPhone' : 'Android', version: x.release.version, feature: x.release.featureName })),
+    builds: p.revokedAt ? [] : listReleases(p.projectId, 10).filter((r) => r.status === 'ready').map((r) => ({
+      version: r.version, feature: r.featureName, featureId: r.featureGoalId, platforms: [...new Set(r.files.map((f) => platformLabel(f.platform)))],
+    })),
+  });
 });
+
+// Phones in the browser: a session belongs to the tester whose link started it.
+const sessionOf = (req: KeyedRequest) => {
+  const t = personal(req);
+  const s = t ? getSession(param(req, 'id')) : null;
+  return t && s && s.testerId === t.id && s.projectId === req.testerProject!.projectId ? { t, s } : null;
+};
+const sessionBase = (p: TesterProject, token: string, id: string) => `${testerBase()}/api/t/${p.key}/p/${token}/phones/${id}`;
+
+testerPublicRouter.post('/:key/p/:token/phones', asyncRoute(async (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  const platform = req.body?.platform === 'ios' ? 'ios' : req.body?.platform === 'android' ? 'android' : null;
+  if (!platform) { res.status(400).json({ error: 'platform is ios or android' }); return; }
+  if (rateLimited(`phones:${t.id}`, 20)) { res.status(429).json({ error: 'too many phones in the last hour' }); return; }
+  try {
+    const s = await startSession(req.testerProject!.projectId, t.id, platform);
+    res.status(201).json({ id: s.id, status: s.status, page: sessionBase(req.testerProject!, param(req, 'token'), s.id) });
+  } catch (err) { fail(res, err); }
+}));
+
+testerPublicRouter.get('/:key/p/:token/phones/:id', (req: KeyedRequest, res) => {
+  const x = sessionOf(req);
+  if (!x) { res.status(404).type('html').send(gonePage()); return; }
+  const p = req.testerProject!;
+  const name = (db.prepare('SELECT name FROM projects WHERE id = ?').get(p.projectId) as { name?: string } | undefined)?.name ?? 'Testing';
+  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  res.type('html').send(simPage({ projectName: name, base: sessionBase(p, param(req, 'token'), x.s.id), back: personalUrl(p.key, param(req, 'token')), platform: x.s.platform }));
+});
+
+testerPublicRouter.get('/:key/p/:token/phones/:id/status', (req: KeyedRequest, res) => {
+  const x = sessionOf(req);
+  if (!x) { res.status(404).json({ error: 'session not found' }); return; }
+  const rel = getRelease(x.s.releaseId);
+  res.json({ status: x.s.status, error: x.s.error, deviceName: x.s.deviceName, platform: x.s.platform, version: rel?.version ?? '', feature: rel?.featureName ?? '' });
+});
+
+testerPublicRouter.get('/:key/p/:token/phones/:id/frame.jpg', asyncRoute(async (req: KeyedRequest, res) => {
+  const x = sessionOf(req);
+  if (!x) { res.status(404).end(); return; }
+  try { const jpeg = await frameOf(x.s.id, Number(req.query.w) || 420); res.setHeader('Cache-Control', 'no-store'); res.type('jpeg').send(jpeg); }
+  catch (err) { fail(res, err); }
+}));
+
+testerPublicRouter.post('/:key/p/:token/phones/:id/input', asyncRoute(async (req: KeyedRequest, res) => {
+  const x = sessionOf(req);
+  if (!x) { res.status(404).json({ error: 'session not found' }); return; }
+  try { await sendInput(x.s.id, req.body); res.json({ ok: true }); } catch (err) { fail(res, err); }
+}));
+
+testerPublicRouter.post('/:key/p/:token/phones/:id/end', asyncRoute(async (req: KeyedRequest, res) => {
+  const x = sessionOf(req);
+  if (!x) { res.status(404).json({ error: 'session not found' }); return; }
+  await endSession(x.s.id, 'ended by the tester');
+  res.json({ ok: true });
+}));
+
+/** Feedback from the phone: the note with the phone's screen, the build and the feature — then the usual loop. */
+testerPublicRouter.post('/:key/p/:token/phones/:id/feedback', asyncRoute(async (req: KeyedRequest, res) => {
+  const x = sessionOf(req);
+  if (!x) { res.status(404).json({ error: 'session not found' }); return; }
+  const p = req.testerProject!;
+  if (p.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
+  if (rateLimited(`key:${p.projectId}`, LIMITS.keyPerHour) || rateLimited(`tester:${x.t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too much feedback in the last hour — try again later' }); return; }
+  try { const f = await simFeedback(x.s.id, x.t.id, req.body?.note); res.status(201).json({ id: f.id, page: personalUrl(p.key, param(req, 'token')) }); } catch (err) { fail(res, err); }
+}));
 
 /** What a tester sees of a preview. */
 export function publicPreview(pv: Preview, p: TesterProject, token: string) {
@@ -389,26 +462,19 @@ router.put('/projects/:projectId/hub', (req, res) => {
 });
 router.delete('/projects/:projectId/hub', (req, res) => { unlinkHub(param(req, 'projectId')); res.json({ ok: true }); });
 
-// Stage 3 — desktop installs.
+// Stage 3 — tester builds made on this Mac, and phones in the browser.
 router.get('/projects/:projectId/releases', route((req) => listReleases(param(req, 'projectId'))));
-router.get('/projects/:projectId/desktop-workflow', route((req) => {
-  const tp = getTesterProject(param(req, 'projectId'));
-  if (!tp) throw new TesterError('testing is not turned on for this project', 404);
-  return {
-    path: WORKFLOW_PATH, yaml: workflowYaml(tp.desktop.appDir),
-    // The two secrets NeonCore gives the repo; the signing ones are the owner's own.
-    secrets: { NEONCORE_HUB_URL: `${testerBase()}/api/t/${tp.key}`, NEONCORE_PUBLISH_KEY: tp.revokedAt ? '' : publishKeyOf(tp.projectId) },
-  };
-}));
-router.post('/projects/:projectId/desktop-workflow', route((req) => installWorkflow(param(req, 'projectId'), { overwrite: req.body?.overwrite === true })));
 router.post('/projects/:projectId/releases', route((req) => {
   const b = (req.body ?? {}) as Record<string, unknown>;
-  // By hand from the dashboard: the project's own repo, unless a remote is named.
+  // By hand from the dashboard: the project's own repo.
   const primary = (db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(param(req, 'projectId')) as { primary_repo?: string } | undefined)?.primary_repo ?? '';
-  const rel = requestDesktopBuild(param(req, 'projectId'), { remote: String(b.remote ?? '') || (primary ? originOf(primary) : ''), branch: String(b.branch ?? ''), featureName: String(b.featureName ?? ''), changes: String(b.changes ?? '') });
-  if (!rel) throw new TesterError('desktop installs are off for this project', 409);
+  const rel = requestBuild({ projectId: param(req, 'projectId'), repoPath: primary || undefined, branch: String(b.branch ?? ''), featureName: String(b.featureName ?? ''), changes: String(b.changes ?? '') });
+  if (!rel) throw new TesterError('nothing to build — turn on a platform under Testers → Builds', 409);
   return rel;
 }));
+router.get('/projects/:projectId/phones', route((req) => listSessions(param(req, 'projectId'))));
+router.post('/phones/:id/end', asyncRoute(async (req, res) => { res.json(await endSession(param(req, 'id'), 'ended by the owner')); }));
+router.get('/build-tools', asyncRoute(async (_req, res) => { res.json(await simTools()); }));
 router.get('/tunnel', (_req, res) => { res.json(tunnelStatus()); });
 router.post('/tunnel/enable', asyncRoute(async (req, res) => {
   try { res.json(await enableTunnel(req.body ?? {}, parseInt(process.env.PORT || '4040'))); } catch (err) { fail(res, err); }

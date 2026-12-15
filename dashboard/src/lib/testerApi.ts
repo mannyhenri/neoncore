@@ -48,17 +48,30 @@ export interface PreviewView {
   createdAt: string; updatedAt: string; expiresAt: string;
 }
 
-export interface DesktopSettings { kind: '' | 'tauri'; baseVersion: string; appDir: string }
-export interface ReleaseView {
-  id: string; seq: number; version: string; featureName: string; branch: string; repo: string; runId: string; notes: string;
-  status: 'building' | 'fetching' | 'ready' | 'failed'; error: string; createdAt: string; updatedAt: string;
-  files: { platform: string; role: 'update' | 'installer'; name: string; bytes: number }[];
+export interface BuildSettings {
+  baseVersion: string;
+  desktop: { enabled: boolean; appDir: string; mac: '' | 'apple-silicon' | 'universal'; windows: boolean; signingKeyPath: string; updaterPubkey: string; appleIdentity: string };
+  android: { enabled: boolean; command: string; dir: string; packageId: string };
+  ios: { enabled: boolean; command: string; dir: string; apiKeyId: string; apiIssuer: string; testflightLink: string };
+  sims: { ios: boolean; iosCommand: string; iosDir: string; iosDevice: string; android: boolean; androidAvd: string; maxSessions: number };
 }
-export interface DesktopWorkflow { path: string; yaml: string; secrets: { NEONCORE_HUB_URL: string; NEONCORE_PUBLISH_KEY: string } }
+export type BuildPatch = { baseVersion?: string } & { [K in Exclude<keyof BuildSettings, 'baseVersion'>]?: Partial<BuildSettings[K]> };
+export interface TargetRunView { target: 'mac' | 'windows' | 'android' | 'ios' | 'ios-sim'; status: 'queued' | 'building' | 'done' | 'failed'; error: string; log: string; startedAt: string; finishedAt: string }
+export interface ReleaseView {
+  id: string; seq: number; version: string; featureName: string; featureGoalId: string; branch: string; commitSha: string; notes: string;
+  status: 'queued' | 'building' | 'ready' | 'failed'; error: string; createdAt: string; updatedAt: string;
+  files: { platform: string; role: 'update' | 'installer' | 'simulator' | 'testflight'; name: string; bytes: number }[];
+  targets: TargetRunView[];
+}
+export interface PhoneSessionView {
+  id: string; testerId: string; releaseId: string; platform: 'ios' | 'android'; deviceName: string;
+  status: 'starting' | 'live' | 'ended' | 'failed'; error: string; lastSeen: string; createdAt: string; endedAt: string | null;
+}
+export interface BuildTools { ios: { ok: boolean; input: 'axe' | 'idb' | ''; why: string }; android: { ok: boolean; avds: string[]; why: string } }
 
 export interface TesterView {
   enabled: boolean; base: string; tunnel: TunnelStatus;
-  project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe; desktop?: DesktopSettings };
+  project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe; builds?: BuildSettings };
   previews?: PreviewView[]; hubCode?: string;
   /** This Mac is not the hub: where its finished features are sent. */
   hubLink?: { hubUrl: string; createdAt: string } | null;
@@ -71,7 +84,7 @@ export interface TesterView {
 export const testerApi = {
   view: (projectId: string) => request<TesterView>(`/projects/${projectId}`),
   enable: (projectId: string) => request<TesterView>(`/projects/${projectId}/enable`, post()),
-  update: (projectId: string, patch: { origins?: string[]; appUrl?: string; plannerAgentId?: string; recipe?: Partial<PreviewRecipe>; desktop?: Partial<DesktopSettings> }) =>
+  update: (projectId: string, patch: { origins?: string[]; appUrl?: string; plannerAgentId?: string; recipe?: Partial<PreviewRecipe>; builds?: BuildPatch }) =>
     request<TesterView>(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify(patch) }),
   revokeKey: (projectId: string) => request<TesterView>(`/projects/${projectId}/revoke-key`, post()),
   addTester: (projectId: string, name: string) => request<TesterView>(`/projects/${projectId}/testers`, post({ name })),
@@ -91,8 +104,9 @@ export const testerApi = {
   enableTunnel: (body: { mode: 'quick' | 'named'; tunnelName?: string; hostname?: string; previewDomain?: string }) => request<TunnelStatus>('/tunnel/enable', post(body)),
   disableTunnel: () => request<TunnelStatus>('/tunnel/disable', post()),
   releases: (projectId: string) => request<ReleaseView[]>(`/projects/${projectId}/releases`),
-  desktopWorkflow: (projectId: string) => request<DesktopWorkflow>(`/projects/${projectId}/desktop-workflow`),
-  addWorkflow: (projectId: string, overwrite = false) => request<{ path: string }>(`/projects/${projectId}/desktop-workflow`, post({ overwrite })),
   buildNow: (projectId: string, branch: string) => request<ReleaseView>(`/projects/${projectId}/releases`, post({ branch })),
+  phones: (projectId: string) => request<PhoneSessionView[]>(`/projects/${projectId}/phones`),
+  endPhone: (id: string) => request<PhoneSessionView>(`/phones/${id}/end`, post()),
+  buildTools: () => request<BuildTools>('/build-tools'),
   rotateToken: () => request<{ token: string; tokenFile: boolean; note: string }>('/fleet-token/rotate', post({ confirm: true })),
 };

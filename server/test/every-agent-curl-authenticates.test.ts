@@ -33,9 +33,6 @@ test('EVERY agent-facing curl to the API authenticates', () => {
       seen++;
       // The header may sit on the next line of a concatenated string.
       const window = lines.slice(i, i + 3).join('\n');
-      // Not an agent's curl: the tester build workflow (GitHub Actions, lib/tester/releases.ts) posts to the
-      // PUBLIC /api/t routes with the project's publish key — the fleet token must never go to GitHub.
-      if (/X-NeonCore-Publish/.test(window)) return;
       if (!/AUTH_CURL_HEADER|Authorization: Bearer/.test(window)) bare.push(`${relative(src, file)}:${i + 1}`);
     });
   }

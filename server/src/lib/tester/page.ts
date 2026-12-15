@@ -26,6 +26,7 @@ main{max-width:720px;margin:0 auto;padding:24px 16px 64px}h1{font-size:22px;marg
 .pill.fixed,.pill.answered{color:var(--ok);border-color:currentColor}.pill.needs_info{color:var(--warn);border-color:currentColor}
 .note{white-space:pre-wrap;word-break:break-word;margin:6px 0}.meta{color:var(--muted);font-size:12px}
 .msg{border-left:3px solid var(--line);padding:4px 10px;margin:8px 0;white-space:pre-wrap}.msg.owner{border-color:var(--warn)}
+select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);color:var(--ink);font:inherit;max-width:100%}
 textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink);font:inherit}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.err{color:#d33}.ok{color:var(--ok)}
 </style></head>
@@ -34,10 +35,12 @@ textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8
 <p class="sub">Hi ${esc(opts.testerName)} — this page shows what you sent and what happened to it.</p>
 ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">Open the app</a></p><p class="meta">Use the Feedback button inside the app: it can add a screenshot and the details the team needs.</p>` : ''}
 <div id="previews-wrap" hidden><h2>Ready to try</h2><div id="previews"></div></div>
-<div id="installs-wrap" hidden><h2>Install the app</h2><div class="note">Install it once — each new build arrives as an update inside the app.</div><div id="installs"></div></div>
+<div id="phones-wrap" hidden><h2>Try it on a phone — in your browser</h2><div class="meta">A real iPhone simulator or Android emulator runs the newest build; you tap and type on it here. Use “Send feedback” next to the phone: it includes what the phone shows.</div><div id="phones"></div></div>
+<div id="installs-wrap" hidden><h2>Install the app</h2><div id="installs"></div></div>
 <h2>Send feedback here</h2>
 <div class="card">
   <textarea id="note" placeholder="What did you notice? What did you expect?"></textarea>
+  <div class="row" id="build-row" hidden><label class="meta" for="build">Which build?</label><select id="build"></select></div>
   <div class="row"><input id="file" type="file" accept="image/png,image/jpeg,image/webp"><button class="btn" id="send" type="button">Send</button></div>
   <div id="sent" class="meta"></div>
 </div>
@@ -100,10 +103,32 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
       is.forEach(function (i) {
         var c = el('div', 'card');
         var top = el('div', 'top'); top.appendChild(el('strong', '', i.label));
-        var a = el('a', 'btn', 'Download'); a.href = i.url; top.appendChild(a); c.appendChild(top);
-        c.appendChild(el('div', 'meta', 'Version ' + i.version + (i.feature ? ' — ' + i.feature : '') + ' · ' + Math.max(1, Math.round(i.bytes / 1048576)) + ' MB'));
+        var a = el('a', 'btn', i.platform === 'ios' ? 'Open TestFlight' : 'Download'); a.href = i.url; if (i.platform === 'ios') { a.target = '_blank'; a.rel = 'noopener'; } top.appendChild(a); c.appendChild(top);
+        c.appendChild(el('div', 'meta', 'Version ' + i.version + (i.feature ? ' — ' + i.feature : '') + (i.bytes ? ' · ' + Math.max(1, Math.round(i.bytes / 1048576)) + ' MB' : '')));
+        if (i.how) c.appendChild(el('div', 'meta', i.how));
         box.appendChild(c);
       });
+      var ps = j.phones || [], pbox = document.getElementById('phones'); pbox.textContent = '';
+      document.getElementById('phones-wrap').hidden = !ps.length;
+      ps.forEach(function (ph) {
+        var c = el('div', 'card'), top = el('div', 'top');
+        top.appendChild(el('strong', '', ph.label));
+        var b = el('button', 'btn', 'Try it on ' + (ph.platform === 'ios' ? 'an iPhone' : 'Android')); b.type = 'button';
+        var msg = el('div', 'meta', 'Version ' + ph.version + (ph.feature ? ' — ' + ph.feature : ''));
+        b.onclick = function () {
+          b.disabled = true; msg.textContent = 'Starting a phone…';
+          fetch(BASE + '/phones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: ph.platform }) })
+            .then(function (r) { return r.json().then(function (x) { if (!r.ok) throw new Error(x.error || 'could not start'); location.href = x.page; }); })
+            .catch(function (e) { b.disabled = false; msg.textContent = e.message; msg.className = 'err'; });
+        };
+        top.appendChild(b); c.appendChild(top); c.appendChild(msg); pbox.appendChild(c);
+      });
+      // Feedback sent from this page names the build (and so the feature) the tester was using.
+      var bs = j.builds || [], sel = document.getElementById('build'); sel.textContent = '';
+      document.getElementById('build-row').hidden = !bs.length;
+      var none = el('option', '', 'Not sure / the website'); none.value = ''; sel.appendChild(none);
+      bs.forEach(function (x, k) { var o = el('option', '', x.version + (x.feature ? ' — ' + x.feature : '') + (x.platforms.length ? ' (' + x.platforms.join(', ') + ')' : '')); o.value = String(k); sel.appendChild(o); });
+      sel.value = bs.length ? '0' : ''; sel._builds = bs;
     }).catch(function () {});
   }
   loadInstalls();
@@ -116,7 +141,8 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
     var f = document.getElementById('file').files[0];
     function post(shot) {
       send.disabled = true;
-      fetch(BASE + '/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: note, screenshot: shot, url: '', userAgent: navigator.userAgent }) })
+      var sel = document.getElementById('build'), pick = sel._builds && sel.value !== '' ? sel._builds[Number(sel.value)] : null;
+      fetch(BASE + '/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note: note, screenshot: shot, url: '', userAgent: navigator.userAgent, build: pick ? pick.version : '', feature: pick ? (pick.featureId || pick.feature) : '' }) })
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'not sent'); }); })
         .then(function () { send.disabled = false; document.getElementById('note').value = ''; document.getElementById('file').value = ''; sent.textContent = 'Sent — thank you.'; sent.className = 'ok'; load(); })
         .catch(function (e) { send.disabled = false; sent.textContent = e.message; sent.className = 'err'; });

@@ -16,7 +16,8 @@
  */
 import { execFileSync } from 'child_process';
 import os from 'os';
-import { requestDesktopBuild } from './releases.js';
+import { requestBuild } from './builds.js';
+import { buildsAnything } from './build-settings.js';
 import path from 'path';
 import db from '../../db.js';
 import { getPilot } from '../goal-pilot.js';
@@ -103,10 +104,12 @@ export async function deliverPreview(d: Delivery, fetchImpl: typeof fetch = fetc
   if (!repo) return [{ where: 'none', error: 'no repo' }];
 
   if (local && !local.revokedAt) {
-    // Stage 3: a desktop app also gets a tester build (CI), whether or not it has a web preview.
-    if (local.desktop.kind) {
-      const rel = requestDesktopBuild(d.projectId, { remote: originOf(repo.repoPath), branch: repo.branch, featureName: d.featureName, changes: d.changes });
-      out.push({ where: 'here', ...(rel?.status === 'failed' ? { error: rel.error } : {}) });
+    // Stage 3: tester builds (desktop, phones, simulators) are made right here, whether or not there is a web preview.
+    if (buildsAnything(local.builds)) {
+      try {
+        const rel = requestBuild({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes });
+        out.push({ where: 'here', ...(rel?.status === 'failed' ? { error: rel.error } : {}) });
+      } catch (err) { out.push({ where: 'here', error: err instanceof Error ? err.message : String(err) }); }
       if (!local.recipe.command) return out;
     }
     if (!local.recipe.command) return [{ where: 'none', error: 'no preview command set' }];
