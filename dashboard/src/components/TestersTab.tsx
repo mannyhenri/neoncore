@@ -7,6 +7,8 @@
  *              and the fleet token it insists is not a placeholder
  *   Previews   each finished feature, running on THIS Mac (the project's hub) behind a gate, with its
  *              own data; other Macs are linked with the hub code and send their features here
+ *   Desktop    (desktop apps) each finished feature built by CI into an installer + signed update;
+ *              testers install once and the app updates itself (lib/tester/releases.ts)
  *   Testers    a personal link per person: their items and what became of each
  *   Feedback   what came in, grouped; each bug or change group is a feature plan — approve it with
  *              one tap, or say won't fix; questions get an answer; any item can be asked for more
@@ -14,7 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Agent, Project } from '../types';
 import { api } from '../lib/api';
-import { testerApi, type TesterView, type TesterGroupView, type TesterItem, type PreviewView } from '../lib/testerApi';
+import { testerApi, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type ReleaseView, type DesktopWorkflow } from '../lib/testerApi';
 import { projectHash } from '../lib/projectSelection';
 import { plannerCandidates } from '../lib/goalPilot';
 import { input, primaryBtn, quietBtn, dangerBtn, errorText } from './pilotStyles';
@@ -78,6 +80,7 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
           <Setup view={view} agents={agents} project={project} busy={busy} act={act} />
           <Reach view={view} busy={busy} act={act} />
           <Previews view={view} busy={busy} act={act} projectId={project.id} />
+          <Desktop view={view} busy={busy} act={act} projectId={project.id} />
           <Testers view={view} busy={busy} act={act} projectId={project.id} />
           <Feedback view={view} busy={busy} act={act} project={project} />
         </>
@@ -87,6 +90,112 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
 }
 
 type Act = (fn: () => Promise<TesterView | unknown>) => Promise<void>;
+
+const RELEASE_TONE: Record<ReleaseView['status'], string> = { building: 'building', fetching: 'building', ready: 'fixed', failed: 'needs_info' };
+const SIGNING_SECRETS: [string, string][] = [
+  ['TAURI_SIGNING_PRIVATE_KEY', 'from `npx tauri signer generate` — signs each update'],
+  ['TAURI_SIGNING_PRIVATE_KEY_PASSWORD', 'its password'],
+  ['TAURI_UPDATER_PUBKEY', 'the public half — the app checks updates against it'],
+  ['APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD', 'Developer ID Application .p12, base64'],
+  ['APPLE_SIGNING_IDENTITY', 'e.g. Developer ID Application: Your Name (TEAMID)'],
+  ['APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID', 'notarization (an app-specific password)'],
+];
+
+/** Stage 3 — tester installs of a desktop app: CI builds each feature; testers install once, then it updates itself. */
+export function Desktop({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
+  const d = view.project!.desktop ?? { kind: '' as const, baseVersion: '0.1.0', appDir: '' };
+  const [base, setBase] = useState(d.baseVersion);
+  const [dir, setDir] = useState(d.appDir);
+  const [branch, setBranch] = useState('');
+  const [releases, setReleases] = useState<ReleaseView[]>([]);
+  const [wf, setWf] = useState<DesktopWorkflow | null>(null);
+  const [note, setNote] = useState('');
+  const on = d.kind === 'tauri';
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const pull = () => { testerApi.releases(projectId).then((r) => { if (live) setReleases(r); }, () => {}); };
+    pull(); testerApi.desktopWorkflow(projectId).then((w) => { if (live) setWf(w); }, () => {});
+    const t = setInterval(pull, 15_000);
+    return () => { live = false; clearInterval(t); };
+  }, [on, projectId, d.appDir]);
+
+  if (!on) {
+    return (
+      <div className={`${card} space-y-2`}>
+        <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Desktop installs</h4>
+        <p className="text-[13px] text-gray-300">For a desktop app (Tauri): each finished feature is built and signed by GitHub Actions; testers install the app once and every new build arrives as an update, with the same Feedback button inside.</p>
+        <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.update(projectId, { desktop: { kind: 'tauri' } }))}>Turn on desktop installs</button>
+      </div>
+    );
+  }
+  return (
+    <div className={`${card} space-y-3`} data-testid="desktop-installs">
+      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Desktop installs</h4>
+      <p className="text-[13px] text-gray-300">When a feature finishes, NeonCore asks GitHub Actions to build its pushed branch as version <code>{d.baseVersion}-tester.N</code>. This Mac downloads the installers and serves them on the testers' page; installed apps update themselves from here.</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div><label className={label} htmlFor="dk-base">Base version</label><input id="dk-base" className={input} value={base} onChange={(e) => setBase(e.target.value)} placeholder="1.4.0" /></div>
+        <div><label className={label} htmlFor="dk-dir">App folder in the repo (optional)</label><input id="dk-dir" className={input} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="apps/desktop" /></div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.update(projectId, { desktop: { baseVersion: base.trim(), appDir: dir.trim() } }))}>Save</button>
+        <button className={dangerBtn} disabled={busy} onClick={() => act(() => testerApi.update(projectId, { desktop: { kind: '' } }))}>Turn off</button>
+      </div>
+
+      <div className="space-y-2">
+        <span className={label}>1 · Add the build workflow to the repo, then commit and push it</span>
+        <div className="flex flex-wrap gap-2 items-center">
+          <button className={quietBtn} disabled={busy} onClick={() => act(async () => {
+            try { const r = await testerApi.addWorkflow(projectId); setNote(`Added ${r.path} — commit and push it.`); }
+            catch (e) { if (/already in the repo/.test(errorText(e)) && confirm('The workflow is already in the repo. Replace it? Any change you made to it is lost.')) { const r = await testerApi.addWorkflow(projectId, true); setNote(`Replaced ${r.path} — commit and push it.`); } else throw e; }
+            return null;
+          })}>Add the build workflow</button>
+          {wf && <Copy text={wf.yaml} what="Copy the YAML" />}
+          {wf && <code className="text-[12px] text-gray-400">{wf.path}</code>}
+        </div>
+        {note && <p className="text-[12px] text-emerald-300">{note}</p>}
+      </div>
+      <div className="space-y-1">
+        <span className={label}>2 · In the repo on GitHub → Settings → Secrets and variables → Actions, add:</span>
+        {wf && (['NEONCORE_HUB_URL', 'NEONCORE_PUBLISH_KEY'] as const).map((k) => (
+          <div key={k} className="flex gap-2 items-center">
+            <code className="text-[12px] text-gray-200 w-[220px] shrink-0">{k}</code>
+            <code className="flex-1 text-[12px] text-gray-400 truncate">{k === 'NEONCORE_PUBLISH_KEY' ? '••••••' : wf.secrets[k]}</code>
+            <Copy text={wf.secrets[k]} />
+          </div>
+        ))}
+        {!view.tunnel.running && <p className="text-[12px] text-amber-300">The tunnel is off: GitHub and testers cannot reach this Mac. Turn it on under Reach.</p>}
+        <p className="text-[12px] text-gray-500 pt-1">and your own signing secrets (never given to NeonCore):</p>
+        <ul className="text-[12px] text-gray-400 space-y-0.5">{SIGNING_SECRETS.map(([k, v]) => <li key={k}><code className="text-gray-300">{k}</code> — {v}</li>)}</ul>
+        <p className="text-[12px] text-gray-500">The app needs <code>tauri-plugin-updater</code> and to check for updates on start; the workflow fills in its address and key.</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 items-end">
+        <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="dk-branch">Build a pushed branch now</label><input id="dk-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/export-pdf" /></div>
+        <button className={quietBtn} disabled={busy || !branch.trim()} onClick={() => act(async () => { const r = await testerApi.buildNow(projectId, branch.trim()); setBranch(''); setReleases((rs) => [r, ...rs]); return null; })}>Build</button>
+      </div>
+
+      {releases.length === 0 ? <p className="text-[13px] text-gray-500">No builds yet.</p> : (
+        <ul className="space-y-2">
+          {releases.map((r) => (
+            <li key={r.id} className="rounded-[10px] border border-white/[0.06] p-3">
+              <div className="flex flex-wrap gap-2 items-center justify-between">
+                <div className="min-w-0">
+                  <strong className="text-[13px] text-gray-100">{r.version}</strong>
+                  <span className="text-[12px] text-gray-500"> · {r.featureName || r.branch}{r.branch && r.featureName ? ` (${r.branch})` : ''}</span>
+                </div>
+                <Pill status={RELEASE_TONE[r.status]} words={r.status === 'fetching' ? 'downloading' : r.status} />
+              </div>
+              {r.error && <p className="text-[12px] text-amber-300 mt-1">{r.error}</p>}
+              {r.status === 'ready' && <p className="text-[12px] text-gray-400 mt-1">{[...new Set(r.files.map((f) => f.platform))].join(' · ')}</p>}
+              {r.runId && r.repo && <a className="text-[12px] text-neon-300" href={`https://github.com/${r.repo}/actions/runs/${r.runId}`} target="_blank" rel="noreferrer">CI run</a>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function Setup({ view, agents, project, busy, act }: { view: TesterView; agents: Agent[]; project: Project; busy: boolean; act: Act }) {
   const p = view.project!;

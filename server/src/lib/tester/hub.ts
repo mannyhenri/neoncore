@@ -16,6 +16,7 @@
  */
 import { execFileSync } from 'child_process';
 import os from 'os';
+import { requestDesktopBuild } from './releases.js';
 import path from 'path';
 import db from '../../db.js';
 import { getPilot } from '../goal-pilot.js';
@@ -102,6 +103,12 @@ export async function deliverPreview(d: Delivery, fetchImpl: typeof fetch = fetc
   if (!repo) return [{ where: 'none', error: 'no repo' }];
 
   if (local && !local.revokedAt) {
+    // Stage 3: a desktop app also gets a tester build (CI), whether or not it has a web preview.
+    if (local.desktop.kind) {
+      const rel = requestDesktopBuild(d.projectId, { remote: originOf(repo.repoPath), branch: repo.branch, featureName: d.featureName, changes: d.changes });
+      out.push({ where: 'here', ...(rel?.status === 'failed' ? { error: rel.error } : {}) });
+      if (!local.recipe.command) return out;
+    }
     if (!local.recipe.command) return [{ where: 'none', error: 'no preview command set' }];
     try {
       await startPreview({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes, sourceMachine: os.hostname() });

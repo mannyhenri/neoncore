@@ -34,6 +34,7 @@ textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8
 <p class="sub">Hi ${esc(opts.testerName)} — this page shows what you sent and what happened to it.</p>
 ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">Open the app</a></p><p class="meta">Use the Feedback button inside the app: it can add a screenshot and the details the team needs.</p>` : ''}
 <div id="previews-wrap" hidden><h2>Ready to try</h2><div id="previews"></div></div>
+<div id="installs-wrap" hidden><h2>Install the app</h2><div class="note">Install it once — each new build arrives as an update inside the app.</div><div id="installs"></div></div>
 <h2>Send feedback here</h2>
 <div class="card">
   <textarea id="note" placeholder="What did you notice? What did you expect?"></textarea>
@@ -91,6 +92,21 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
     }).catch(function () {});
   }
   loadPreviews();
+  function loadInstalls() {
+    fetch(BASE + '/installs').then(function (r) { return r.json(); }).then(function (j) {
+      var is = (j.installs || []).filter(function (i) { return /^https?:/.test(i.url); });
+      var box = document.getElementById('installs'); box.textContent = '';
+      document.getElementById('installs-wrap').hidden = !is.length;
+      is.forEach(function (i) {
+        var c = el('div', 'card');
+        var top = el('div', 'top'); top.appendChild(el('strong', '', i.label));
+        var a = el('a', 'btn', 'Download'); a.href = i.url; top.appendChild(a); c.appendChild(top);
+        c.appendChild(el('div', 'meta', 'Version ' + i.version + (i.feature ? ' — ' + i.feature : '') + ' · ' + Math.max(1, Math.round(i.bytes / 1048576)) + ' MB'));
+        box.appendChild(c);
+      });
+    }).catch(function () {});
+  }
+  loadInstalls();
   function load() { fetch(BASE + '/items').then(function (r) { return r.json(); }).then(function (j) { render(j.items || []); }).catch(function () { list.textContent = 'Could not load your items.'; }); }
   load(); setInterval(load, 30000);
 

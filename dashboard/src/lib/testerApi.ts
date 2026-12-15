@@ -48,9 +48,17 @@ export interface PreviewView {
   createdAt: string; updatedAt: string; expiresAt: string;
 }
 
+export interface DesktopSettings { kind: '' | 'tauri'; baseVersion: string; appDir: string }
+export interface ReleaseView {
+  id: string; seq: number; version: string; featureName: string; branch: string; repo: string; runId: string; notes: string;
+  status: 'building' | 'fetching' | 'ready' | 'failed'; error: string; createdAt: string; updatedAt: string;
+  files: { platform: string; role: 'update' | 'installer'; name: string; bytes: number }[];
+}
+export interface DesktopWorkflow { path: string; yaml: string; secrets: { NEONCORE_HUB_URL: string; NEONCORE_PUBLISH_KEY: string } }
+
 export interface TesterView {
   enabled: boolean; base: string; tunnel: TunnelStatus;
-  project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe };
+  project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe; desktop?: DesktopSettings };
   previews?: PreviewView[]; hubCode?: string;
   /** This Mac is not the hub: where its finished features are sent. */
   hubLink?: { hubUrl: string; createdAt: string } | null;
@@ -63,7 +71,7 @@ export interface TesterView {
 export const testerApi = {
   view: (projectId: string) => request<TesterView>(`/projects/${projectId}`),
   enable: (projectId: string) => request<TesterView>(`/projects/${projectId}/enable`, post()),
-  update: (projectId: string, patch: { origins?: string[]; appUrl?: string; plannerAgentId?: string; recipe?: Partial<PreviewRecipe> }) =>
+  update: (projectId: string, patch: { origins?: string[]; appUrl?: string; plannerAgentId?: string; recipe?: Partial<PreviewRecipe>; desktop?: Partial<DesktopSettings> }) =>
     request<TesterView>(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify(patch) }),
   revokeKey: (projectId: string) => request<TesterView>(`/projects/${projectId}/revoke-key`, post()),
   addTester: (projectId: string, name: string) => request<TesterView>(`/projects/${projectId}/testers`, post({ name })),
@@ -82,5 +90,9 @@ export const testerApi = {
   unlinkHub: (projectId: string) => request<unknown>(`/projects/${projectId}/hub`, { method: 'DELETE' }),
   enableTunnel: (body: { mode: 'quick' | 'named'; tunnelName?: string; hostname?: string; previewDomain?: string }) => request<TunnelStatus>('/tunnel/enable', post(body)),
   disableTunnel: () => request<TunnelStatus>('/tunnel/disable', post()),
+  releases: (projectId: string) => request<ReleaseView[]>(`/projects/${projectId}/releases`),
+  desktopWorkflow: (projectId: string) => request<DesktopWorkflow>(`/projects/${projectId}/desktop-workflow`),
+  addWorkflow: (projectId: string, overwrite = false) => request<{ path: string }>(`/projects/${projectId}/desktop-workflow`, post({ overwrite })),
+  buildNow: (projectId: string, branch: string) => request<ReleaseView>(`/projects/${projectId}/releases`, post({ branch })),
   rotateToken: () => request<{ token: string; tokenFile: boolean; note: string }>('/fleet-token/rotate', post({ confirm: true })),
 };

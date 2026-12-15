@@ -1717,7 +1717,7 @@ db.exec(`
     kind TEXT NOT NULL,                          -- run | explore | generate
     test_ids TEXT NOT NULL DEFAULT '[]',
     goal TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'running',      -- running | waiting | passed | passed_with_repair | failed | completed | error
+    status TEXT NOT NULL DEFAULT 'running',      -- running | waiting | passed | passed_with_repair | failed | completed | error | cancelled
     agent_id TEXT NOT NULL DEFAULT '',
     ai_calls INTEGER NOT NULL DEFAULT 0,
     summary TEXT NOT NULL DEFAULT '',
@@ -1731,7 +1731,7 @@ db.exec(`
     run_id TEXT NOT NULL,
     test_id TEXT NOT NULL,
     position INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'pending',      -- pending | authoring | repairing | passed | passed_with_repair | failed
+    status TEXT NOT NULL DEFAULT 'pending',      -- pending | authoring | repairing | passed | passed_with_repair | failed | cancelled
     failed_step INTEGER,
     error TEXT NOT NULL DEFAULT '',
     evidence TEXT NOT NULL DEFAULT '{}',         -- JSON: the runner's last result (steps, console, network, trace, screenshots)
@@ -2176,8 +2176,33 @@ for (const [col, def] of [
   ['preview_wait_sec', 'INTEGER NOT NULL DEFAULT 90'],
   ['preview_backend_url', "TEXT NOT NULL DEFAULT ''"], // a hosted backend, passed as $BACKEND_URL ('' = none)
   ['publish_key', "TEXT NOT NULL DEFAULT ''"],        // other Macs present it to send previews here
+  // Stage 3 — the desktop install channel (lib/tester/releases.ts).
+  ['desktop_kind', "TEXT NOT NULL DEFAULT ''"],       // '' = off · 'tauri'
+  ['desktop_base_version', "TEXT NOT NULL DEFAULT '0.1.0'"], // tester builds are <base>-tester.<n>
+  ['desktop_app_dir', "TEXT NOT NULL DEFAULT ''"],    // the desktop app's folder in the repo ('' = the root)
 ] as const) {
   try { db.exec(`ALTER TABLE tester_projects ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
 }
+// STAGE 3 — tester builds of a desktop app. CI builds them; the hub downloads the files and serves
+// them as installers and as updates (lib/tester/releases.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_releases (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,                        -- 1, 2, 3… per project: the n in <base>-tester.<n>
+    version TEXT NOT NULL,
+    feature_name TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    repo TEXT NOT NULL DEFAULT '',               -- owner/name on GitHub
+    run_id TEXT NOT NULL DEFAULT '',             -- the CI run that built it
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'building',     -- building | fetching | ready | failed
+    error TEXT NOT NULL DEFAULT '',
+    files TEXT NOT NULL DEFAULT '[]',            -- JSON ReleaseFile[]
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_releases_project ON tester_releases(project_id, seq);
+`);
 
 export default db;

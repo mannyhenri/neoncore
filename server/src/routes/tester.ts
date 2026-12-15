@@ -28,8 +28,9 @@ import { getServerBaseUrl } from '../lib/server-url.js';
 import { rotateFleetToken, presentsFleetToken, getFleetToken } from '../lib/auth.js';
 import { asyncRoute } from '../lib/async-route.js';
 import { getPilot } from '../lib/goal-pilot.js';
-import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
+import { originOf, previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
+import { requestDesktopBuild, reportBuild, updateFor, latestInstallers, releaseFilePath, listReleases, installWorkflow, workflowYaml, WORKFLOW_PATH } from '../lib/tester/releases.js';
 
 /** A path parameter as one string (Express types allow a list). */
 const param = (req: Request, k: string): string => { const v = (req.params as Record<string, unknown>)[k]; return Array.isArray(v) ? String(v[0] ?? '') : String(v ?? ''); };
@@ -190,6 +191,9 @@ testerPublicRouter.post('/:key/previews', asyncRoute(async (req: KeyedRequest, r
   if (!p.publishKey || !same(presented, p.publishKey)) { res.status(403).json({ error: 'wrong publish key — link this Mac again with the hub code' }); return; }
   if (rateLimited(`publish:${p.projectId}`, 60)) { res.status(429).json({ error: 'too many previews in the last hour' }); return; }
   const b = (req.body ?? {}) as Record<string, unknown>;
+  // Stage 3: a desktop app gets a tester build too — even when it has no web preview.
+  const build = p.desktop.kind ? requestDesktopBuild(p.projectId, { remote: String(b.remote ?? ''), branch: String(b.branch ?? ''), featureName: String(b.featureName ?? ''), changes: String(b.changes ?? '') }) : null;
+  if (build && !p.recipe.command) { res.status(202).json({ release: { id: build.id, version: build.version, status: build.status, error: build.error } }); return; }
   try {
     const pv = await startPreview({
       projectId: p.projectId, remote: String(b.remote ?? ''), repoName: String(b.repoName ?? ''), branch: String(b.branch ?? ''),
@@ -198,6 +202,43 @@ testerPublicRouter.post('/:key/previews', asyncRoute(async (req: KeyedRequest, r
     res.status(202).json({ id: pv.id, slug: pv.slug, status: pv.status });
   } catch (err) { fail(res, err); }
 }));
+
+// ── Stage 3: desktop tester builds (lib/tester/releases.ts) ─────────────────────────────
+
+/** CI finished a tester build — the workflow's last step. Publish key, like a preview from another Mac. */
+testerPublicRouter.post('/:key/releases', (req: KeyedRequest, res) => {
+  const p = req.testerProject!;
+  if (p.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off on the hub' }); return; }
+  const presented = String(req.headers['x-neoncore-publish'] ?? '');
+  if (!p.publishKey || !same(presented, p.publishKey)) { res.status(403).json({ error: 'wrong publish key — copy NEONCORE_PUBLISH_KEY again from Testers → Desktop installs' }); return; }
+  if (rateLimited(`release:${p.projectId}`, 60)) { res.status(429).json({ error: 'too many builds in the last hour' }); return; }
+  try { const r = reportBuild(p.projectId, (req.body ?? {}) as Record<string, unknown>); res.status(202).json({ id: r.id, version: r.version, status: r.status }); } catch (err) { fail(res, err); }
+});
+
+/** The Tauri updater: 200 + JSON when there is something newer, else 204. */
+testerPublicRouter.get('/:key/updates/:target/:arch/:current', (req: KeyedRequest, res) => {
+  const p = req.testerProject!;
+  const u = updateFor(p, `${testerBase()}/api/t/${p.key}`, param(req, 'target'), param(req, 'arch'), param(req, 'current'));
+  if (!u) { res.status(204).end(); return; }
+  res.json(u);
+});
+
+/** An installer or an update file. The release id is a random UUID: only links NeonCore gave out reach one. */
+testerPublicRouter.get('/:key/downloads/:release/:name', (req: KeyedRequest, res) => {
+  const p = req.testerProject!;
+  if (p.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
+  const file = releaseFilePath(p.projectId, param(req, 'release'), param(req, 'name'));
+  if (!file) { res.status(404).json({ error: 'no such file' }); return; }
+  res.download(file, param(req, 'name'));
+});
+
+/** For a tester's page: the newest installer per platform. */
+testerPublicRouter.get('/:key/p/:token/installs', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  const p = req.testerProject!;
+  res.json({ installs: latestInstallers(p, `${testerBase()}/api/t/${p.key}`) });
+});
 
 /** What a tester sees of a preview. */
 export function publicPreview(pv: Preview, p: TesterProject, token: string) {
@@ -348,6 +389,26 @@ router.put('/projects/:projectId/hub', (req, res) => {
 });
 router.delete('/projects/:projectId/hub', (req, res) => { unlinkHub(param(req, 'projectId')); res.json({ ok: true }); });
 
+// Stage 3 — desktop installs.
+router.get('/projects/:projectId/releases', route((req) => listReleases(param(req, 'projectId'))));
+router.get('/projects/:projectId/desktop-workflow', route((req) => {
+  const tp = getTesterProject(param(req, 'projectId'));
+  if (!tp) throw new TesterError('testing is not turned on for this project', 404);
+  return {
+    path: WORKFLOW_PATH, yaml: workflowYaml(tp.desktop.appDir),
+    // The two secrets NeonCore gives the repo; the signing ones are the owner's own.
+    secrets: { NEONCORE_HUB_URL: `${testerBase()}/api/t/${tp.key}`, NEONCORE_PUBLISH_KEY: tp.revokedAt ? '' : publishKeyOf(tp.projectId) },
+  };
+}));
+router.post('/projects/:projectId/desktop-workflow', route((req) => installWorkflow(param(req, 'projectId'), { overwrite: req.body?.overwrite === true })));
+router.post('/projects/:projectId/releases', route((req) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  // By hand from the dashboard: the project's own repo, unless a remote is named.
+  const primary = (db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(param(req, 'projectId')) as { primary_repo?: string } | undefined)?.primary_repo ?? '';
+  const rel = requestDesktopBuild(param(req, 'projectId'), { remote: String(b.remote ?? '') || (primary ? originOf(primary) : ''), branch: String(b.branch ?? ''), featureName: String(b.featureName ?? ''), changes: String(b.changes ?? '') });
+  if (!rel) throw new TesterError('desktop installs are off for this project', 409);
+  return rel;
+}));
 router.get('/tunnel', (_req, res) => { res.json(tunnelStatus()); });
 router.post('/tunnel/enable', asyncRoute(async (req, res) => {
   try { res.json(await enableTunnel(req.body ?? {}, parseInt(process.env.PORT || '4040'))); } catch (err) { fail(res, err); }
