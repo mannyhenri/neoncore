@@ -26,8 +26,10 @@ const label = 'block text-[12px] text-gray-400 mb-1';
 const STATUS_TONE: Record<string, string> = {
   received: 'text-gray-300 border-white/15', planned: 'text-[#C9C2FF] border-[rgba(124,108,255,0.5)]', building: 'text-sky-200 border-sky-400/40',
   fixed: 'text-emerald-200 border-emerald-400/40', answered: 'text-emerald-200 border-emerald-400/40', wont_fix: 'text-gray-400 border-white/15',
-  needs_info: 'text-amber-200 border-amber-400/45',
+  needs_info: 'text-amber-200 border-amber-400/45', shipping: 'text-emerald-200 border-emerald-400/25',
+  to_check: 'text-amber-200 border-amber-400/45', with_team: 'text-rose-200 border-rose-400/45',
 };
+const SETTLED = ['fixed', 'shipping', 'to_check'];
 
 function Pill({ status, words }: { status: string; words: string }) {
   return <span className={`text-[11px] px-2 py-0.5 rounded-full border whitespace-nowrap ${STATUS_TONE[status] ?? STATUS_TONE.received}`}>{words}</span>;
@@ -180,12 +182,12 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
         <Check text="iPhone simulator in the browser" on={b.sims.ios} set={(v) => sec('sims', { ios: v })} />
         {b.sims.ios && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <Field id="bd-sim-cmd" text="Simulator build command — leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
+            <Field id="bd-sim-cmd" text="Simulator build command — native apps only; leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
             <Field id="bd-sim-dir" text="Folder in the repo" value={b.sims.iosDir} set={(v) => sec('sims', { iosDir: v })} ph="ios" />
             <Field id="bd-sim-dev" text="Simulator" value={b.sims.iosDevice} set={(v) => sec('sims', { iosDevice: v })} ph="iPhone 16 Pro" />
           </div>
         )}
-        <Check text="Android emulator in the browser (runs the Android .apk)" on={b.sims.android} set={(v) => sec('sims', { android: v })} />
+        <Check text="Android emulator in the browser" on={b.sims.android} set={(v) => sec('sims', { android: v })} />
         {b.sims.android && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
             <div><label className={label} htmlFor="bd-avd">Android Virtual Device</label>
@@ -193,6 +195,9 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
                 <option value="">Choose…</option>{(tools?.android.avds ?? (b.sims.androidAvd ? [b.sims.androidAvd] : [])).map((a) => <option key={a} value={a}>{a}</option>)}
               </select></div>
           </div>
+        )}
+        {(b.sims.ios || b.sims.android) && (
+          <p className="pl-6 text-[12px] text-gray-400">Web app: testers get <em>Try on an iPhone / Android</em> on every preview — it opens in the phone's browser, no build needed. Native app: the phone runs the newest simulator build (iPhone) or .apk (Android).</p>
         )}
         {(b.sims.ios || b.sims.android) && (
           <div className="pl-6 w-48"><Field id="bd-max" text="Phones at once" value={String(b.sims.maxSessions)} set={(v) => sec('sims', { maxSessions: Number(v) || 1 })} /></div>
@@ -487,7 +492,7 @@ function Testers({ view, busy, act, projectId }: { view: TesterView; busy: boole
   );
 }
 
-function Feedback({ view, busy, act, project }: { view: TesterView; busy: boolean; act: Act; project: Project }) {
+export function Feedback({ view, busy, act, project }: { view: TesterView; busy: boolean; act: Act; project: Project }) {
   const items = view.items ?? [];
   const groups = view.groups ?? [];
   const names = new Map((view.testers ?? []).map((t) => [t.id, t.name]));
@@ -528,6 +533,12 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
         <span className="text-[12px] text-gray-500">{g.count} report{g.count === 1 ? '' : 's'}</span>
         <Pill status={g.statusNow} words={g.statusWords} />
       </div>
+      {g.statusNow === 'to_check' && g.checks && (
+        <p className="text-[12px] text-gray-400" data-testid="checks">
+          Testers checking the fix: <span className="text-emerald-300">{g.checks.confirmed} say it works</span> · <span className={g.checks.stillBroken ? 'text-rose-300' : ''}>{g.checks.stillBroken} still broken</span> · {g.checks.waiting} not checked yet
+          {g.checks.stillBroken > 0 && ' — still broken after the fix limit: open the feature and decide.'}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {g.goalId && <a className={quietBtn + ' inline-flex items-center'} href={projectHash(project.id, g.goalId)}>Open the feature</a>}
         {g.pilotPhase === 'proposed' && <button className={primaryBtn} disabled={busy} onClick={approve} title="Accept the plan as proposed and start building it in the project's repos">Approve &amp; build</button>}
@@ -537,7 +548,7 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
             <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.plan(g.id, 'change'))}>Plan as a change</button>
           </>
         )}
-        {g.status === 'open' && g.statusNow !== 'fixed' && (
+        {g.status === 'open' && !SETTLED.includes(g.statusNow) && (
           <>
             {g.kind === 'question' && <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.close(g.id, 'closed', note))}>Close as answered</button>}
             <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.close(g.id, 'wont_fix', note))}>Won't fix</button>
@@ -545,7 +556,7 @@ function Group({ g, items, names, busy, act, project }: { g: TesterGroupView; it
         )}
         {g.status !== 'open' && <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.close(g.id, 'open', ''))}>Reopen</button>}
       </div>
-      {g.status === 'open' && g.statusNow !== 'fixed' && (
+      {g.status === 'open' && !SETTLED.includes(g.statusNow) && (
         <input className={`${input} text-[13px]`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What testers are told with Won't fix or Answered (optional)" aria-label="Note for testers" />
       )}
       {g.note && g.status !== 'open' && <p className="text-[12px] text-gray-400">Testers were told: {g.note}</p>}

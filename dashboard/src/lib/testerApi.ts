@@ -19,7 +19,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 const post = (body?: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body ?? {}) });
 
-export type TesterStatus = 'received' | 'planned' | 'building' | 'fixed' | 'wont_fix' | 'needs_info' | 'answered';
+export type TesterStatus = 'received' | 'planned' | 'building' | 'shipping' | 'to_check' | 'with_team' | 'fixed' | 'wont_fix' | 'needs_info' | 'answered';
 
 export interface TunnelStatus {
   mode: 'quick' | 'named'; tunnelName: string; hostname: string; previewDomain: string; enabled: boolean; gatewayPort: number;
@@ -38,6 +38,8 @@ export interface TesterItem {
 export interface TesterGroupView {
   id: string; title: string; kind: 'bug' | 'change' | 'question' | 'noise'; sourceFeature: string; goalId: string; pilotId: string;
   status: 'open' | 'wont_fix' | 'closed'; note: string; createdAt: string; statusNow: TesterStatus; statusWords: string; count: number; pilotPhase: string;
+  /** While testers are asked to check the fix: who said it works, who says it is still broken, who has not said. */
+  checks?: { confirmed: number; stillBroken: number; waiting: number };
 }
 
 export interface PreviewRecipe { command: string; setup: string; dir: string; path: string; waitSec: number; backendUrl: string }

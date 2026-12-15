@@ -244,6 +244,8 @@ export interface Feedback {
   id: string; projectId: string; testerId: string; note: string; url: string; build: string; feature: string;
   console: ConsoleLine[]; userAgent: string; screenshot: string; groupId: string; state: FeedbackState;
   classification: Classification | null; error: string; createdAt: string; updatedAt: string; closedAt: string | null;
+  /** What this tester said about the fix that reached them (lib/tester/checks.ts). */
+  checkState: '' | 'confirmed' | 'still_broken'; checkedDelivery: string; checkedAt: string | null;
 }
 
 export interface Classification {
@@ -264,6 +266,8 @@ function toFeedback(r: Record<string, unknown>): Feedback {
     groupId: String(r.group_id ?? ''), state: String(r.state) as FeedbackState,
     classification: parse<Classification | null>(r.classification, null), error: String(r.error ?? ''),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at), closedAt: (r.closed_at as string | null) ?? null,
+    checkState: r.check_state === 'confirmed' || r.check_state === 'still_broken' ? r.check_state : '',
+    checkedDelivery: String(r.checked_delivery ?? ''), checkedAt: (r.checked_at as string | null) ?? null,
   };
 }
 

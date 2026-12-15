@@ -23,7 +23,8 @@ main{max-width:720px;margin:0 auto;padding:24px 16px 64px}h1{font-size:22px;marg
 .sub{color:var(--muted);margin:0 0 16px}.btn{display:inline-block;background:var(--accent);color:var(--bg);border:0;border-radius:8px;padding:10px 14px;text-decoration:none;cursor:pointer;font:inherit}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
 .top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.pill{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;white-space:nowrap}
-.pill.fixed,.pill.answered{color:var(--ok);border-color:currentColor}.pill.needs_info{color:var(--warn);border-color:currentColor}
+.pill.fixed,.pill.answered{color:var(--ok);border-color:currentColor}.pill.needs_info,.pill.to_check,.pill.with_team{color:var(--warn);border-color:currentColor}
+.btn.q{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .note{white-space:pre-wrap;word-break:break-word;margin:6px 0}.meta{color:var(--muted);font-size:12px}
 .msg{border-left:3px solid var(--line);padding:4px 10px;margin:8px 0;white-space:pre-wrap}.msg.owner{border-color:var(--warn)}
 select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);color:var(--ink);font:inherit;max-width:100%}
@@ -35,7 +36,7 @@ textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8
 <p class="sub">Hi ${esc(opts.testerName)} — this page shows what you sent and what happened to it.</p>
 ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">Open the app</a></p><p class="meta">Use the Feedback button inside the app: it can add a screenshot and the details the team needs.</p>` : ''}
 <div id="previews-wrap" hidden><h2>Ready to try</h2><div id="previews"></div></div>
-<div id="phones-wrap" hidden><h2>Try it on a phone — in your browser</h2><div class="meta">A real iPhone simulator or Android emulator runs the newest build; you tap and type on it here. Use “Send feedback” next to the phone: it includes what the phone shows.</div><div id="phones"></div></div>
+<div id="install"></div><div id="phones-wrap" hidden><h2>Try it on a phone — in your browser</h2><div class="meta">A real iPhone simulator or Android emulator runs the newest build; you tap and type on it here. Use “Send feedback” next to the phone: it includes what the phone shows.</div><div id="phones"></div></div>
 <div id="installs-wrap" hidden><h2>Install the app</h2><div id="installs"></div></div>
 <h2>Send feedback here</h2>
 <div class="card">
@@ -62,7 +63,22 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
       c.appendChild(el('div', 'note', it.note));
       c.appendChild(el('div', 'meta', 'Sent ' + when(it.createdAt) + (it.url ? ' · ' + it.url : '')));
       if (it.ownerNote) c.appendChild(el('div', 'msg owner', it.ownerNote));
-      if (it.tryIt && /^https?:/.test(it.tryIt)) { var tl = el('a', 'btn', 'Try the fix'); tl.href = it.tryIt; tl.target = '_blank'; tl.rel = 'noopener'; var tr = el('div', 'row'); tr.appendChild(tl); c.appendChild(tr); }
+      if (it.status === 'to_check') c.appendChild(el('div', 'msg owner', 'This is fixed in ' + (it.checkVersion || 'the newest build') + '. Please try it and tell us whether it works for you now.'));
+      if (it.tryIt && /^https?:/.test(it.tryIt) && (it.status === 'to_check' || it.status === 'fixed')) { var tl = el('a', 'btn', 'Try the fix'); tl.href = it.tryIt; if (it.tryIt.indexOf('#') < 0) { tl.target = '_blank'; tl.rel = 'noopener'; } var tr = el('div', 'row'); tr.appendChild(tl); c.appendChild(tr); }
+      if (it.status === 'to_check') {
+        var cr = el('div', 'row'), cs = el('span', 'meta'), ct = el('textarea'); ct.placeholder = 'Still broken? Say what you see now.'; ct.hidden = true;
+        var ok = el('button', 'btn', 'Works now'); ok.type = 'button';
+        var bad = el('button', 'btn q', 'Still broken'); bad.type = 'button';
+        var check = function (verdict) {
+          ok.disabled = bad.disabled = true;
+          fetch(BASE + '/items/' + it.id + '/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verdict: verdict, note: ct.value }) })
+            .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'not sent'); }); })
+            .then(load).catch(function (e) { ok.disabled = bad.disabled = false; cs.textContent = e.message; cs.className = 'err'; });
+        };
+        ok.onclick = function () { check('works'); };
+        bad.onclick = function () { if (ct.hidden) { ct.hidden = false; ct.focus(); bad.textContent = 'Send: still broken'; return; } if (!ct.value.trim()) { cs.textContent = 'Say what you see now.'; return; } check('broken'); };
+        cr.appendChild(ok); cr.appendChild(bad); cr.appendChild(cs); c.appendChild(ct); c.appendChild(cr);
+      }
       it.messages.forEach(function (m) { c.appendChild(el('div', 'msg ' + m.author, (m.author === 'owner' ? 'Team: ' : 'You: ') + m.text)); });
       if (it.status === 'needs_info') {
         var t = el('textarea'); t.placeholder = 'Your answer';
@@ -90,9 +106,25 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
         var a = el('a', 'btn', 'Try it'); a.href = p.link; a.target = '_blank'; a.rel = 'noopener'; top.appendChild(a); c.appendChild(top);
         if (p.changes) c.appendChild(el('div', 'note', p.changes));
         c.appendChild(el('div', 'meta', 'Built ' + when(p.builtAt)));
+        // The same preview on a phone: a simulator on our side, shown here — tap and type in this page.
+        if ((p.phones || []).length) {
+          var pr = el('div', 'row'), pm = el('span', 'meta');
+          p.phones.forEach(function (plat) {
+            var pb = el('button', 'btn q', plat === 'ios' ? 'Try on an iPhone' : 'Try on Android'); pb.type = 'button';
+            pb.onclick = function () { startPhone({ platform: plat, previewId: p.id }, pb, pm); };
+            pr.appendChild(pb);
+          });
+          pr.appendChild(pm); c.appendChild(pr);
+        }
         box.appendChild(c);
       });
     }).catch(function () {});
+  }
+  function startPhone(body, b, msg) {
+    b.disabled = true; msg.className = 'meta'; msg.textContent = 'Starting a phone…';
+    fetch(BASE + '/phones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (x) { if (!r.ok) throw new Error(x.error || 'could not start'); location.href = x.page; }); })
+      .catch(function (e) { b.disabled = false; msg.textContent = e.message; msg.className = 'err'; });
   }
   loadPreviews();
   function loadInstalls() {
@@ -115,12 +147,7 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
         top.appendChild(el('strong', '', ph.label));
         var b = el('button', 'btn', 'Try it on ' + (ph.platform === 'ios' ? 'an iPhone' : 'Android')); b.type = 'button';
         var msg = el('div', 'meta', 'Version ' + ph.version + (ph.feature ? ' — ' + ph.feature : ''));
-        b.onclick = function () {
-          b.disabled = true; msg.textContent = 'Starting a phone…';
-          fetch(BASE + '/phones', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ platform: ph.platform }) })
-            .then(function (r) { return r.json().then(function (x) { if (!r.ok) throw new Error(x.error || 'could not start'); location.href = x.page; }); })
-            .catch(function (e) { b.disabled = false; msg.textContent = e.message; msg.className = 'err'; });
-        };
+        b.onclick = function () { startPhone({ platform: ph.platform }, b, msg); };
         top.appendChild(b); c.appendChild(top); c.appendChild(msg); pbox.appendChild(c);
       });
       // Feedback sent from this page names the build (and so the feature) the tester was using.

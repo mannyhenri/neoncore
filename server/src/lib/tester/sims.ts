@@ -21,8 +21,9 @@ import path from 'path';
 import { promisify } from 'util';
 import db from '../../db.js';
 import { TesterError, nowIso, getTesterProject, createFeedback, type Feedback } from './store.js';
-import { getRelease, simulatable, simFileOf, type Release } from './releases.js';
+import { getRelease, simulatable, simFileOf } from './releases.js';
 import type { BuildSettings } from './build-settings.js';
+import { getPreview, type Preview } from './previews.js';
 
 const pexec = promisify(execFile);
 
@@ -37,7 +38,8 @@ export interface SimTools { ios: { ok: boolean; input: 'axe' | 'idb' | ''; why: 
 
 export interface SimDriver {
   tools(): Promise<SimTools>;
-  start(platform: SimPlatform, o: { sessionId: string; appPath: string; settings: BuildSettings; port: number }, log: (s: string) => void): Promise<SimDevice>;
+  /** Boot a fresh phone and open the app: install + launch `appPath`, or open `url` in the phone's browser. */
+  start(platform: SimPlatform, o: { sessionId: string; appPath: string; url?: string; settings: BuildSettings; port: number }, log: (s: string) => void): Promise<SimDevice>;
   /** A JPEG of the screen, `width` pixels wide. */
   frame(platform: SimPlatform, d: SimDevice, width: number): Promise<Buffer>;
   input(platform: SimPlatform, d: SimDevice, ev: SimInput): Promise<void>;
@@ -109,6 +111,11 @@ const realDriver: SimDriver = {
       try {
         await simctl(['boot', udid]);
         await simctl(['bootstatus', udid, '-b'], 240_000);
+        if (o.url) {
+          log('booted; opening the preview in Safari\n');
+          await simctl(['openurl', udid, o.url], 60_000);
+          return dev;
+        }
         log('booted; installing the build\n');
         await simctl(['install', udid, o.appPath], 180_000);
         const bundleId = (await pexec('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(o.appPath, 'Info.plist')])).stdout.trim();
@@ -137,6 +144,30 @@ const realDriver: SimDriver = {
       if (!m) throw new TesterError(`could not read the emulator's screen size (${size})`);
       dev.width = Number(m[1]); dev.height = Number(m[2]);
       dev.name = `${avd} · Android ${await adb(serial, ['shell', 'getprop', 'ro.build.version.release']).catch(() => '?')}`;
+      const url = o.url;
+      if (url) {
+        log('booted; opening the preview in Chrome\n');
+        // A fresh emulator's Chrome shows its welcome screens first; the debug command line skips them.
+        await adb(serial, ['shell', `echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line`]).catch(() => '');
+        await adb(serial, ['shell', 'am', 'set-debug-app', '--persistent', 'com.android.chrome']).catch(() => '');
+        const open = () => adb(serial, ['shell', 'am', 'start', '-n', 'com.android.chrome/com.google.android.apps.chrome.Main', '-a', 'android.intent.action.VIEW', '-d', `'${url.replace(/'/g, '')}'`], 30_000);
+        // Chrome's very first start opens an empty tab and drops the address it was given. So: give it
+        // the address, and until its address bar shows it, give it again (restarting Chrome once).
+        const host = new URL(url).host;
+        const shown = async () => {
+          const xml = await adb(serial, ['shell', 'uiautomator dump /sdcard/nc-ui.xml >/dev/null 2>&1; cat /sdcard/nc-ui.xml'], 20_000).catch(() => '');
+          return new RegExp(`resource-id="com\\.android\\.chrome:id/url_bar"[^>]*`).exec(xml)?.[0].includes(host)
+            || new RegExp(`text="[^"]*${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^"]*"[^>]*resource-id="com\\.android\\.chrome:id/url_bar"`).test(xml);
+        };
+        await open();
+        for (let i = 0; i < 4; i++) {
+          await new Promise((r) => setTimeout(r, 4000));
+          if (await shown()) break;
+          if (i === 1) await adb(serial, ['shell', 'am', 'force-stop', 'com.android.chrome']).catch(() => '');
+          await open();
+        }
+        return dev;
+      }
       log('booted; installing the build\n');
       await adb(serial, ['install', '-r', '-g', o.appPath], 300_000);
       let pkg = o.settings.android.packageId;
@@ -234,7 +265,7 @@ export function simTools(): Promise<SimTools> { return driver.tools(); }
 
 export type SimStatus = 'starting' | 'live' | 'ended' | 'failed';
 export interface SimSession {
-  id: string; projectId: string; testerId: string; releaseId: string; platform: SimPlatform;
+  id: string; projectId: string; testerId: string; releaseId: string; previewId: string; platform: SimPlatform;
   device: string; deviceName: string; port: number; width: number; height: number; scale: number;
   status: SimStatus; error: string; lastSeen: string; createdAt: string; endedAt: string | null;
 }
@@ -244,7 +275,7 @@ const HARD_CAP = 8;
 
 function toSession(r: Record<string, unknown>): SimSession {
   return {
-    id: String(r.id), projectId: String(r.project_id), testerId: String(r.tester_id), releaseId: String(r.release_id), platform: r.platform === 'ios' ? 'ios' : 'android',
+    id: String(r.id), projectId: String(r.project_id), testerId: String(r.tester_id), releaseId: String(r.release_id), previewId: String(r.preview_id ?? ''), platform: r.platform === 'ios' ? 'ios' : 'android',
     device: String(r.device ?? ''), deviceName: String(r.device_name ?? ''), port: Number(r.port) || 0, width: Number(r.width) || 0, height: Number(r.height) || 0,
     scale: Number(r.scale) || 1, status: String(r.status) as SimStatus, error: String(r.error ?? ''), lastSeen: String(r.last_seen),
     createdAt: String(r.created_at), endedAt: (r.ended_at as string | null) ?? null,
@@ -276,18 +307,51 @@ function freeEmulatorPort(): number {
   throw new TesterError('no free emulator port', 503);
 }
 
+/** The phones a project offers for its web previews (each turned on under Testers → Builds & phones). */
+export function previewPhones(projectId: string): SimPlatform[] {
+  const p = getTesterProject(projectId);
+  if (!p || p.revokedAt) return [];
+  return ([['ios', p.builds.sims.ios], ['android', p.builds.sims.android]] as const).filter(([, on]) => on).map(([x]) => x);
+}
+
 /**
- * A tester asks for a phone. Their open session on the same platform and build is reused; a new one
- * boots in the background (status starting → live, or failed with why).
+ * The preview's address as the PHONE reaches it: straight to its gate on this Mac (the iPhone
+ * simulator shares the Mac's localhost; the Android emulator sees the Mac at 10.0.2.2), with the
+ * project key and the tester's token, so the gate lets it in and in-app feedback names the tester.
  */
-export async function startSession(projectId: string, testerId: string, platform: SimPlatform): Promise<SimSession> {
+export function phoneUrl(pv: Preview, platform: SimPlatform, projectKey: string, testerToken: string, appPath = '/'): string {
+  const u = new URL(appPath || '/', `http://${platform === 'android' ? '10.0.2.2' : '127.0.0.1'}:${pv.gatewayPort}`);
+  u.searchParams.set('nc_key', projectKey);
+  if (testerToken) u.searchParams.set('nc_tester', testerToken);
+  return u.toString();
+}
+
+/**
+ * A tester asks for a phone: with the newest native build, or — `previewId` — with a web preview
+ * open in the phone's browser. Their open session on the same platform and the same build/preview is
+ * reused; anything else they had open on that platform is ended. A new one boots in the background
+ * (starting → live, or failed with why).
+ */
+export async function startSession(projectId: string, testerId: string, platform: SimPlatform, opts: { previewId?: string } = {}): Promise<SimSession> {
   const project = getTesterProject(projectId);
   if (!project || project.revokedAt) throw new TesterError('testing is not turned on for this app', 410);
-  const offer = simulatable(project).find((x) => x.platform === platform);
-  if (!offer) throw new TesterError(`there is no ${platform === 'ios' ? 'iPhone' : 'Android'} build to try yet`, 404);
+  let what: { releaseId: string; previewId: string; appPath: string; url: string };
+  if (opts.previewId) {
+    const pv = getPreview(opts.previewId);
+    if (!pv || pv.projectId !== projectId || pv.status !== 'live') throw new TesterError('that preview is not running any more', 404);
+    if (!previewPhones(projectId).includes(platform)) throw new TesterError(`${platform === 'ios' ? 'iPhones are' : 'Android phones are'} not turned on for this app`, 404);
+    const token = (db.prepare('SELECT token FROM testers WHERE id = ?').get(testerId) as { token?: string } | undefined)?.token ?? '';
+    what = { releaseId: '', previewId: pv.id, appPath: '', url: phoneUrl(pv, platform, project.key, token, project.recipe.path) };
+  } else {
+    const offer = simulatable(project).find((x) => x.platform === platform);
+    if (!offer) throw new TesterError(`there is no ${platform === 'ios' ? 'iPhone' : 'Android'} build to try yet`, 404);
+    const appPath = simFileOf(offer.release, platform);
+    if (!appPath) throw new TesterError('the build for this phone is missing on the hub', 404);
+    what = { releaseId: offer.release.id, previewId: '', appPath, url: '' };
+  }
   const mine = openSessions().find((s) => s.projectId === projectId && s.testerId === testerId && s.platform === platform);
-  if (mine && mine.releaseId === offer.release.id) return touch(mine.id);
-  if (mine) await endSession(mine.id, 'a newer build replaced it');
+  if (mine && mine.releaseId === what.releaseId && mine.previewId === what.previewId) return touch(mine.id);
+  if (mine) await endSession(mine.id, what.previewId ? 'another preview replaced it' : 'a newer build replaced it');
   const tools = await driver.tools();
   if (platform === 'ios' && !tools.ios.ok) throw new TesterError(`the iPhone simulator is not available: ${tools.ios.why}`, 503);
   if (platform === 'android' && !tools.android.ok) throw new TesterError(`the Android emulator is not available: ${tools.android.why}`, 503);
@@ -296,13 +360,11 @@ export async function startSession(projectId: string, testerId: string, platform
   if (open.filter((s) => s.projectId === projectId).length >= cap || open.length >= HARD_CAP) {
     throw new TesterError(`all ${cap} test phones are in use — try again in a few minutes`, 429);
   }
-  const appPath = simFileOf(offer.release, platform);
-  if (!appPath) throw new TesterError('the build for this phone is missing on the hub', 404);
   const id = randomUUID(); const t = nowIso();
   const port = platform === 'android' ? freeEmulatorPort() : 0;
-  db.prepare(`INSERT INTO tester_sim_sessions (id, project_id, tester_id, release_id, platform, port, status, last_seen, created_at) VALUES (?,?,?,?,?,?, 'starting', ?, ?)`)
-    .run(id, projectId, testerId, offer.release.id, platform, port, t, t);
-  const job = driver.start(platform, { sessionId: id, appPath, settings: project.builds, port }, () => {}).then(async (dev) => {
+  db.prepare(`INSERT INTO tester_sim_sessions (id, project_id, tester_id, release_id, preview_id, platform, port, status, last_seen, created_at) VALUES (?,?,?,?,?,?,?, 'starting', ?, ?)`)
+    .run(id, projectId, testerId, what.releaseId, what.previewId, platform, port, t, t);
+  const job = driver.start(platform, { sessionId: id, appPath: what.appPath, url: what.url || undefined, settings: project.builds, port }, () => {}).then(async (dev) => {
     const now = getSession(id);
     if (!now || now.status !== 'starting') { await driver.stop(platform, dev).catch(() => {}); return; }   // ended while it booted
     setSession(id, { device: dev.device, device_name: dev.name, width: dev.width, height: dev.height, scale: dev.scale, status: 'live', last_seen: nowIso() });
@@ -311,6 +373,16 @@ export async function startSession(projectId: string, testerId: string, platform
   }).finally(() => boots.delete(id));
   boots.set(id, job);
   return getSession(id)!;
+}
+
+/** What a session is running, as the tester and their feedback name it. */
+export function sessionBuild(s: SimSession): { version: string; feature: string; featureId: string; kind: 'build' | 'preview' } {
+  if (s.previewId) {
+    const pv = getPreview(s.previewId);
+    return { version: pv?.commitSha.slice(0, 7) || 'preview', feature: pv?.featureName ?? '', featureId: pv?.featureGoalId ?? '', kind: 'preview' };
+  }
+  const rel = getRelease(s.releaseId);
+  return { version: rel?.version ?? '', feature: rel?.featureName ?? '', featureId: rel?.featureGoalId ?? '', kind: 'build' };
 }
 
 function touch(id: string): SimSession { return setSession(id, { last_seen: nowIso() }); }
@@ -388,7 +460,7 @@ export async function cleanupSimsOnBoot(): Promise<void> {
 export async function simFeedback(id: string, testerId: string, note: unknown): Promise<Feedback> {
   const s = getSession(id);
   if (!s || s.testerId !== testerId) throw new TesterError('session not found', 404);
-  const rel = getRelease(s.releaseId) as Release;
+  const b = sessionBuild(s);
   let screenshot = '';
   if (s.status === 'live') {
     try { screenshot = `data:image/jpeg;base64,${(await driver.frame(s.platform, deviceOf(s), Math.min(900, s.scale > 1 ? Math.round(s.width / s.scale) * 2 : s.width))).toString('base64')}`; } catch { /* send without */ }
@@ -396,9 +468,9 @@ export async function simFeedback(id: string, testerId: string, note: unknown): 
   }
   return createFeedback(s.projectId, testerId, {
     note, screenshot: screenshot || undefined,
-    url: `simulator://${s.platform}/${rel.version}`,
-    build: rel.version,
-    feature: rel.featureGoalId || rel.featureName,
+    url: b.kind === 'preview' ? `simulator://${s.platform}/preview/${b.version}` : `simulator://${s.platform}/${b.version}`,
+    build: b.version,
+    feature: b.featureId || b.feature,
     userAgent: `NeonCore ${s.platform === 'ios' ? 'iPhone simulator' : 'Android emulator'} · ${s.deviceName}`,
   });
 }
