@@ -15,6 +15,7 @@ import {
 } from '../lib/triage/engine.js';
 import { dispatchedToday, requestsOf } from '../lib/triage/dispatch.js';
 import { triageMetrics } from '../lib/triage/metrics.js';
+import { lookupBoard } from '../lib/triage/board.js';
 import { asyncRoute } from '../lib/async-route.js';
 
 const router = Router();
@@ -41,6 +42,8 @@ router.get('/sources/:id', handle((req) => { const s = getSource(id(req)); if (!
 router.put('/sources/:id', handle((req) => updateSource(id(req), req.body ?? {})));
 router.delete('/sources/:id', handle((req) => { deleteSource(id(req)); return { ok: true }; }));
 router.post('/sources/:id/poll', handle((req) => pollSource(id(req))));
+// a pasted Jira board link → the site and projects that fill the source form
+router.post('/board-lookup', handle((req) => lookupBoard(req.body?.url, req.body?.authEnv)));
 
 // issues
 router.get('/issues', handle((req) => listIssues({ sourceId: q(req, 'sourceId'), state: q(req, 'state') }).map(withJiraUrl)));

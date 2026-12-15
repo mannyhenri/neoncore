@@ -138,6 +138,7 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
           agents={agents}
           origin={here}
           onSave={saveSource}
+          onBoardLookup={api.boardLookup}
           onCancel={sources.length > 0 ? () => setEditing(null) : undefined}
         />
       </div>
