@@ -128,3 +128,35 @@ ${guardrails(t)}
 
 ${submitHow(requestId, '{ "findings": [{ "severity", "kind", "title", "detail", "page", "steps": [], "screenshot", "sentences": [] }], "coverage": { "pages": [] } }')}`;
 }
+
+/**
+ * Where does this project's app run? Asked of a cartridge of one of its repos when the project has
+ * no QA target (lib/qa/target-setup.ts). Reading only: nothing is started, installed or changed.
+ */
+export function targetPrompt(requestId: string, project: { name: string; repos: readonly string[]; mainRepo: string }): string {
+  const repos = project.repos.map((r) => `  - ${r}${r === project.mainRepo ? '   (the main repo)' : ''}`).join('\n');
+  return `${header('target', requestId)}
+NeonCore's QA section tests a project's app in a browser, and starts the app itself. Find out, by
+READING the repo${project.repos.length === 1 ? '' : 's'} of the project "${project.name}", what it needs to know:
+
+${repos}
+
+  1. Which repo holds the app a person uses in a browser (the web UI — not an API alone, not a
+     library, not a command-line tool). If several do, the one a user opens first.
+  2. "baseUrl": the address that app answers on when it is started for development ON THIS
+     MACHINE — http://localhost:<port>, the port read from the code or config (dev script, vite /
+     next / framework config, the server's listen call, .env.example), never guessed.
+  3. "startCommand": ONE line, run from that repo's root, that starts everything the UI needs to
+     work (the UI and the API it calls), stays in the foreground, and needs no typing. Use the
+     scripts the repo already has (package.json, Makefile, Procfile, docker compose, README).
+     Join steps with && when it takes several. No secrets in it — an environment variable's NAME at most.
+  4. "startWaitSec": seconds until the address answers after that command, on a first start (1–600).
+
+Read package.json / the README / the dev scripts / the server entry — whatever settles it.
+Do not start, install, build or change anything: this is a question, not a task. The address must
+be on this machine; a deployed or staging site is not an answer.
+
+If no repo of the project has anything to open in a browser, the result is { "none": "<why, in a sentence>" } instead.
+
+${submitHow(requestId, `{ "target": { "repo": "<one of the paths above>", "baseUrl": "http://localhost:<port>", "startCommand": "<one line>", "startWaitSec": 60, "name": "<what the app is called>", "reason": "<where you read this>" } }`)}`;
+}

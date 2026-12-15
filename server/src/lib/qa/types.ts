@@ -34,7 +34,8 @@ export type ResultStatus = 'pending' | 'authoring' | 'repairing' | 'passed' | 'p
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-export const REQUEST_KINDS = ['author', 'repair', 'explore'] as const;
+/** author / repair / explore belong to a run; `target` to a project that has no target yet (lib/qa/target-setup.ts). */
+export const REQUEST_KINDS = ['author', 'repair', 'explore', 'target'] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 
 /** A check sentence asserts something; its cached actions must contain at least one `expect`. */

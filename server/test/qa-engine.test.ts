@@ -217,7 +217,8 @@ test('the same finding reached by ten paths is one row, seen ten times', () => {
 
 // ── silence and delivery, every request kind ─────────────────────────────────────────────
 
-for (const kind of REQUEST_KINDS) {
+// `target` has no run: its silence is the `failed` status in qa-target-setup.test.ts.
+for (const kind of REQUEST_KINDS.filter((k) => k !== 'target')) {
   test(`${kind}: a cartridge whose turn ended without submitting fails the request; a long tool call does not`, async () => {
     const t = target();
     let run;

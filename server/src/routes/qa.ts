@@ -12,6 +12,7 @@ import {
 import { listFindings, setFindingStatus } from '../lib/qa/findings.js';
 import { startRun, submitQaResult, cancelRun } from '../lib/qa/engine.js';
 import { requestsOf, getRequest } from '../lib/qa/dispatch.js';
+import { askForTargets, listSetups } from '../lib/qa/target-setup.js';
 import { addEvents, coverageOf, recorderKeyMatches, recorderKeyOf, recorderScript, startSession } from '../lib/qa/recorder.js';
 import { evidenceFile, evidenceUrl, runReportHtml } from '../lib/qa/report.js';
 
@@ -43,6 +44,10 @@ router.post('/targets', handle((req) => createTarget(req.body ?? {})));
 router.get('/targets/:id', handle((req) => { const t = getTarget(id(req)); if (!t) throw new QaError('target not found', 404); return t; }));
 router.put('/targets/:id', handle((req) => updateTarget(id(req), req.body ?? {})));
 router.delete('/targets/:id', handle((req) => { deleteTarget(id(req)); return { ok: true }; }));
+
+// Targets are found by a cartridge of the project (lib/qa/target-setup.ts): where each project stands, and "ask again".
+router.get('/target-setups', handle(() => listSetups()));
+router.post('/target-setups', handle((req) => askForTargets(typeof req.body?.projectId === 'string' && req.body.projectId ? req.body.projectId : undefined)));
 
 // tests
 router.get('/tests', handle((req) => listTests(q(req, 'targetId'))));
