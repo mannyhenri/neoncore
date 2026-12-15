@@ -121,6 +121,8 @@ export function briefPrompt(requestId: string, goalId: string): string {
     `3. questions — up to ${MAX_QUESTIONS}. Ask about the OUTCOME the person sees, one "yes_no" per criterion a person can check`,
     '   (set criterionId to it), then a "rating" (how easy it was, 1–5) and a "text" (anything confusing or unexpected).',
     '   Each yes/no must be answerable by looking at the screen: "Did only the picture you searched for stay?", not "Did filtering work?".',
+    '   YES MUST MEAN IT WORKED: a "No" is what reports a problem. Never ask "Did X go wrong / disappear / break?" — ask',
+    '   "Did X stay / work?" instead. One outcome per question.',
     '',
     `Submit with the neoncore_submit_tester_brief tool: requestId "${requestId}", result {intro, steps: string[], questions: [{text, kind: "yes_no"|"rating"|"text", criterionId?}]}.`,
     `Only these fields are accepted: ${BRIEF_FIELDS.join(', ')}.`,
