@@ -7,8 +7,8 @@
  *              and the fleet token it insists is not a placeholder
  *   Previews   each finished feature, running on THIS Mac (the project's hub) behind a gate, with its
  *              own data; other Macs are linked with the hub code and send their features here
- *   Desktop    (desktop apps) each finished feature built by CI into an installer + signed update;
- *              testers install once and the app updates itself (lib/tester/releases.ts)
+ *   Builds     each finished feature built ON THIS MAC (no CI) for desktop, Android, TestFlight and
+ *              phones testers use in their browser (lib/tester/builds.ts, sims.ts)
  *   Testers    a personal link per person: their items and what became of each
  *   Feedback   what came in, grouped; each bug or change group is a feature plan — approve it with
  *              one tap, or say won't fix; questions get an answer; any item can be asked for more
@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Agent, Project } from '../types';
 import { api } from '../lib/api';
-import { testerApi, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type ReleaseView, type DesktopWorkflow } from '../lib/testerApi';
+import { testerApi, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type ReleaseView, type BuildSettings, type TargetRunView, type PhoneSessionView, type BuildTools } from '../lib/testerApi';
 import { projectHash } from '../lib/projectSelection';
 import { plannerCandidates } from '../lib/goalPilot';
 import { input, primaryBtn, quietBtn, dangerBtn, errorText } from './pilotStyles';
@@ -80,7 +80,7 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
           <Setup view={view} agents={agents} project={project} busy={busy} act={act} />
           <Reach view={view} busy={busy} act={act} />
           <Previews view={view} busy={busy} act={act} projectId={project.id} />
-          <Desktop view={view} busy={busy} act={act} projectId={project.id} />
+          <Builds view={view} busy={busy} act={act} projectId={project.id} />
           <Testers view={view} busy={busy} act={act} projectId={project.id} />
           <Feedback view={view} busy={busy} act={act} project={project} />
         </>
@@ -91,107 +91,166 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
 
 type Act = (fn: () => Promise<TesterView | unknown>) => Promise<void>;
 
-const RELEASE_TONE: Record<ReleaseView['status'], string> = { building: 'building', fetching: 'building', ready: 'fixed', failed: 'needs_info' };
-const SIGNING_SECRETS: [string, string][] = [
-  ['TAURI_SIGNING_PRIVATE_KEY', 'from `npx tauri signer generate` — signs each update'],
-  ['TAURI_SIGNING_PRIVATE_KEY_PASSWORD', 'its password'],
-  ['TAURI_UPDATER_PUBKEY', 'the public half — the app checks updates against it'],
-  ['APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD', 'Developer ID Application .p12, base64'],
-  ['APPLE_SIGNING_IDENTITY', 'e.g. Developer ID Application: Your Name (TEAMID)'],
-  ['APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID', 'notarization (an app-specific password)'],
-];
+const RELEASE_TONE: Record<ReleaseView['status'], string> = { queued: 'received', building: 'building', ready: 'fixed', failed: 'needs_info' };
+const TARGET_LABEL: Record<TargetRunView['target'], string> = { mac: 'Mac', windows: 'Windows', android: 'Android', ios: 'iPhone → TestFlight', 'ios-sim': 'iPhone simulator' };
+const OFF: BuildSettings = {
+  baseVersion: '0.1.0',
+  desktop: { enabled: false, appDir: '', mac: 'universal', windows: false, signingKeyPath: '', updaterPubkey: '', appleIdentity: '' },
+  android: { enabled: false, command: '', dir: '', packageId: '' },
+  ios: { enabled: false, command: '', dir: '', apiKeyId: '', apiIssuer: '', testflightLink: '' },
+  sims: { ios: false, iosCommand: '', iosDir: '', iosDevice: 'iPhone 16 Pro', android: false, androidAvd: '', maxSessions: 2 },
+};
 
-/** Stage 3 — tester installs of a desktop app: CI builds each feature; testers install once, then it updates itself. */
-export function Desktop({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
-  const d = view.project!.desktop ?? { kind: '' as const, baseVersion: '0.1.0', appDir: '' };
-  const [base, setBase] = useState(d.baseVersion);
-  const [dir, setDir] = useState(d.appDir);
+function Field({ id, text, value, set, ph, wide }: { id: string; text: string; value: string; set: (v: string) => void; ph?: string; wide?: boolean }) {
+  return <div className={wide ? 'md:col-span-2' : ''}><label className={label} htmlFor={id}>{text}</label><input id={id} className={input} value={value} onChange={(e) => set(e.target.value)} placeholder={ph} /></div>;
+}
+function Check({ text, on, set }: { text: string; on: boolean; set: (v: boolean) => void }) {
+  return <label className="flex items-center gap-2 text-[13px] text-gray-200"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />{text}</label>;
+}
+
+/**
+ * Stage 3 — tester builds made ON THIS MAC (no CI): desktop (Tauri), Android, iPhone via TestFlight,
+ * and phones testers use in their browser. Signing keys stay in files and the keychain here; the
+ * settings only name them.
+ */
+export function Builds({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
+  const saved = view.project!.builds ?? OFF;
+  const [b, setB] = useState<BuildSettings>(saved);
   const [branch, setBranch] = useState('');
   const [releases, setReleases] = useState<ReleaseView[]>([]);
-  const [wf, setWf] = useState<DesktopWorkflow | null>(null);
-  const [note, setNote] = useState('');
-  const on = d.kind === 'tauri';
+  const [phones, setPhones] = useState<PhoneSessionView[]>([]);
+  const [tools, setTools] = useState<BuildTools | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const anything = saved.desktop.enabled || saved.android.enabled || saved.ios.enabled || saved.sims.ios || saved.sims.android;
   useEffect(() => {
-    if (!on) return;
     let live = true;
-    const pull = () => { testerApi.releases(projectId).then((r) => { if (live) setReleases(r); }, () => {}); };
-    pull(); testerApi.desktopWorkflow(projectId).then((w) => { if (live) setWf(w); }, () => {});
-    const t = setInterval(pull, 15_000);
+    const pull = () => {
+      testerApi.releases(projectId).then((r) => { if (live) setReleases(r); }, () => {});
+      testerApi.phones(projectId).then((r) => { if (live) setPhones(r); }, () => {});
+    };
+    pull(); testerApi.buildTools().then((t) => { if (live) setTools(t); }, () => {});
+    const t = setInterval(pull, 10_000);
     return () => { live = false; clearInterval(t); };
-  }, [on, projectId, d.appDir]);
+  }, [projectId]);
+  const sec = <K extends keyof Omit<BuildSettings, 'baseVersion'>>(k: K, patch: Partial<BuildSettings[K]>) => setB((x) => ({ ...x, [k]: { ...x[k], ...patch } }));
+  const save = () => act(() => testerApi.update(projectId, { builds: b }));
+  const openPhones = phones.filter((p) => p.status === 'starting' || p.status === 'live');
 
-  if (!on) {
-    return (
-      <div className={`${card} space-y-2`}>
-        <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Desktop installs</h4>
-        <p className="text-[13px] text-gray-300">For a desktop app (Tauri): each finished feature is built and signed by GitHub Actions; testers install the app once and every new build arrives as an update, with the same Feedback button inside.</p>
-        <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.update(projectId, { desktop: { kind: 'tauri' } }))}>Turn on desktop installs</button>
-      </div>
-    );
-  }
   return (
-    <div className={`${card} space-y-3`} data-testid="desktop-installs">
-      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Desktop installs</h4>
-      <p className="text-[13px] text-gray-300">When a feature finishes, NeonCore asks GitHub Actions to build its pushed branch as version <code>{d.baseVersion}-tester.N</code>. This Mac downloads the installers and serves them on the testers' page; installed apps update themselves from here.</p>
+    <div className={`${card} space-y-4`} data-testid="builds">
+      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Builds &amp; phones</h4>
+      <p className="text-[13px] text-gray-300">When a feature finishes, <strong>this Mac</strong> builds its pushed branch for every platform turned on below — no CI, nothing billed — as version <code>{saved.baseVersion}-tester.N</code>. Testers install from their page (desktop apps then update themselves), get iPhone builds through TestFlight, or try the app on a phone right in their browser.</p>
       <div className="grid gap-3 md:grid-cols-2">
-        <div><label className={label} htmlFor="dk-base">Base version</label><input id="dk-base" className={input} value={base} onChange={(e) => setBase(e.target.value)} placeholder="1.4.0" /></div>
-        <div><label className={label} htmlFor="dk-dir">App folder in the repo (optional)</label><input id="dk-dir" className={input} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="apps/desktop" /></div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.update(projectId, { desktop: { baseVersion: base.trim(), appDir: dir.trim() } }))}>Save</button>
-        <button className={dangerBtn} disabled={busy} onClick={() => act(() => testerApi.update(projectId, { desktop: { kind: '' } }))}>Turn off</button>
+        <Field id="bd-base" text="Base version — keep it below your next public release" value={b.baseVersion} set={(v) => setB({ ...b, baseVersion: v })} ph="1.4.0" />
       </div>
 
-      <div className="space-y-2">
-        <span className={label}>1 · Add the build workflow to the repo, then commit and push it</span>
-        <div className="flex flex-wrap gap-2 items-center">
-          <button className={quietBtn} disabled={busy} onClick={() => act(async () => {
-            try { const r = await testerApi.addWorkflow(projectId); setNote(`Added ${r.path} — commit and push it.`); }
-            catch (e) { if (/already in the repo/.test(errorText(e)) && confirm('The workflow is already in the repo. Replace it? Any change you made to it is lost.')) { const r = await testerApi.addWorkflow(projectId, true); setNote(`Replaced ${r.path} — commit and push it.`); } else throw e; }
-            return null;
-          })}>Add the build workflow</button>
-          {wf && <Copy text={wf.yaml} what="Copy the YAML" />}
-          {wf && <code className="text-[12px] text-gray-400">{wf.path}</code>}
-        </div>
-        {note && <p className="text-[12px] text-emerald-300">{note}</p>}
-      </div>
-      <div className="space-y-1">
-        <span className={label}>2 · In the repo on GitHub → Settings → Secrets and variables → Actions, add:</span>
-        {wf && (['NEONCORE_HUB_URL', 'NEONCORE_PUBLISH_KEY'] as const).map((k) => (
-          <div key={k} className="flex gap-2 items-center">
-            <code className="text-[12px] text-gray-200 w-[220px] shrink-0">{k}</code>
-            <code className="flex-1 text-[12px] text-gray-400 truncate">{k === 'NEONCORE_PUBLISH_KEY' ? '••••••' : wf.secrets[k]}</code>
-            <Copy text={wf.secrets[k]} />
+      <fieldset className="space-y-2 border-t border-white/[0.06] pt-3">
+        <Check text="Desktop app (Tauri)" on={b.desktop.enabled} set={(v) => sec('desktop', { enabled: v })} />
+        {b.desktop.enabled && (
+          <div className="grid gap-3 md:grid-cols-2 pl-6">
+            <Field id="bd-dir" text="App folder (holds src-tauri)" value={b.desktop.appDir} set={(v) => sec('desktop', { appDir: v })} ph="apps/desktop" />
+            <div><label className={label} htmlFor="bd-mac">Mac build</label>
+              <select id="bd-mac" className={input} value={b.desktop.mac} onChange={(e) => sec('desktop', { mac: e.target.value as BuildSettings['desktop']['mac'] })}>
+                <option value="universal">Universal (Apple silicon + Intel)</option><option value="apple-silicon">Apple silicon only (faster)</option><option value="">No Mac build</option>
+              </select></div>
+            <div className="md:col-span-2"><Check text="Also a Windows installer, cross-compiled here (experimental — needs cargo-xwin, nsis, llvm)" on={b.desktop.windows} set={(v) => sec('desktop', { windows: v })} /></div>
+            <Field id="bd-key" text="Updater signing key — its path on this Mac" value={b.desktop.signingKeyPath} set={(v) => sec('desktop', { signingKeyPath: v })} ph="~/.tauri/testers.key" />
+            <Field id="bd-pub" text="Updater public key (the .pub text)" value={b.desktop.updaterPubkey} set={(v) => sec('desktop', { updaterPubkey: v })} ph="dW50cnVzdGVk…" />
+            <Field id="bd-apple" text="Apple signing identity in this Mac's keychain (blank = ad-hoc)" value={b.desktop.appleIdentity} set={(v) => sec('desktop', { appleIdentity: v })} ph="Developer ID Application: Your Name (TEAMID)" wide />
           </div>
-        ))}
-        {!view.tunnel.running && <p className="text-[12px] text-amber-300">The tunnel is off: GitHub and testers cannot reach this Mac. Turn it on under Reach.</p>}
-        <p className="text-[12px] text-gray-500 pt-1">and your own signing secrets (never given to NeonCore):</p>
-        <ul className="text-[12px] text-gray-400 space-y-0.5">{SIGNING_SECRETS.map(([k, v]) => <li key={k}><code className="text-gray-300">{k}</code> — {v}</li>)}</ul>
-        <p className="text-[12px] text-gray-500">The app needs <code>tauri-plugin-updater</code> and to check for updates on start; the workflow fills in its address and key.</p>
+        )}
+        <Check text="Android (.apk testers download)" on={b.android.enabled} set={(v) => sec('android', { enabled: v })} />
+        {b.android.enabled && (
+          <div className="grid gap-3 md:grid-cols-2 pl-6">
+            <Field id="bd-and-cmd" text="Build command — leave the .apk in $NEONCORE_OUT" value={b.android.command} set={(v) => sec('android', { command: v })} ph="./gradlew assembleRelease -PversionCode=$NEONCORE_BUILD_NUMBER && cp app/build/outputs/apk/release/*.apk $NEONCORE_OUT/" wide />
+            <Field id="bd-and-dir" text="Folder in the repo" value={b.android.dir} set={(v) => sec('android', { dir: v })} ph="android" />
+            <Field id="bd-and-pkg" text="Package id (blank = read from the .apk)" value={b.android.packageId} set={(v) => sec('android', { packageId: v })} ph="com.acme.app" />
+          </div>
+        )}
+        <Check text="iPhone → TestFlight" on={b.ios.enabled} set={(v) => sec('ios', { enabled: v })} />
+        {b.ios.enabled && (
+          <div className="grid gap-3 md:grid-cols-2 pl-6">
+            <Field id="bd-ios-cmd" text="Build command — leave a signed .ipa in $NEONCORE_OUT" value={b.ios.command} set={(v) => sec('ios', { command: v })} ph="xcodebuild archive … CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && xcodebuild -exportArchive … -exportPath $NEONCORE_OUT" wide />
+            <Field id="bd-ios-dir" text="Folder in the repo" value={b.ios.dir} set={(v) => sec('ios', { dir: v })} ph="ios" />
+            <Field id="bd-ios-link" text="TestFlight public link" value={b.ios.testflightLink} set={(v) => sec('ios', { testflightLink: v })} ph="https://testflight.apple.com/join/…" />
+            <Field id="bd-ios-key" text="App Store Connect key id (the .p8 stays in ~/.appstoreconnect/private_keys)" value={b.ios.apiKeyId} set={(v) => sec('ios', { apiKeyId: v })} ph="2X9R4HXF34" />
+            <Field id="bd-ios-iss" text="Issuer id" value={b.ios.apiIssuer} set={(v) => sec('ios', { apiIssuer: v })} ph="69a6de70-…" />
+          </div>
+        )}
+        <Check text="iPhone simulator in the browser" on={b.sims.ios} set={(v) => sec('sims', { ios: v })} />
+        {b.sims.ios && (
+          <div className="grid gap-3 md:grid-cols-2 pl-6">
+            <Field id="bd-sim-cmd" text="Simulator build command — leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
+            <Field id="bd-sim-dir" text="Folder in the repo" value={b.sims.iosDir} set={(v) => sec('sims', { iosDir: v })} ph="ios" />
+            <Field id="bd-sim-dev" text="Simulator" value={b.sims.iosDevice} set={(v) => sec('sims', { iosDevice: v })} ph="iPhone 16 Pro" />
+          </div>
+        )}
+        <Check text="Android emulator in the browser (runs the Android .apk)" on={b.sims.android} set={(v) => sec('sims', { android: v })} />
+        {b.sims.android && (
+          <div className="grid gap-3 md:grid-cols-2 pl-6">
+            <div><label className={label} htmlFor="bd-avd">Android Virtual Device</label>
+              <select id="bd-avd" className={input} value={b.sims.androidAvd} onChange={(e) => sec('sims', { androidAvd: e.target.value })}>
+                <option value="">Choose…</option>{(tools?.android.avds ?? (b.sims.androidAvd ? [b.sims.androidAvd] : [])).map((a) => <option key={a} value={a}>{a}</option>)}
+              </select></div>
+          </div>
+        )}
+        {(b.sims.ios || b.sims.android) && (
+          <div className="pl-6 w-48"><Field id="bd-max" text="Phones at once" value={String(b.sims.maxSessions)} set={(v) => sec('sims', { maxSessions: Number(v) || 1 })} /></div>
+        )}
+      </fieldset>
+      <div className="flex flex-wrap gap-2 items-center">
+        <button className={primaryBtn} disabled={busy} onClick={save}>Save</button>
+        {tools && (b.sims.ios || b.sims.android) && (
+          <span className="text-[12px] text-gray-400">
+            {b.sims.ios && (tools.ios.ok ? (tools.ios.input ? `iPhone: ready (input via ${tools.ios.input})` : `iPhone: ${tools.ios.why}`) : `iPhone: ${tools.ios.why}`)}
+            {b.sims.ios && b.sims.android && ' · '}
+            {b.sims.android && (tools.android.ok ? 'Android: ready' : `Android: ${tools.android.why}`)}
+          </span>
+        )}
       </div>
+      {!view.tunnel.running && anything && <p className="text-[12px] text-amber-300">The tunnel is off: testers outside this network cannot download, update or use phones. Turn it on under Reach.</p>}
 
-      <div className="flex flex-wrap gap-2 items-end">
-        <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="dk-branch">Build a pushed branch now</label><input id="dk-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/export-pdf" /></div>
-        <button className={quietBtn} disabled={busy || !branch.trim()} onClick={() => act(async () => { const r = await testerApi.buildNow(projectId, branch.trim()); setBranch(''); setReleases((rs) => [r, ...rs]); return null; })}>Build</button>
-      </div>
+      {anything && (
+        <div className="flex flex-wrap gap-2 items-end border-t border-white/[0.06] pt-3">
+          <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="bd-branch">Build a pushed branch now</label><input id="bd-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/export-pdf" /></div>
+          <button className={quietBtn} disabled={busy || !branch.trim()} onClick={() => act(async () => { const r = await testerApi.buildNow(projectId, branch.trim()); setBranch(''); setReleases((rs) => [r, ...rs]); return null; })}>Build</button>
+        </div>
+      )}
 
-      {releases.length === 0 ? <p className="text-[13px] text-gray-500">No builds yet.</p> : (
+      {releases.length > 0 && (
         <ul className="space-y-2">
           {releases.map((r) => (
             <li key={r.id} className="rounded-[10px] border border-white/[0.06] p-3">
               <div className="flex flex-wrap gap-2 items-center justify-between">
-                <div className="min-w-0">
-                  <strong className="text-[13px] text-gray-100">{r.version}</strong>
-                  <span className="text-[12px] text-gray-500"> · {r.featureName || r.branch}{r.branch && r.featureName ? ` (${r.branch})` : ''}</span>
-                </div>
-                <Pill status={RELEASE_TONE[r.status]} words={r.status === 'fetching' ? 'downloading' : r.status} />
+                <div className="min-w-0"><strong className="text-[13px] text-gray-100">{r.version}</strong><span className="text-[12px] text-gray-500"> · {r.featureName || r.branch}{r.branch ? ` (${r.branch})` : ''}</span></div>
+                <Pill status={RELEASE_TONE[r.status]} words={r.status} />
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[12px]">
+                {r.targets.map((t) => (
+                  <button key={t.target} type="button" className={t.status === 'failed' ? 'text-amber-300' : t.status === 'done' ? 'text-emerald-300' : 'text-gray-400'} onClick={() => setOpen(open === `${r.id}:${t.target}` ? null : `${r.id}:${t.target}`)}>
+                    {TARGET_LABEL[t.target]}: {t.status}
+                  </button>
+                ))}
               </div>
               {r.error && <p className="text-[12px] text-amber-300 mt-1">{r.error}</p>}
-              {r.status === 'ready' && <p className="text-[12px] text-gray-400 mt-1">{[...new Set(r.files.map((f) => f.platform))].join(' · ')}</p>}
-              {r.runId && r.repo && <a className="text-[12px] text-neon-300" href={`https://github.com/${r.repo}/actions/runs/${r.runId}`} target="_blank" rel="noreferrer">CI run</a>}
+              {r.targets.filter((t) => open === `${r.id}:${t.target}`).map((t) => <pre key={t.target} className="mt-2 max-h-60 overflow-auto text-[11px] text-gray-300 bg-black/30 rounded-[8px] p-2 whitespace-pre-wrap">{t.log || '(no output yet)'}</pre>)}
             </li>
           ))}
         </ul>
+      )}
+
+      {openPhones.length > 0 && (
+        <div>
+          <span className={label}>Phones in use</span>
+          <ul className="space-y-1">
+            {openPhones.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 text-[13px] text-gray-300">
+                <span className="flex-1">{p.deviceName || (p.platform === 'ios' ? 'iPhone' : 'Android')} · {(view.testers ?? []).find((t) => t.id === p.testerId)?.name ?? 'a tester'} · {p.status}</span>
+                <button className={dangerBtn} disabled={busy} onClick={() => act(async () => { await testerApi.endPhone(p.id); setPhones(await testerApi.phones(projectId)); return null; })}>End</button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

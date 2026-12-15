@@ -18,6 +18,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import db from '../../db.js';
+import { readBuildSettings, mergeBuildSettings, type BuildSettings } from './build-settings.js';
 
 export class TesterError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -58,12 +59,9 @@ export interface TesterProject {
   recipe: PreviewRecipe;
   /** Other Macs present it to send this hub their previews. */
   publishKey: string;
-  /** Stage 3 — tester installs of the desktop app (lib/tester/releases.ts). kind '' = off. */
-  desktop: DesktopSettings;
+  /** Stage 3 — what the hub builds for testers: desktop, phones, simulators (lib/tester/build-settings.ts). */
+  builds: BuildSettings;
 }
-
-export type DesktopKind = '' | 'tauri';
-export interface DesktopSettings { kind: DesktopKind; baseVersion: string; appDir: string }
 
 function toProject(r: Record<string, unknown>): TesterProject {
   return {
@@ -75,9 +73,7 @@ function toProject(r: Record<string, unknown>): TesterProject {
       path: String(r.preview_path ?? '') || '/', waitSec: Number(r.preview_wait_sec) || 90, backendUrl: String(r.preview_backend_url ?? ''),
     },
     publishKey: String(r.publish_key ?? ''),
-    desktop: {
-      kind: r.desktop_kind === 'tauri' ? 'tauri' : '', baseVersion: String(r.desktop_base_version ?? '') || '0.1.0', appDir: String(r.desktop_app_dir ?? ''),
-    },
+    builds: readBuildSettings(r.build_settings, { kind: r.desktop_kind, baseVersion: r.desktop_base_version, appDir: r.desktop_app_dir }),
   };
 }
 
@@ -148,7 +144,7 @@ export function enableTesting(projectId: string): TesterProject {
   return getTesterProject(projectId)!;
 }
 
-export function updateTesterProject(projectId: string, patch: { origins?: unknown; appUrl?: unknown; plannerAgentId?: unknown; recipe?: unknown; desktop?: unknown }): TesterProject {
+export function updateTesterProject(projectId: string, patch: { origins?: unknown; appUrl?: unknown; plannerAgentId?: unknown; recipe?: unknown; builds?: unknown }): TesterProject {
   const have = getTesterProject(projectId);
   if (!have) throw new TesterError('testing is not turned on for this project', 404);
   const sets: string[] = []; const vals: unknown[] = [];
@@ -183,24 +179,9 @@ export function updateTesterProject(projectId: string, patch: { origins?: unknow
       sets.push('preview_backend_url = ?'); vals.push(u);
     }
   }
-  if (patch.desktop !== undefined) {
-    if (!patch.desktop || typeof patch.desktop !== 'object') throw new TesterError('desktop must be an object');
-    const d = patch.desktop as Record<string, unknown>;
-    if ('kind' in d) {
-      const k = String(d.kind ?? '');
-      if (k !== '' && k !== 'tauri') throw new TesterError('desktop kind must be "tauri" (Electron is not supported yet) or "" for off');
-      sets.push('desktop_kind = ?'); vals.push(k);
-    }
-    if ('baseVersion' in d) {
-      const v = String(d.baseVersion ?? '').trim();
-      if (!/^\d+\.\d+\.\d+$/.test(v)) throw new TesterError('the base version must be MAJOR.MINOR.PATCH, e.g. 1.4.0 — tester builds are 1.4.0-tester.1, .2, …');
-      sets.push('desktop_base_version = ?'); vals.push(v);
-    }
-    if ('appDir' in d) {
-      const a = String(d.appDir ?? '').trim().replace(/^\/+|\/+$/g, '');
-      if (a.split(/[\\/]/).includes('..')) throw new TesterError('the app folder must be inside the repo');
-      sets.push('desktop_app_dir = ?'); vals.push(a);
-    }
+  if (patch.builds !== undefined) {
+    const cur = getTesterProject(projectId)!.builds;
+    sets.push('build_settings = ?'); vals.push(JSON.stringify(mergeBuildSettings(cur, patch.builds)));
   }
   if (sets.length) db.prepare(`UPDATE tester_projects SET ${sets.join(', ')}, updated_at = ? WHERE project_id = ?`).run(...vals, nowIso(), projectId);
   return getTesterProject(projectId)!;

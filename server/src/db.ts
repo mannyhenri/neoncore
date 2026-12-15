@@ -2176,15 +2176,16 @@ for (const [col, def] of [
   ['preview_wait_sec', 'INTEGER NOT NULL DEFAULT 90'],
   ['preview_backend_url', "TEXT NOT NULL DEFAULT ''"], // a hosted backend, passed as $BACKEND_URL ('' = none)
   ['publish_key', "TEXT NOT NULL DEFAULT ''"],        // other Macs present it to send previews here
-  // Stage 3 — the desktop install channel (lib/tester/releases.ts).
-  ['desktop_kind', "TEXT NOT NULL DEFAULT ''"],       // '' = off · 'tauri'
-  ['desktop_base_version', "TEXT NOT NULL DEFAULT '0.1.0'"], // tester builds are <base>-tester.<n>
-  ['desktop_app_dir', "TEXT NOT NULL DEFAULT ''"],    // the desktop app's folder in the repo ('' = the root)
+  // Stage 3 — tester builds made ON THE HUB (lib/tester/builds.ts): desktop, phones, simulators.
+  ['desktop_kind', "TEXT NOT NULL DEFAULT ''"],       // legacy (PR #14): read once into build_settings
+  ['desktop_base_version', "TEXT NOT NULL DEFAULT '0.1.0'"], // legacy
+  ['desktop_app_dir', "TEXT NOT NULL DEFAULT ''"],    // legacy
+  ['build_settings', "TEXT NOT NULL DEFAULT ''"],     // JSON BuildSettings ('' = all off)
 ] as const) {
   try { db.exec(`ALTER TABLE tester_projects ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
 }
-// STAGE 3 — tester builds of a desktop app. CI builds them; the hub downloads the files and serves
-// them as installers and as updates (lib/tester/releases.ts).
+// STAGE 3 — tester builds. The HUB builds them itself (no CI), and serves them as installers,
+// updates, TestFlight uploads and simulator sessions (lib/tester/builds.ts, releases.ts, sims.ts).
 db.exec(`
   CREATE TABLE IF NOT EXISTS tester_releases (
     id TEXT PRIMARY KEY,
@@ -2193,16 +2194,44 @@ db.exec(`
     version TEXT NOT NULL,
     feature_name TEXT NOT NULL DEFAULT '',
     branch TEXT NOT NULL DEFAULT '',
-    repo TEXT NOT NULL DEFAULT '',               -- owner/name on GitHub
-    run_id TEXT NOT NULL DEFAULT '',             -- the CI run that built it
+    repo TEXT NOT NULL DEFAULT '',               -- legacy (CI builds); unused
+    run_id TEXT NOT NULL DEFAULT '',             -- legacy (CI builds); unused
     notes TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'building',     -- building | fetching | ready | failed
+    status TEXT NOT NULL DEFAULT 'queued',       -- queued | building | ready | failed
     error TEXT NOT NULL DEFAULT '',
     files TEXT NOT NULL DEFAULT '[]',            -- JSON ReleaseFile[]
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_tester_releases_project ON tester_releases(project_id, seq);
+  -- A tester using an iPhone simulator or Android emulator on the hub, in their browser.
+  CREATE TABLE IF NOT EXISTS tester_sim_sessions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL,
+    release_id TEXT NOT NULL,
+    platform TEXT NOT NULL,                      -- ios | android
+    device TEXT NOT NULL DEFAULT '',             -- simulator udid / emulator serial
+    device_name TEXT NOT NULL DEFAULT '',        -- e.g. iPhone 16 Pro · iOS 18.0
+    port INTEGER NOT NULL DEFAULT 0,             -- android: the emulator's console port
+    width INTEGER NOT NULL DEFAULT 0,            -- screen in pixels
+    height INTEGER NOT NULL DEFAULT 0,
+    scale REAL NOT NULL DEFAULT 1,               -- pixels per point (iOS input is in points)
+    status TEXT NOT NULL DEFAULT 'starting',     -- starting | live | ended | failed
+    error TEXT NOT NULL DEFAULT '',
+    last_seen TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_sims_status ON tester_sim_sessions(status);
 `);
+for (const [col, def] of [
+  ['targets', "TEXT NOT NULL DEFAULT '[]'"],          // JSON TargetRun[]: each platform's build, its state and log
+  ['commit_sha', "TEXT NOT NULL DEFAULT ''"],
+  ['repo_path', "TEXT NOT NULL DEFAULT ''"],          // the hub's clone it was built from
+  ['feature_goal_id', "TEXT NOT NULL DEFAULT ''"],    // the feature on THIS Mac, '' when built elsewhere
+] as const) {
+  try { db.exec(`ALTER TABLE tester_releases ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
+}
 
 export default db;
