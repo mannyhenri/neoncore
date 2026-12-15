@@ -72,6 +72,16 @@ export function startsTrusted(dir: string): boolean {
  * fail on "worktree already exists". Throws on genuine git failure; the caller
  * decides how loud that is.
  */
+/**
+ * A DETACHED worktree of one commit, for running code rather than working on it (a tester preview,
+ * lib/tester/previews.ts). Deliberately NOT recorded: nothing an agent does should start in trust there.
+ */
+export function createDetachedWorktree(repoPath: string, targetPath: string, commit: string): string {
+  if (!/^[0-9a-f]{7,40}$/i.test(commit)) throw new Error(`not a commit: ${commit}`);
+  execFileSync('git', ['worktree', 'add', '--detach', '--force', targetPath, commit], { cwd: repoPath, timeout: 120_000, encoding: 'utf-8', stdio: 'pipe' });
+  return targetPath;
+}
+
 export function createWorktree(
   repoPath: string,
   branch: string,

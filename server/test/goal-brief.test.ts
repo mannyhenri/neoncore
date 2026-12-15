@@ -121,6 +121,8 @@ test('the registry covers every authored column on the goals table', () => {
     // V6: set by the system — when the feature was marked done, and whether it was imported
     // from an existing codebase ("Generate with AI") rather than written by a person.
     'done_at', 'origin',
+    // Set by the system after an automatic fix (lib/qa/after-fix.ts): '' | fixing | awaiting_qa.
+    'qa_fix_state',
   ];
   const excluded = new Set([...DERIVED, ...AUTHORED_NOT_DISPATCHED.map((f) => f.column)]);
   const authored = cols.filter((c) => !excluded.has(c));

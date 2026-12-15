@@ -134,6 +134,30 @@ export function ensureFleetToken(): { token: string; generated: boolean; adopted
   return { token, generated: true, adopted: false };
 }
 
+/**
+ * Replace the fleet token with a fresh random one, store it and publish it to ~/.neoncore/token.
+ *
+ * EVERY OTHER MACHINE AND CARTRIDGE that holds the old token is cut off (a WRONG token is a 401
+ * in both modes) until it is given the new one — that is the point when the old one leaked or was
+ * a placeholder, and the reason this only ever runs on the owner's explicit request.
+ * A token pinned by NEONCORE_FLEET_TOKEN cannot be rotated here: the environment wins on every read.
+ */
+export function rotateFleetToken(): { token: string; tokenFile: boolean } {
+  if (process.env.NEONCORE_FLEET_TOKEN?.trim()) {
+    throw new Error('the fleet token is set by NEONCORE_FLEET_TOKEN in the environment — change it there');
+  }
+  const token = randomBytes(32).toString('base64url');
+  writeSetting(TOKEN_KEY, token);
+  return { token, tokenFile: writeTokenFile(token) };
+}
+
+/** Did this request present the CURRENT fleet token (not merely ride permissive mode with none)? */
+export function presentsFleetToken(req: Request): boolean {
+  const expected = getFleetToken();
+  const presented = presentedToken(req);
+  return !!expected && !!presented && tokensMatch(presented, expected);
+}
+
 export function getAuthMode(): AuthMode {
   const raw = (process.env.NEONCORE_AUTH_MODE?.trim() || readSetting(MODE_KEY) || '').toLowerCase();
   return raw === 'strict' ? 'strict' : 'permissive';
@@ -175,8 +199,16 @@ function presentedToken(req: Request): string | null {
  */
 function isExempt(path: string): boolean {
   if (!path.startsWith('/api')) return true;
-  return path === '/api/health' || QA_RECORDER_INTAKE.some((re) => re.test(path));
+  return path === '/api/health' || QA_RECORDER_INTAKE.some((re) => re.test(path)) || TESTER_ROUTES.test(path);
 }
+
+/**
+ * 4. The tester routes (routes/tester.ts, lib/tester/*). They are reached by the client's testers
+ *    through the tunnel and by the feedback button inside the app — neither may ever hold the fleet
+ *    token. Every one carries the project key in its path (and a personal token for "my items"),
+ *    checked by the route; together they can only add feedback and read the tester's own items.
+ */
+const TESTER_ROUTES = /^\/api\/t\/[^/]+(\/|$)/;
 
 /**
  * 3. The QA recorder's intake (lib/qa/recorder.ts). The recorder runs inside the app under test,

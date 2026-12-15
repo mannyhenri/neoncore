@@ -372,6 +372,19 @@ function projectForRepo(goalId: string, goalName: string, repo: string): string 
   return id;
 }
 
+/** The repos a feature runs in when the person names none: its chosen repos, else every repo of its project. */
+export function defaultRepos(pilot: GoalPilot): Staffing['repos'] {
+  const projectId = (db.prepare('SELECT project_id FROM goals WHERE id = ?').get(pilot.goalId) as { project_id?: string } | undefined)?.project_id ?? '';
+  const primary = projectId ? (db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(projectId) as { primary_repo?: string } | undefined)?.primary_repo ?? '' : '';
+  const owned = projectId ? [primary, ...getProjectCartridges(projectId)] : [];
+  const paths = pilot.featureRepos.length ? pilot.featureRepos
+    : [...new Map(owned.map((p) => (p || '').replace(/\/+$/, '')).filter(Boolean).map((p) => [normalizeRepoPath(p), p])).values()];
+  return paths.map((repoPath) => {
+    const engine = (db.prepare(`SELECT agent_type FROM agents WHERE repo_path = ? AND agent_type IN ('claude', 'codex') ORDER BY last_seen DESC LIMIT 1`).get(repoPath) as { agent_type?: string } | undefined)?.agent_type;
+    return { repoPath, agentType: engine || 'claude' };
+  });
+}
+
 /**
  * THE ONLY PATH from an accepted plan to projects and runs. Validates the staffing, attaches a
  * project per repo to the goal (which is what makes the goal's cost, reach and brief see the
@@ -397,6 +410,9 @@ export function startPilot(pilotId: string, input: StartInput): GoalPilot {
     if (repos.some((x) => normalizeRepoPath(x.repoPath) === normalizeRepoPath(repoPath))) continue;
     repos.push({ repoPath, agentType });
   }
+  // None sent: the feature's own repos, else its project's — so approving a plan can be one tap
+  // (POST /api/goal-pilots/:id/approve). Each runs on the engine of a cartridge already in it.
+  if (repos.length === 0 && !Array.isArray(input.repos)) repos.push(...defaultRepos(pilot));
   if (repos.length === 0) throw new PilotError('choose at least one repo to run the pipeline in', 400);
 
   // Its own branch: every repo is swapped for the feature's worktree of it, so every stage, the
@@ -945,11 +961,24 @@ export function advancePilot(pilotId: string): void {
  * and ask the planner for the narrative summary on top.
  */
 /** Push the feature's branches and open its PRs for review, then say what happened (lib/feature-workspace.ts). Never merges. */
+/**
+ * A feature's work is ready to try: its branch is pushed (its own worktrees), or it finished in
+ * place. Listeners (the tester loop's previews, lib/tester/previews.ts) take it from here — a hook
+ * rather than an import, so the runner knows nothing of testers.
+ */
+type DeliveredListener = (pilotId: string) => void;
+const deliveredListeners: DeliveredListener[] = [];
+export function onFeatureDelivered(fn: DeliveredListener): void { deliveredListeners.push(fn); }
+function featureDelivered(pilotId: string): void {
+  for (const fn of deliveredListeners) { try { fn(pilotId); } catch (err) { console.warn('[goal-pilot] delivered listener:', err); } }
+}
+
 export async function openPrsAndTell(pilotId: string): Promise<void> {
   try {
     const ws = await openFeaturePRs(pilotId);
     if (!ws) return;
     emitPilotUpdate(pilotId);
+    if (ws.repos.some((r) => r.pr)) featureDelivered(pilotId);
     const opened = ws.repos.filter((r) => r.pr);
     const failed = ws.repos.filter((r) => !r.pr && r.error && !r.removed);
     const body = [opened.map((r) => `${path.basename(r.repoPath)}: ${r.pr!.url}`).join(' · '),
@@ -1030,6 +1059,7 @@ async function syncMerges(): Promise<void> {
 export function finishWithReport(pilotId: string): void {
   const report = generateGoalReport(pilotId);
   if (getPilot(pilotId)?.workspace) void openPrsAndTell(pilotId);
+  else featureDelivered(pilotId);
   const finished = getPilot(pilotId);
   if (finished) docsChangedForGoal(finished.goalId);   // delivered: the spec's evidence just changed
   emitPilotUpdate(pilotId);

@@ -86,6 +86,9 @@ export const CRITERION_RULES = [
   '- Fewer is better: write the smallest set that, if all pass, means the work is done.',
   '- Setup / scaffolding / dependency work is usually ONE "command" criterion ("cargo build && cargo test",',
   '  "npm ci && npm test") — the command exiting 0 is the check; no test file is written for it.',
+  '- A test criterion for something that ALREADY WORKS today and must keep working (a bug fix\'s "and the',
+  '  rest still behaves") is a GUARD: send "guard": true. Every other test must fail before the work starts;',
+  '  a guard\'s test must PASS before it, and still pass after. Use one only when the person\'s "done" needs it.',
 ];
 
 export interface Criterion {
@@ -98,6 +101,11 @@ export interface Criterion {
   verify: VerifyMethod;
   /** verify "command" only: the one command, from the repo root, that passes when it exits 0. */
   command?: string;
+  /**
+   * verify "test" only: a GUARD — it describes what already works and must keep working, so its
+   * test must PASS before any work (every other test must fail then). Absent for a change.
+   */
+  guard?: boolean;
 }
 
 export const MAX_CRITERIA = 12;
@@ -124,7 +132,7 @@ export function normalizeCriteria(
   raw: unknown, opts: { fallback?: string; workType?: string } = {}, notes: string[] = [],
 ): Criterion[] {
   const def = defaultVerify(opts.workType);
-  let items: { text: string; expect: string; verify: VerifyMethod; command?: string }[] = [];
+  let items: { text: string; expect: string; verify: VerifyMethod; command?: string; guard?: boolean }[] = [];
   if (Array.isArray(raw) && raw.length) {
     raw.forEach((r, i) => {
       if (typeof r === 'string') { if (r.trim()) items.push({ text: oneLine(r.replace(/^[-*•]\s*/, '')), expect: '', verify: def }); return; }
@@ -140,7 +148,8 @@ export function normalizeCriteria(
         verify = def;
         notes.push(`criterion ${i + 1}: verify "command" came with no command — used ${verify}`);
       }
-      items.push({ text, expect: oneLine(str(o.expect) || str(o.expected)), verify, ...(verify === 'command' ? { command } : {}) });
+      const guard = verify === 'test' && (o.guard === true || o.guard === 'true');
+      items.push({ text, expect: oneLine(str(o.expect) || str(o.expected)), verify, ...(verify === 'command' ? { command } : {}), ...(guard ? { guard: true } : {}) });
     });
   } else if (opts.fallback) {
     items = opts.fallback.split('\n').map((l) => oneLine(l.replace(/^[-*•]\s*/, '').replace(/^AC-\d+:\s*/i, ''))).filter(Boolean)
@@ -185,11 +194,12 @@ export function acceptedCriteria(raw: unknown, workType?: string): { criteria: C
 
 /** The criteria as the brief's free-text acceptance criteria (what reaches every agent in the goal brief). */
 export function criteriaText(criteria: Criterion[]): string {
-  return criteria.map((c) => `- ${c.id}: ${c.text}${c.expect ? ` Expected: ${c.expect}` : ''}${c.command ? ` Check: \`${c.command}\` exits 0.` : ''}`).join('\n');
+  return criteria.map((c) => `- ${c.id}: ${c.text}${c.guard ? ' (guard: already true today — must stay true)' : ''}${c.expect ? ` Expected: ${c.expect}` : ''}${c.command ? ` Check: \`${c.command}\` exits 0.` : ''}`).join('\n');
 }
 
 export function criteriaHash(criteria: Criterion[]): string {
-  return sha(JSON.stringify(criteria.map((c) => [c.id, c.text, c.expect, c.verify, ...(c.command ? [c.command] : [])])));
+  // A guard is part of the contract; a criterion without one hashes exactly as before guards existed.
+  return sha(JSON.stringify(criteria.map((c) => [c.id, c.text, c.expect, c.verify, ...(c.command ? [c.command] : []), ...(c.guard ? ['guard'] : [])])));
 }
 
 function sha(s: string): string {
@@ -270,6 +280,8 @@ export interface ChecklistReview {
 export interface Amendment {
   at: string;
   kind: 'changes-requested' | 'unlock' | 'restore' | 'accept-change' | 'waive';
+  /** Asked by NeonCore itself (a baseline of the wrong colour, balanced/hands-off) — at most once per version. */
+  auto?: boolean;
   criterionIds: string[];
   reason: string;
   before?: { text: string; expect: string };
@@ -619,7 +631,7 @@ export function contractBlock(c: AcceptanceContract | null): string {
     if (cr.verify === 'checklist') return `- ${cr.id} (checklist): ${cr.text} — judged at the end by an independent reviewer.`;
     if (cr.verify === 'command') return `- ${cr.id} (command): ${cr.text} → \`${t?.command ?? cr.command}\` must exit 0`;
     if (!t) return `- ${cr.id} (test, being written): ${cr.text}`;
-    return `- ${cr.id} (test): ${cr.text} → \`${t.command}\` [${t.files.map((f) => f.path).join(', ')}]`;
+    return `- ${cr.id} (test${cr.guard ? ', guard — already passes; keep it passing' : ''}): ${cr.text} → \`${t.command}\` [${t.files.map((f) => f.path).join(', ')}]`;
   });
   const block = [
     `${CONTRACT_BLOCK_HEADER} v${c.version} — LOCKED by the person]`,

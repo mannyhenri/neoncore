@@ -214,7 +214,7 @@ export function pipelineSummary(stages: PilotStage[]): string {
 // ── the acceptance contract ─────────────────────────────────────────────────────
 
 /** A criterion as the person edits it before accepting the plan. Ids follow position (AC-1…). */
-export interface DraftCriterion { text: string; expect: string; verify: VerifyMethod; command?: string }
+export interface DraftCriterion { text: string; expect: string; verify: VerifyMethod; command?: string; guard?: boolean }
 
 /**
  * The criteria the plan step starts from: what was accepted, else what the planner proposed, else
@@ -222,7 +222,9 @@ export interface DraftCriterion { text: string; expect: string; verify: VerifyMe
  */
 export function draftCriteriaFrom(p: Pick<GoalPilot, 'plan' | 'criteria' | 'brief' | 'intake'>, defaultVerify: VerifyMethod = 'test'): DraftCriterion[] {
   const src = p.plan?.criteria?.length ? p.plan.criteria : p.criteria?.length ? p.criteria : null;
-  if (src) return src.map(({ text, expect, verify, command }) => ({ text, expect, verify, ...(verify === 'command' ? { command: command ?? '' } : {}) }));
+  if (src) return src.map(({ text, expect, verify, command, guard }) => ({
+    text, expect, verify, ...(verify === 'command' ? { command: command ?? '' } : {}), ...(verify === 'test' && guard ? { guard: true } : {}),
+  }));
   return String(p.brief?.acceptanceCriteria ?? '').split('\n').map((l) => l.replace(/^[-*•]\s*/, '').replace(/^AC-\d+:\s*/i, '').trim())
     .filter(Boolean).map((text) => ({ text, expect: '', verify: defaultVerify }));
 }

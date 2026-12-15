@@ -76,13 +76,29 @@ const EXEMPT: Record<string, string> = {
     'the QA recorder SCRIPT it serves runs in the app under test, which must never hold the fleet '
     + 'token: it posts to /api/qa/sessions[/:id/events], public in lib/auth.ts and checked against '
     + 'the target\'s own recorder key instead',
+  'server/src/lib/tester/script.ts':
+    'the FEEDBACK BUTTON it serves runs in the app under test, used by the client\'s testers, who must never '
+    + 'hold the fleet token: it posts to /api/t/<key>/feedback, public in lib/auth.ts and checked against the project key',
+  'server/src/lib/tester/page.ts':
+    'the TESTER PAGE it serves is opened by a tester through the tunnel: it reads and posts only under '
+    + '/api/t/<key>/p/<token>/…, public in lib/auth.ts and checked against the project key and the personal token',
+  'server/src/lib/tester/sim-page.ts':
+    'the PHONE PAGE it serves is opened by a tester through the tunnel: it reads and posts only under '
+    + '/api/t/<key>/p/<token>/phones/<session>/…, public in lib/auth.ts and checked against the project key, '
+    + 'the personal token and that tester owning the session',
+  'server/src/lib/tester/preview-gate.ts':
+    'a preview\'s gate FORWARDS only /__neoncore/t/<that project key>/* to /api/t/* (public, key-checked), stripping '
+    + 'Authorization and Cookie, exactly like the tunnel gateway — testers never reach the token-gated API',
+  'server/src/lib/tester/tunnel.ts':
+    'the tunnel\'s gateway calls nothing itself: it FORWARDS /api/t/* only, stripping any Authorization header, '
+    + 'so a credential can never ride through it',
   'server/src/index.ts':
     'self health-check on /api/health, which lib/auth.ts isPublicPath() exempts by design — '
     + 'it is how a peer decides this server is reachable at all',
 };
 
 test('every exemption calls ONLY paths auth actually treats as public', () => {
-  const publicPaths = ['/api/health', '/api/qa/sessions'];
+  const publicPaths = ['/api/health', '/api/qa/sessions', '/api/t/'];
   const bad: string[] = [];
   for (const rel of Object.keys(EXEMPT)) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');

@@ -197,6 +197,7 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
     '- verify: "test" when an automated test written for it can check it; "command" when one existing command',
     '  can (send it as `command`, run from the repo root — it passes when it exits 0); "checklist" when only judgement',
     `  can (research conclusions, wording, docs quality). Default for this work type: ${defaultVerify(pilot.intake.workType)}.`,
+    '- guard: true ONLY on a "test" criterion that describes what already works today and must keep working.',
     'Cover what the person said "done" means — nothing more.',
     '',
     ...completion(requestId, 'EITHER'),
@@ -205,7 +206,7 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
     '  OR',
     '  { "status": "complete", "message": "<one line>", "size": "small|medium|large", "screen": true|false, "brief": { "slug": "...", ' +
       BRIEF_FIELDS.filter((f) => f.key !== 'acceptanceCriteria').map((f) => `"${f.key}": "..."`).join(', ') + ' },',
-    '    "criteria": [ { "text": "When …, the system shall …", "expect": "<inputs → exact result>", "verify": "test|command|checklist", "command": "<only for command>" } ] }',
+    '    "criteria": [ { "text": "When …, the system shall …", "expect": "<inputs → exact result>", "verify": "test|command|checklist", "command": "<only for command>", "guard": true } ] }  (guard: only when it applies)',
     ...dataBlock({
       requestId, kind: 'scope', round, maxRounds, lane: laneOf(pilot), maxQuestions: MAX_QUESTIONS_PER_ROUND,
       goal: { id: pilot.goalId, name: goal.name ?? '' },
@@ -366,7 +367,10 @@ export function buildReportPrompt(pilot: GoalPilot, requestId: string, report: R
 
 // ── the acceptance contract ───────────────────────────────────────────────────
 
-const criterionLines = (list: Criterion[]) => list.flatMap((c) => [`- ${c.id}: ${c.text}`, `    expected: ${c.expect || '(not stated — infer the most literal reading of the text)'}`]);
+const criterionLines = (list: Criterion[]) => list.flatMap((c) => [
+  `- ${c.id}: ${c.text}`, `    expected: ${c.expect || '(not stated — infer the most literal reading of the text)'}`,
+  ...(c.guard ? ['    GUARD: this already works today — its test must PASS now, and fail if this behaviour ever broke.'] : []),
+]);
 
 /**
  * Stage 0 (and every change request / amendment): write one failing test per test-criterion.
@@ -401,14 +405,19 @@ export function buildTestsPrompt(pilot: GoalPilot, contract: AcceptanceContract,
       ? ['', 'THESE TESTS ARE LOCKED — do not modify them:', ...others.map((t) => `- ${t.criterionId}: ${t.files.map((f) => f.path).join(', ')}`)]
       : []),
     ...(contract.feedback
-      ? ['', `THE PERSON REVIEWED YOUR PREVIOUS TESTS AND ASKED FOR CHANGES: ${contract.feedback}`,
+      ? ['', contract.amendments[contract.amendments.length - 1]?.auto
+        ? `NEONCORE CHECKED YOUR PREVIOUS TESTS AND SENT THEM BACK: ${contract.feedback}`
+        : `THE PERSON REVIEWED YOUR PREVIOUS TESTS AND ASKED FOR CHANGES: ${contract.feedback}`,
         ...(previous.length ? ['Previous tests:', ...previous.filter((t) => toWrite.some((c) => c.id === t.criterionId)).map((t) => `- ${t.criterionId}: \`${t.command}\` [${t.files.map((f) => f.path).join(', ')}]`)] : [])]
       : []),
     '',
     'RULES',
     '- Encode the EXPECTED result exactly: assert the concrete values it states, not "it works".',
     '- Each test must FAIL right now — the behaviour does not exist yet. A test that already passes',
-    '  proves nothing about this work: tighten it.',
+    '  proves nothing about this work: tighten it. The ONE exception is a criterion marked GUARD: it',
+    '  describes what already works, so its test must PASS now (and would fail if that behaviour broke).',
+    '- If a criterion NOT marked GUARD only describes something that already works today (so no honest',
+    '  test of it can fail now), write the test anyway and say so in `notes` — the person decides.',
     '- Do NOT implement anything and do NOT change product code: test files only (plus the smallest',
     '  fixtures they need). Name each after its criterion (e.g. ac-1-…).',
     '- For each criterion, ONE command that runs only its test from the repo root and exits 0 only when',

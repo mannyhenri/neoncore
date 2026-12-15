@@ -183,7 +183,7 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
           onDelete={(id) => act(async () => { await api.deleteTest(id); await loadTests(); })}
         />
       )}
-      {target && tab === 'runs' && <RunsTab runs={runs} loadDetail={(id) => api.run(id)} />}
+      {target && tab === 'runs' && <RunsTab runs={runs} loadDetail={(id) => api.run(id)} onCancel={async (id) => { await api.cancelRun(id); await loadRuns(); }} />}
       {target && tab === 'findings' && (
         <FindingsTab
           findings={findings}

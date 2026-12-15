@@ -28,8 +28,8 @@ export const ACTION_KINDS = ['goto', 'click', 'fill', 'select', 'check', 'press'
 export const RUN_KINDS = ['run', 'explore', 'generate'] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 
-export type RunStatus = 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error';
-export type ResultStatus = 'pending' | 'authoring' | 'repairing' | 'passed' | 'passed_with_repair' | 'failed';
+export type RunStatus = 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error' | 'cancelled';
+export type ResultStatus = 'pending' | 'authoring' | 'repairing' | 'passed' | 'passed_with_repair' | 'failed' | 'cancelled';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type Severity = (typeof SEVERITIES)[number];

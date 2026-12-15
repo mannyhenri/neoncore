@@ -349,6 +349,31 @@ router.post('/:id/start', (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+/**
+ * ONE TAP: accept the plan as proposed and start it in the feature's repos (its project's when none
+ * were chosen). A start that cannot go yet — a mockup still in progress, say — leaves the plan
+ * accepted and answers 409 with the reason, so the person starts it later from the feature.
+ */
+router.post('/:id/approve', (req, res) => {
+  try {
+    const before = getPilot(req.params.id);
+    if (!before) return res.status(404).json({ error: 'pilot not found' });
+    if (before.phase === 'proposed') {
+      acceptPlan(before.id, {});
+      emitPilotUpdate(before.id);
+      docsChangedForGoal(before.goalId);
+    }
+    try {
+      startPilot(before.id, { isolate: req.body?.isolate === true });
+    } catch (err) {
+      if (err instanceof PilotError) return res.status(err.status).json({ error: `The plan is accepted but did not start: ${err.message}`, pilot: view(before.id) });
+      throw err;
+    }
+    emitPilotUpdate(before.id);
+    res.json(view(before.id));
+  } catch (err) { fail(res, err); }
+});
+
 /** The done step's choice: { mergeMyself: boolean } — true leaves the PRs open. Only a feature with its own worktrees. */
 router.put('/:id/workspace', (req, res) => {
   const v = req.body?.mergeMyself;

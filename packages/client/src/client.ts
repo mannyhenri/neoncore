@@ -781,6 +781,9 @@ export function createClient(config: ClientConfig = {}) {
     criteria?: { text: string; expect: string; verify: import('./types').VerifyMethod }[];
   }) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/accept-plan`, { method: 'POST', body: JSON.stringify(data) }),
+  /** One tap: accept the plan as proposed and start it in the feature's (or its project's) repos. */
+  approveGoalPilot: (id: string) =>
+    request<import('./types').GoalPilot>(`/goal-pilots/${id}/approve`, { method: 'POST', body: '{}' }),
   reviseGoalPilotPlan: (id: string) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/revise`, { method: 'POST' }),
   /** "How big is it?", changed: any size before the build (the plan is made again), only up once it runs. */
@@ -936,6 +939,8 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify(data) }),
   /** The epic's QA run: the newest one, and the one for its current finish (null = not run since it finished). */
   getEpicQa: (epicId: string) => request<{ run: import('./types').EpicQaRun | null; current: import('./types').EpicQaRunSummary | null }>(`/qa/epics/${epicId}`),
+  /** Features in no epic, each checked as an epic of one, with its latest run. Run one with runEpicQa(<feature id>). */
+  getSoloQa: () => request<{ projectId: string; projectName: string; goalId: string; name: string; run: import('./types').EpicQaRunSummary | null }[]>('/qa/solo'),
   /** Run the epic's QA now: every feature's locked tests + its QA command. 409 while it is not finished, already running, or its repo is busy. */
   runEpicQa: (epicId: string) => request<import('./types').EpicQaRun>(`/qa/epics/${epicId}/run`, { method: 'POST', body: '{}' }),
   /** Its features stay in the project, in no epic. */
