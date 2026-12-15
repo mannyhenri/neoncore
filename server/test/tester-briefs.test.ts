@@ -122,6 +122,7 @@ test('B1 · a round opens → a brief at once from the criteria, and a cartridge
   assert.equal(sent.length, 1);
   assert.match(sent[0].prompt, /test brief request/i);
   assert.match(sent[0].prompt, /AC-1/);
+  assert.match(sent[0].prompt, /YES MUST MEAN IT WORKED/, 'a "No" is what reports a problem, so every question is asked that way round');
   sweepBriefs();
   assert.equal(sent.length, 1, 'asked once');
 });

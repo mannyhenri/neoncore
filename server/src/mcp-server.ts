@@ -401,7 +401,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       description:
         'Answer a NeonCore test brief request you were given (its header reads "[NeonCore tester brief · test brief request …]"). ' +
         'result: {intro, steps: string[], questions: [{text, kind:"yes_no"|"rating"|"text", criterionId?}]} — plain words for non-technical testers, ' +
-        'at least one yes/no question about the outcome they can see. Only these fields are accepted. Change no code. If rejected, the reply says why — fix it and submit again.',
+        'at least one yes/no question about the outcome they can see, each phrased so that YES means it worked (a "No" reports a problem). Only these fields are accepted. Change no code. If rejected, the reply says why — fix it and submit again.',
       inputSchema: {
         type: 'object',
         properties: {
