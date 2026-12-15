@@ -3,10 +3,14 @@
  * The Jira login is the NAMES of environment variables (JIRA_EMAIL, JIRA_API_TOKEN), never the
  * values — there is no field here that takes a token, and nothing a log or comment shows can
  * contain one. The agent only comments and labels unless status changes are switched on.
+ *
+ * A pasted board link fills the site and the projects (server/src/lib/triage/board.ts). It is a way
+ * to fill the form, not part of the source: the link is not saved, and the source still watches
+ * whole projects by issue type, not the board's own filter.
  */
 import { useState } from 'react';
 import type { Agent } from '../../types';
-import type { TriageSource } from './types';
+import type { TriageBoardLookup, TriageSource } from './types';
 import { DEFAULT_LIMITS, DEFAULT_PROTECTED_PATHS, webhookUrl } from '../../lib/triageApi';
 import { BTN_GHOST, BTN_PRIMARY, CARD, INPUT } from './ui';
 
@@ -33,12 +37,14 @@ const LIMIT_FIELDS: { key: keyof TriageSource['limits']; label: string; hint?: s
   { key: 'reviewRounds', label: 'Review rounds', hint: 'Follow-up commits after "changes requested".' },
 ];
 
-export function SourceSettings({ initial, agents, origin, onSave, onCancel }: {
+export function SourceSettings({ initial, agents, origin, onSave, onCancel, onBoardLookup }: {
   initial: TriageSource | Omit<TriageSource, 'id'>;
   agents: Agent[];
   origin: string;
   onSave: (s: Omit<TriageSource, 'id'> & { id?: string }) => Promise<void> | void;
   onCancel?: () => void;
+  /** Reads a pasted Jira board link. Without it the form has no board link field. */
+  onBoardLookup?: (url: string, authEnv: TriageSource['authEnv']) => Promise<TriageBoardLookup>;
 }) {
   const [s, setS] = useState(initial);
   const [projects, setProjects] = useState(initial.projects.join(', '));
@@ -48,6 +54,9 @@ export function SourceSettings({ initial, agents, origin, onSave, onCancel }: {
     Object.entries(initial.repoFor).map(([key, repo]) => ({ key, repo })),
   );
   const [copied, setCopied] = useState(false);
+  const [boardLink, setBoardLink] = useState('');
+  const [boardBusy, setBoardBusy] = useState(false);
+  const [boardResult, setBoardResult] = useState<{ ok: boolean; text: string } | null>(null);
   const id = 'id' in initial ? initial.id : '';
 
   const envNames = [s.authEnv.email, s.authEnv.token, ...(s.webhookSecretEnv ? [s.webhookSecretEnv] : [])];
@@ -66,6 +75,28 @@ export function SourceSettings({ initial, agents, origin, onSave, onCancel }: {
     });
   };
 
+  const fillFromBoard = async () => {
+    if (!onBoardLookup || !boardLink.trim()) return;
+    setBoardBusy(true);
+    setBoardResult(null);
+    try {
+      const b = await onBoardLookup(boardLink.trim(), s.authEnv);
+      // Added to what is there: a second board's projects join the first's, and nothing typed is lost.
+      const merged = [...new Set([...projectList, ...b.projects.map((p) => p.toUpperCase())])];
+      setS((cur) => ({ ...cur, jiraBaseUrl: b.jiraBaseUrl, name: cur.name.trim() ? cur.name : b.boardName }));
+      setProjects(merged.join(', '));
+      setRepos((cur) => [...cur, ...merged.filter((p) => !cur.some((r) => r.key.trim().toUpperCase() === p)).map((key) => ({ key, repo: '' }))]);
+      const what = b.fromJira
+        ? `${b.boardName || `Board ${b.boardId}`}: ${b.projects.length} project${b.projects.length === 1 ? '' : 's'} (${b.projects.join(', ')}).`
+        : b.projects.length ? `Filled from the link: ${b.projects.join(', ')}.` : 'Filled the Jira site from the link.';
+      setBoardResult({ ok: b.fromJira, text: [what, b.note].filter(Boolean).join(' ') });
+    } catch (e) {
+      setBoardResult({ ok: false, text: (e as Error).message });
+    } finally {
+      setBoardBusy(false);
+    }
+  };
+
   const field = (label: string, el: React.ReactNode, hint?: string) => (
     <label className="block space-y-1">
       <span className="text-[12px] text-gray-400">{label}</span>
@@ -80,6 +111,19 @@ export function SourceSettings({ initial, agents, origin, onSave, onCancel }: {
 
   return (
     <div data-triage-source-form className={`${CARD} space-y-5`}>
+      {onBoardLookup && (
+        <div data-triage-board-link className="space-y-1">
+          <span className="text-[12px] text-gray-400">Jira board link</span>
+          <div className="flex gap-2">
+            <input className={`${INPUT} flex-1`} value={boardLink} aria-label="Jira board link" placeholder="https://your-team.atlassian.net/jira/software/projects/DEMO/boards/1"
+              onChange={(e) => setBoardLink(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void fillFromBoard(); }} />
+            <button className={BTN_GHOST} disabled={boardBusy || !boardLink.trim()} onClick={() => void fillFromBoard()}>{boardBusy ? 'Reading…' : 'Fill from board'}</button>
+          </div>
+          <span className="block text-[11px] text-gray-500">Open the board in Jira and paste its address: the site and its projects are filled in below. The source watches those projects, not the board's own filter.</span>
+          {boardResult && <div data-triage-board-result className={`text-[12px] ${boardResult.ok ? 'text-gray-300' : 'text-amber-200'}`}>{boardResult.text}</div>}
+        </div>
+      )}
       <div className="grid md:grid-cols-2 gap-3">
         {field('Name', <input className={INPUT} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} placeholder="Demo Jira" />)}
         {field('Jira site', <input className={INPUT} value={s.jiraBaseUrl} onChange={(e) => setS({ ...s, jiraBaseUrl: e.target.value })} placeholder="https://your-team.atlassian.net" />,

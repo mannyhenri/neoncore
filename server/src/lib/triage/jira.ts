@@ -114,6 +114,23 @@ export class JiraClient {
     return this.call('POST', `/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`, { object: { url, title } });
   }
 
+  /** A board's name and the project it lives in (Jira Software's Agile API). */
+  async board(id: number): Promise<{ name: string; projectKey: string }> {
+    const r = await this.call<{ name?: string; location?: { projectKey?: string } }>('GET', `/rest/agile/1.0/board/${id}`);
+    return { name: String(r?.name ?? ''), projectKey: String(r?.location?.projectKey ?? '') };
+  }
+
+  /** The key of every project whose issues the board shows (follows startAt). */
+  async boardProjects(id: number, max = 200): Promise<string[]> {
+    const out: string[] = [];
+    for (;;) {
+      const page = await this.call<{ values?: { key?: string }[]; isLast?: boolean }>('GET', `/rest/agile/1.0/board/${id}/project?startAt=${out.length}&maxResults=50`);
+      const keys = (page?.values ?? []).map((v) => String(v.key ?? '')).filter(Boolean);
+      out.push(...keys);
+      if (keys.length === 0 || page?.isLast !== false || out.length >= max) return out;
+    }
+  }
+
   async createIssue(projectKey: string, summary: string, description: string, issueType = 'Bug'): Promise<{ key: string }> {
     return this.call('POST', '/rest/api/3/issue', {
       fields: { project: { key: projectKey }, summary, issuetype: { name: issueType }, description: adfDoc(description.split('\n\n').map((p) => [adfText(p)])) },

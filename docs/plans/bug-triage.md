@@ -108,6 +108,7 @@ Tables: `triage_sources` (a Jira site + projects + repo mapping + options), `tri
 
 ```
 GET/POST /api/triage/sources   PUT/DELETE /api/triage/sources/:id   POST /api/triage/sources/:id/poll
+POST /api/triage/board-lookup {url, authEnv?}  (a pasted Jira board link → site, board, projects; fills the source form)
 GET  /api/triage/issues?sourceId=&state=     GET /api/triage/issues/:id   (issue + events + requests)
 POST /api/triage/issues/:id/retry | /handover | /reopen
 GET/PUT /api/triage/settings  {paused, dailyDispatchCap}

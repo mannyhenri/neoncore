@@ -127,5 +127,17 @@ export interface TriageMetrics {
   agentMinutesPerIssue: number | null;
 }
 
+/** What a pasted Jira board link gave (server/src/lib/triage/board.ts). */
+export interface TriageBoardLookup {
+  jiraBaseUrl: string;
+  boardId: number | null;
+  boardName: string;
+  projects: string[];
+  /** True when the projects were read from Jira; false when they are only what the link named. */
+  fromJira: boolean;
+  /** Why Jira was not read, when it was not. */
+  note: string;
+}
+
 /** Socket payloads: the record itself, or at least its ids. */
 export interface TriageSocketEvent { id?: string; issueId?: string; sourceId?: string }

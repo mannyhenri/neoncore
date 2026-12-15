@@ -192,6 +192,97 @@ describe('the source form', () => {
   });
 });
 
+/** What the server answers for a pasted board link (server/src/lib/triage/board.ts). */
+const BOARD = { jiraBaseUrl: 'https://acme.atlassian.net', boardId: 12, boardName: 'Web board', projects: ['WEB', 'APP'], fromJira: true, note: '' };
+const BOARD_LINK = 'https://acme.atlassian.net/jira/software/c/projects/WEB/boards/12';
+
+describe('a pasted Jira board link', () => {
+  const form = (initial: Parameters<typeof SourceSettings>[0]['initial'], onBoardLookup?: Parameters<typeof SourceSettings>[0]['onBoardLookup'], onSave = vi.fn()) => {
+    const r = render(<SourceSettings initial={initial} agents={[]} origin="http://localhost:4040" onSave={onSave} onBoardLookup={onBoardLookup} />);
+    return { ...r, onSave };
+  };
+  const paste = async (link = BOARD_LINK) => {
+    fireEvent.change(screen.getByLabelText('Jira board link'), { target: { value: link } });
+    await act(async () => { fireEvent.click(screen.getByText('Fill from board')); });
+  };
+
+  it('fills an empty form: the site, every project, the name, and a repository row per project', async () => {
+    const lookup = vi.fn(async () => BOARD);
+    const { container, onSave } = form(blankSource(), lookup);
+    await paste();
+    expect(lookup).toHaveBeenCalledWith(BOARD_LINK, { email: 'JIRA_EMAIL', token: 'JIRA_API_TOKEN' });
+    expect((screen.getByPlaceholderText('https://your-team.atlassian.net') as HTMLInputElement).value).toBe('https://acme.atlassian.net');
+    expect((screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value).toBe('WEB, APP');
+    expect((screen.getByPlaceholderText('Demo Jira') as HTMLInputElement).value).toBe('Web board');
+    const keys = [...container.querySelectorAll('[data-triage-repo-map] input[aria-label="Project key"]')].map((i) => (i as HTMLInputElement).value);
+    expect(keys).toEqual(['WEB', 'APP']);
+    expect(container.querySelector('[data-triage-board-result]')?.textContent).toMatch(/Web board.*2 projects/);
+    fireEvent.click(screen.getByText('Save source'));
+    const saved = onSave.mock.calls[0][0] as TriageSource;
+    expect(saved.jiraBaseUrl).toBe('https://acme.atlassian.net');
+    expect(saved.projects).toEqual(['WEB', 'APP']);
+    expect(JSON.stringify(saved)).not.toContain('boards/12'); // the link fills the form; it is not stored
+  });
+
+  it('adds to a form that has values: keeps the name, the projects and the repositories already there', async () => {
+    const { container } = form({ ...SOURCE, name: 'Mine', projects: ['APP'], repoFor: { APP: '/code/app' } }, async () => BOARD);
+    await paste();
+    expect((screen.getByPlaceholderText('Demo Jira') as HTMLInputElement).value).toBe('Mine');
+    expect((screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value).toBe('APP, WEB');
+    const rows = [...container.querySelectorAll('[data-triage-repo-map]')].map((r) => [...r.querySelectorAll('input')].map((i) => i.value));
+    expect(rows).toEqual([['APP', '/code/app'], ['WEB', '']]);
+  });
+
+  it('uses the login names typed in the form, and says when Jira was not read', async () => {
+    const lookup = vi.fn(async () => ({ ...BOARD, boardName: '', projects: ['WEB'], fromJira: false, note: 'The board was not read from Jira: ACME_EMAIL and ACME_TOKEN are not set where NeonCore runs.' }));
+    const { container } = form(blankSource(), lookup);
+    fireEvent.change(screen.getByLabelText('Email variable name'), { target: { value: 'ACME_EMAIL' } });
+    fireEvent.change(screen.getByLabelText('Token variable name'), { target: { value: 'ACME_TOKEN' } });
+    await paste();
+    expect(lookup).toHaveBeenCalledWith(BOARD_LINK, { email: 'ACME_EMAIL', token: 'ACME_TOKEN' });
+    expect((screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value).toBe('WEB');
+    expect((screen.getByPlaceholderText('Demo Jira') as HTMLInputElement).value).toBe(''); // no board name to borrow
+    expect(container.querySelector('[data-triage-board-result]')?.textContent).toMatch(/ACME_EMAIL and ACME_TOKEN are not set/);
+  });
+
+  it('a link the server refuses changes nothing and shows why', async () => {
+    const { container } = form(SOURCE, async () => { throw new Error('That is not a link to a Jira board.'); });
+    const before = (screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value;
+    await paste('https://example.com');
+    expect(container.querySelector('[data-triage-board-result]')?.textContent).toMatch(/not a link to a Jira board/);
+    expect((screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value).toBe(before);
+    expect((screen.getByPlaceholderText('https://your-team.atlassian.net') as HTMLInputElement).value).toBe(SOURCE.jiraBaseUrl);
+  });
+
+  it('the button waits for a link, and the field is absent where there is nothing to look it up', () => {
+    const { container } = form(blankSource(), async () => BOARD);
+    expect(screen.getByText('Fill from board').hasAttribute('disabled')).toBe(true);
+    expect(container.querySelector('[data-triage-board-link] input[type="password"]')).toBeNull();
+    cleanup();
+    const bare = form(blankSource());
+    expect(bare.container.querySelector('[data-triage-board-link]')).toBeNull();
+  });
+
+  it('triageApi.boardLookup posts the link and the login NAMES to /api/triage/board-lookup', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(BOARD), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    expect(await triageApi.boardLookup(BOARD_LINK, { email: 'JIRA_EMAIL', token: 'JIRA_API_TOKEN' })).toEqual(BOARD);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/triage\/board-lookup$/);
+    expect((init as RequestInit).method).toBe('POST');
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ url: BOARD_LINK, authEnv: { email: 'JIRA_EMAIL', token: 'JIRA_API_TOKEN' } });
+  });
+
+  it('the Triage page gives the form the lookup', async () => {
+    fakeFetch();
+    const api = { ...triageApi, sources: async () => [], boardLookup: vi.fn(async () => BOARD) } as TriageApi;
+    await act(async () => { render(<TriagePage api={api} origin="http://localhost:4040" />); });
+    await waitFor(() => expect(screen.getByLabelText('Jira board link')).toBeTruthy());
+    await paste();
+    expect(api.boardLookup).toHaveBeenCalledTimes(1);
+    expect((screen.getByPlaceholderText('DEMO, APP') as HTMLInputElement).value).toBe('WEB, APP');
+  });
+});
+
 /** A fetch that answers the section's reads, and records every call. */
 function fakeFetch() {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
