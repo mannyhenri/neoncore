@@ -114,6 +114,13 @@ A tester saying **Still broken** (part 10) goes through the same loop.
 
 Marking a feature done (or reopening it) yourself always takes over from this.
 
+**Merging is automatic, wherever the feature was built.** There's no PR for you to approve:
+- **Built in its own worktree:** its PR is merged when the feature is done.
+- **Built in the project's own folder on a branch:** NeonCore records that branch when the pipeline finishes. When the feature is done, it pushes the branch, opens a PR (or reuses one you opened) and merges it. It then moves your folder back to main and deletes the branch.
+  - It never commits changes you haven't committed, and never switches a folder that has them. The committed work still merges.
+- **A PR that can't merge** (a conflict, or a required review) is left open, and **Needs you** says why.
+- **Want to approve it yourself?** Choose **I'll merge it myself** on the done step of a worktree feature. Its PR then stays open for you.
+
 **Acceptance contract (goal pilots).**
 
 - Before building, a pilot writes tests for each criterion.
@@ -492,7 +499,7 @@ Automated checks for all of this:
 
 ```bash
 cd server && NODE_ENV=test node --import tsx --test \
-  test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts test/qa-after-fix.test.ts \
+  test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts test/qa-after-fix.test.ts test/in-place-ship.test.ts \
   test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts
 cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx src/components/__tests__/TestersChecks.test.tsx
 ```

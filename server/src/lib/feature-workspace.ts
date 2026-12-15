@@ -257,7 +257,7 @@ export async function cleanupWorkspace(pilotId: string, opts: { force?: boolean;
 }
 
 /** One repo's PR as GitHub sees it now: open/merged/closed and, when open, whether it can merge. */
-async function prStatus(cwd: string, branch: string): Promise<{ state: string; mergeable: string; mergeState: string; url: string; number: number } | null> {
+export async function prStatus(cwd: string, branch: string): Promise<{ state: string; mergeable: string; mergeState: string; url: string; number: number } | null> {
   try {
     const j = JSON.parse(await gh(cwd, 'pr', 'view', branch, '--json', 'url,number,state,mergeable,mergeStateStatus')) as Record<string, unknown>;
     return j?.url ? {
@@ -268,7 +268,7 @@ async function prStatus(cwd: string, branch: string): Promise<{ state: string; m
 }
 
 /** Why GitHub will not merge it, in words a person can act on ('' = it can merge). */
-function blockedReason(p: { mergeable: string; mergeState: string }): string {
+export function blockedReason(p: { mergeable: string; mergeState: string }): string {
   if (p.mergeable === 'CONFLICTING' || p.mergeState === 'DIRTY') return 'it conflicts with the base branch — resolve the conflicts first';
   if (p.mergeState === 'BLOCKED') return 'GitHub blocks it (a required review or check is missing)';
   if (p.mergeState === 'BEHIND') return 'it is behind the base branch and the repo requires it to be up to date';

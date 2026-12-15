@@ -1610,6 +1610,8 @@ for (const [table, column, decl] of [
   //   goal_pilots.workspace      JSON — its branch, a worktree + cartridge per repo, the PRs ('' = runs in place)
   ['goal_pilots', 'feature_repos', "TEXT NOT NULL DEFAULT '[]'"],
   ['goal_pilots', 'workspace', "TEXT NOT NULL DEFAULT ''"],
+  // Built in the project's own checkout on a branch (lib/in-place-ship.ts): JSON {repoPath, branch, base, pr, error, mergedAt}.
+  ['goal_pilots', 'in_place', "TEXT NOT NULL DEFAULT ''"],
   // Steps a feature stage leaves out of its workflow (lib/stage-steps.ts): JSON [step name] the
   // planner marked as not this stage's job. The automatic ones are not stored.
   ['goal_pilot_stages', 'skip_steps', "TEXT NOT NULL DEFAULT '[]'"],
