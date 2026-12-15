@@ -781,6 +781,9 @@ export function createClient(config: ClientConfig = {}) {
     criteria?: { text: string; expect: string; verify: import('./types').VerifyMethod }[];
   }) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/accept-plan`, { method: 'POST', body: JSON.stringify(data) }),
+  /** One tap: accept the plan as proposed and start it in the feature's (or its project's) repos. */
+  approveGoalPilot: (id: string) =>
+    request<import('./types').GoalPilot>(`/goal-pilots/${id}/approve`, { method: 'POST', body: '{}' }),
   reviseGoalPilotPlan: (id: string) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/revise`, { method: 'POST' }),
   /** "How big is it?", changed: any size before the build (the plan is made again), only up once it runs. */

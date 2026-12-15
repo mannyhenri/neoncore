@@ -23,10 +23,13 @@ import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './au
 import { personAskFrom } from './workflow-loop.js';
 import { epicQaOf } from './project-spec.js';
 import { QA_STILL_FAILS } from './qa/fix-loop-words.js';
+import { testerNeedsYou } from './tester/needs.js';
 
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed';
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed'
+  /** The tester loop (lib/tester/needs.ts): feedback that could not be sorted, a question, a tester's reply. */
+  | 'feedback';
 
 export interface NeedsYouItem {
   /** Stable while the same thing waits — a surface can tell new from seen. */
@@ -166,5 +169,6 @@ export function needsYou(): NeedsYouItem[] {
         since: r.started_at ?? r.created_at, projectId: r.project_id ?? '', goalId: '', pilotId: '', workflowId: r.id });
     } catch (err) { console.warn(`[needs-you] run ${r.id.slice(0, 8)}:`, err); }
   }
+  try { out.push(...testerNeedsYou()); } catch (err) { console.warn('[needs-you] tester feedback:', err); }
   return out.sort((a, b) => b.since.localeCompare(a.since));
 }

@@ -61,6 +61,7 @@ export function normTarget(t: Partial<QaTarget>): QaTarget {
     agentId: t.agentId ?? '',
     recorderKey: t.recorderKey,
     startCommand: t.startCommand ?? '', startDir: t.startDir ?? '', startWaitSec: Number(t.startWaitSec ?? 60) || 60,
+    isolate: t.isolate === true,
   };
 }
 

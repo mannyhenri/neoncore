@@ -24,7 +24,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); try { localStorage.clear(); }
 const TARGET: QaTarget = {
   id: 't1', projectId: '', name: 'Demo app', baseUrl: 'http://localhost:4061', allowHosts: ['localhost:4061'],
   denyActions: ['delete'], credentialsEnv: { supervisor: { user: 'QA_SUP_USER', pass: 'QA_SUP_PASS' } },
-  productionAllowed: false, budgets: { steps: 60, minutes: 15 }, agentId: 'a1', startCommand: '', startDir: '', startWaitSec: 60,
+  productionAllowed: false, budgets: { steps: 60, minutes: 15 }, agentId: 'a1', startCommand: '', startDir: '', startWaitSec: 60, isolate: false,
 };
 const TEST: QaTest = {
   id: 'x1', targetId: 't1', name: 'Supervisor submits a daily report', source: 'manual', cache: null,
@@ -169,7 +169,7 @@ describe('the target form', () => {
   it('saves the env names and always allows the base URL\'s host; production stays off by default', async () => {
     const onSave = vi.fn();
     render(<TargetSettings initial={{ ...blankTarget(), name: 'Demo', baseUrl: 'http://localhost:4061' }} agents={[]} onSave={onSave} />);
-    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: /Allow production/ }) as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByText('Save target'));
     const saved = onSave.mock.calls[0][0] as QaTarget;
     expect(saved.allowHosts).toContain('localhost:4061');

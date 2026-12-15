@@ -17,6 +17,10 @@ import { DEFAULT_DENY, QaError, type QaAction, type RunKind, type RunStatus, typ
 for (const [col, def] of [['start_command', "TEXT NOT NULL DEFAULT ''"], ['start_dir', "TEXT NOT NULL DEFAULT ''"], ['start_wait_sec', 'INTEGER NOT NULL DEFAULT 60']] as const) {
   if (!(db.prepare('PRAGMA table_info(qa_targets)').all() as { name: string }[]).some((c) => c.name === col)) db.exec(`ALTER TABLE qa_targets ADD COLUMN ${col} ${def}`);
 }
+// EVERY TEST ON ITS OWN DATA (lib/qa/instances.ts): a target that isolates starts a fresh instance per
+// test; a test's setup creates the data its sentences describe (NULL = not written yet, '' = needs none).
+if (!(db.prepare('PRAGMA table_info(qa_targets)').all() as { name: string }[]).some((c) => c.name === 'isolate')) db.exec('ALTER TABLE qa_targets ADD COLUMN isolate INTEGER NOT NULL DEFAULT 0');
+if (!(db.prepare('PRAGMA table_info(qa_tests)').all() as { name: string }[]).some((c) => c.name === 'setup')) db.exec('ALTER TABLE qa_tests ADD COLUMN setup TEXT');
 
 const nowIso = () => new Date().toISOString();
 const json = <T>(s: unknown, fallback: T): T => { try { return s ? JSON.parse(String(s)) as T : fallback; } catch { return fallback; } };
@@ -34,6 +38,11 @@ export interface QaTarget {
   startDir: string;
   /** How long a run waits for the base URL to answer after starting it. 1–600. */
   startWaitSec: number;
+  /**
+   * Every test on a fresh instance of its own, with its own data (lib/qa/instances.ts): the start
+   * command then takes $PORT and $NEONCORE_QA_DATA, and the base URL's path is kept.
+   */
+  isolate: boolean;
   /** Accepted by the public recorder intake for this target only — never the fleet token. */
   recorderKey: string;
   createdAt: string; updatedAt: string;
@@ -49,6 +58,7 @@ function toTarget(r: Record<string, unknown>): QaTarget {
     credentialsEnv: json(r.credentials_env, {}), productionAllowed: Number(r.production_allowed) === 1,
     budgets: { ...DEFAULT_BUDGETS, ...json(r.budgets, {}) }, agentId: String(r.agent_id ?? ''),
     startCommand: String(r.start_command ?? ''), startDir: String(r.start_dir ?? ''), startWaitSec: Number(r.start_wait_sec ?? 60) || 60,
+    isolate: Number(r.isolate) === 1,
     recorderKey: String(r.recorder_key ?? ''),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at),
   };
@@ -104,9 +114,11 @@ function normaliseTargetInput(body: Record<string, unknown>, prev?: QaTarget): O
   const startDir = String(pick('startDir', '') ?? '').trim();
   const startWaitSec = Number(pick('startWaitSec', 60));
   if (!Number.isInteger(startWaitSec) || startWaitSec < 1 || startWaitSec > 600) throw new QaError('startWaitSec must be 1 to 600 seconds');
+  const isolate = pick('isolate', false) === true;
+  if (isolate && !startCommand) throw new QaError('to give each test its own data, QA has to start the app: set the start command (it gets $PORT and $NEONCORE_QA_DATA)');
   return {
     projectId, name, baseUrl, allowHosts, denyActions: deny.length ? deny : [...DEFAULT_DENY],
-    credentialsEnv, productionAllowed, budgets, agentId: String(pick('agentId', '') ?? ''), startCommand, startDir, startWaitSec,
+    credentialsEnv, productionAllowed, budgets, agentId: String(pick('agentId', '') ?? ''), startCommand, startDir, startWaitSec, isolate,
   };
 }
 
@@ -120,19 +132,19 @@ export function getTarget(id: string): QaTarget | null {
 export function createTarget(body: Record<string, unknown>): QaTarget {
   const t = normaliseTargetInput(body);
   const id = randomUUID(); const now = nowIso();
-  db.prepare(`INSERT INTO qa_targets (id, project_id, name, base_url, allow_hosts, deny_actions, credentials_env, production_allowed, budgets, agent_id, recorder_key, created_at, updated_at, start_command, start_dir, start_wait_sec)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO qa_targets (id, project_id, name, base_url, allow_hosts, deny_actions, credentials_env, production_allowed, budgets, agent_id, recorder_key, created_at, updated_at, start_command, start_dir, start_wait_sec, isolate)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(id, t.projectId, t.name, t.baseUrl, JSON.stringify(t.allowHosts), JSON.stringify(t.denyActions), JSON.stringify(t.credentialsEnv),
-      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, randomBytes(24).toString('hex'), now, now, t.startCommand, t.startDir, t.startWaitSec);
+      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, randomBytes(24).toString('hex'), now, now, t.startCommand, t.startDir, t.startWaitSec, t.isolate ? 1 : 0);
   return getTarget(id)!;
 }
 export function updateTarget(id: string, body: Record<string, unknown>): QaTarget {
   const prev = getTarget(id);
   if (!prev) throw new QaError('target not found', 404);
   const t = normaliseTargetInput(body, prev);
-  db.prepare(`UPDATE qa_targets SET project_id=?, name=?, base_url=?, allow_hosts=?, deny_actions=?, credentials_env=?, production_allowed=?, budgets=?, agent_id=?, updated_at=?, start_command=?, start_dir=?, start_wait_sec=? WHERE id=?`)
+  db.prepare(`UPDATE qa_targets SET project_id=?, name=?, base_url=?, allow_hosts=?, deny_actions=?, credentials_env=?, production_allowed=?, budgets=?, agent_id=?, updated_at=?, start_command=?, start_dir=?, start_wait_sec=?, isolate=? WHERE id=?`)
     .run(t.projectId, t.name, t.baseUrl, JSON.stringify(t.allowHosts), JSON.stringify(t.denyActions), JSON.stringify(t.credentialsEnv),
-      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, nowIso(), t.startCommand, t.startDir, t.startWaitSec, id);
+      t.productionAllowed ? 1 : 0, JSON.stringify(t.budgets), t.agentId, nowIso(), t.startCommand, t.startDir, t.startWaitSec, t.isolate ? 1 : 0, id);
   return getTarget(id)!;
 }
 export function deleteTarget(id: string): void {
@@ -155,6 +167,8 @@ export function deleteTarget(id: string): void {
 export interface QaTest {
   id: string; targetId: string; name: string; sentences: string[]; cache: QaAction[][] | null;
   source: 'manual' | 'explorer' | 'recorder' | 'feature'; journeySig: string; findingId: string; needsAttention: boolean;
+  /** Creates the data the sentences describe, on an isolating target (null = not written yet, '' = none needed). */
+  setup: string | null;
   createdAt: string; updatedAt: string;
 }
 
@@ -163,6 +177,7 @@ function toTest(r: Record<string, unknown>): QaTest {
     id: String(r.id), targetId: String(r.target_id), name: String(r.name), sentences: json(r.sentences, []),
     cache: r.cache ? json<QaAction[][] | null>(r.cache, null) : null, source: String(r.source) as QaTest['source'],
     journeySig: String(r.journey_sig ?? ''), findingId: String(r.finding_id ?? ''), needsAttention: Number(r.needs_attention) === 1,
+    setup: r.setup === null || r.setup === undefined ? null : String(r.setup),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at),
   };
 }
@@ -205,10 +220,22 @@ export function updateTest(id: string, body: Record<string, unknown>): QaTest {
   // Changing the words invalidates the cached actions: they were worked out for the old ones.
   const changed = JSON.stringify(sentences) !== JSON.stringify(prev.sentences);
   const cache = body.cache !== undefined ? (body.cache === null ? null : parseCache(body.cache, sentences)) : changed ? null : prev.cache;
-  db.prepare('UPDATE qa_tests SET name=?, sentences=?, cache=?, needs_attention=?, updated_at=? WHERE id=?')
-    .run(name, JSON.stringify(sentences), cache ? JSON.stringify(cache) : '', changed ? 0 : prev.needsAttention ? 1 : 0, nowIso(), id);
+  // …and its setup: the data was for the old words too.
+  const setup = body.setup !== undefined ? (body.setup === null ? null : cleanSetup(body.setup)) : changed ? null : prev.setup;
+  db.prepare('UPDATE qa_tests SET name=?, sentences=?, cache=?, needs_attention=?, setup=?, updated_at=? WHERE id=?')
+    .run(name, JSON.stringify(sentences), cache ? JSON.stringify(cache) : '', changed ? 0 : prev.needsAttention ? 1 : 0, setup, nowIso(), id);
   return getTest(id)!;
 }
+/** A test's setup command: text, at most 8000 characters ('' = the test needs no data). */
+export function cleanSetup(v: unknown): string {
+  if (typeof v !== 'string') throw new QaError('setup must be a command (a string; "" when the test needs no data)');
+  if (v.length > 8000) throw new QaError('setup is at most 8000 characters — put a longer one in a script in the repo');
+  return v.trim();
+}
+export function setTestSetup(id: string, setup: string | null): void {
+  db.prepare('UPDATE qa_tests SET setup=?, updated_at=? WHERE id=?').run(setup, nowIso(), id);
+}
+
 export function setTestCache(id: string, cache: QaAction[][] | null, needsAttention = false): void {
   db.prepare('UPDATE qa_tests SET cache=?, needs_attention=?, updated_at=? WHERE id=?').run(cache ? JSON.stringify(cache) : '', needsAttention ? 1 : 0, nowIso(), id);
 }

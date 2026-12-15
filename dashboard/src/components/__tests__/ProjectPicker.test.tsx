@@ -76,7 +76,7 @@ describe('the project\'s tabs', () => {
     page();
     await waitFor(() => expect(document.querySelector('[role="tablist"]')).not.toBeNull());
     const tabs = [...document.querySelectorAll<HTMLElement>('[role="tablist"] button')];
-    expect(tabs.map((t) => t.textContent)).toEqual(['Roadmap', 'Design system', 'Features', 'Spec', 'Changelog', 'Architecture']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Roadmap', 'Design system', 'Features', 'Spec', 'Changelog', 'Architecture', 'Testers']);
     expect(tabs.filter((t) => t.getAttribute('aria-current') === 'page').map((t) => t.textContent)).toEqual(['Features']);
     expect(document.querySelector('[data-design-system]')).toBeNull();
     fireEvent.click(tabs[1]);

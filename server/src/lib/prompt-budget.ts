@@ -21,7 +21,7 @@ export type DispatchKind = typeof DISPATCH_KINDS[number];
 export const OVERHEAD_BUDGET: Record<DispatchKind, number> = {
   /** Completion instruction + role prefix + output format; worst case reviewer + test_results (1,265). */
   work: 1330,
-  /** Completion instruction around a saved command template (598). */
+  /** Completion instruction around a saved command template (645). */
   command: 650,
   /** The report spec (WORKFLOW_REPORT_PROMPT) + run-record scaffold + completion (2,691). */
   report: 2800,

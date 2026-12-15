@@ -2051,4 +2051,133 @@ export function retireUnsupportedEngines(): { removed: number; relabelled: numbe
 }
 retireUnsupportedEngines();
 
+// THE TESTER LOOP (lib/tester/*): a project's testers send feedback from inside the app; NeonCore
+// groups it and turns each group into a feature plan the owner approves. Testers reach only
+// /api/t/<key>/* — never the fleet token, the dashboard or the rest of the API.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_projects (
+    project_id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,                    -- the project key in the feedback script and tester links
+    origins TEXT NOT NULL DEFAULT '[]',          -- JSON string[]: app origins allowed to post (CORS)
+    app_url TEXT NOT NULL DEFAULT '',            -- where a tester opens the app ("Open the app")
+    planner_agent_id TEXT NOT NULL DEFAULT '',   -- '' = the project's own cartridge
+    revoked_at TEXT,                             -- set: intake answers 410, queued items stay
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS testers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,                  -- the personal link's secret
+    revoked_at TEXT,                             -- set: their page is gone, their items stay
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_testers_project ON testers(project_id);
+  CREATE TABLE IF NOT EXISTS tester_groups (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'bug',            -- bug | change | question | noise
+    source_feature TEXT NOT NULL DEFAULT '',     -- the feature (goal id) the feedback is about, '' = unknown
+    goal_id TEXT NOT NULL DEFAULT '',
+    pilot_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',         -- open | wont_fix | closed — the owner's word; else from the pilot
+    note TEXT NOT NULL DEFAULT '',               -- what the tester is told with won't fix / an answer
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_groups_project ON tester_groups(project_id);
+  CREATE TABLE IF NOT EXISTS tester_feedback (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL DEFAULT '',          -- '' = sent without a personal link
+    note TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    build TEXT NOT NULL DEFAULT '',
+    feature TEXT NOT NULL DEFAULT '',            -- as the app reported it ('' = unknown)
+    console TEXT NOT NULL DEFAULT '[]',          -- JSON: the last console errors and failed requests
+    user_agent TEXT NOT NULL DEFAULT '',
+    screenshot TEXT NOT NULL DEFAULT '',         -- stored file name under the screenshots dir, '' = none
+    group_id TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'received',      -- received | classifying | grouped | needs_info | failed
+    classification TEXT NOT NULL DEFAULT '',     -- JSON: the cartridge's verdict
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    closed_at TEXT                               -- when its group closed: screenshots go 90 days later
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_feedback_project ON tester_feedback(project_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_tester_feedback_group ON tester_feedback(group_id);
+  CREATE TABLE IF NOT EXISTS tester_messages (
+    id TEXT PRIMARY KEY,
+    feedback_id TEXT NOT NULL,
+    author TEXT NOT NULL,                        -- owner | tester
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_messages_feedback ON tester_messages(feedback_id, created_at);
+  CREATE TABLE IF NOT EXISTS tester_requests (
+    id TEXT PRIMARY KEY,
+    feedback_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',      -- pending | ready | failed
+    queued INTEGER NOT NULL DEFAULT 1,
+    prompt TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    dispatched_at TEXT,
+    completed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_requests_status ON tester_requests(status);
+
+  -- STAGE 2 — previews (lib/tester/previews.ts). The HUB is the one Mac that holds a project's testers,
+  -- feedback and previews; any Mac that builds a feature tells the hub, which fetches the pushed branch.
+  CREATE TABLE IF NOT EXISTS tester_previews (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    slug TEXT NOT NULL,                          -- from the feature's name; one live preview per slug
+    feature_name TEXT NOT NULL DEFAULT '',
+    feature_goal_id TEXT NOT NULL DEFAULT '',    -- the feature on THIS machine, '' when it was built elsewhere
+    repo_path TEXT NOT NULL,                     -- the hub's own clone it is fetched into
+    branch TEXT NOT NULL DEFAULT '',
+    commit_sha TEXT NOT NULL DEFAULT '',
+    source_machine TEXT NOT NULL DEFAULT '',
+    changes TEXT NOT NULL DEFAULT '',            -- what changed, for the tester page
+    worktree TEXT NOT NULL DEFAULT '',
+    data_dir TEXT NOT NULL DEFAULT '',           -- its own seed data, made fresh on each build
+    port INTEGER NOT NULL DEFAULT 0,             -- the app
+    gateway_port INTEGER NOT NULL DEFAULT 0,     -- the gate in front of it (tester key, feedback button)
+    pid INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'starting',     -- starting | live | failed | stopped
+    error TEXT NOT NULL DEFAULT '',
+    public_url TEXT NOT NULL DEFAULT '',
+    log TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_previews_project ON tester_previews(project_id, status);
+  -- On a Mac that is NOT the project's hub: where to send its previews.
+  CREATE TABLE IF NOT EXISTS tester_hub_links (
+    project_id TEXT PRIMARY KEY,
+    hub_url TEXT NOT NULL,                       -- the hub's tester address for the project: <base>/api/t/<key>
+    publish_key TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`);
+// Stage 2 columns on a project's tester settings: the preview recipe and the hub's publish key.
+for (const [col, def] of [
+  ['preview_command', "TEXT NOT NULL DEFAULT ''"],    // starts the app; $PORT and $NEONCORE_PREVIEW_DATA are set
+  ['preview_setup', "TEXT NOT NULL DEFAULT ''"],      // seeds its data, run once per build before the command
+  ['preview_dir', "TEXT NOT NULL DEFAULT ''"],        // folder inside the repo to run them in ('' = the repo root)
+  ['preview_path', "TEXT NOT NULL DEFAULT ''"],       // where a tester lands, e.g. /studio/
+  ['preview_wait_sec', 'INTEGER NOT NULL DEFAULT 90'],
+  ['preview_backend_url', "TEXT NOT NULL DEFAULT ''"], // a hosted backend, passed as $BACKEND_URL ('' = none)
+  ['publish_key', "TEXT NOT NULL DEFAULT ''"],        // other Macs present it to send previews here
+] as const) {
+  try { db.exec(`ALTER TABLE tester_projects ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
+}
+
 export default db;
