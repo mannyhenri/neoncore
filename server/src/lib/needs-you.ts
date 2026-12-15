@@ -23,6 +23,7 @@ import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './au
 import { personAskFrom } from './workflow-loop.js';
 import { epicQaOf } from './project-spec.js';
 import { QA_STILL_FAILS, QA_COULD_NOT_RUN } from './qa/fix-loop-words.js';
+import { inPlaceOf } from './in-place-ship.js';
 import { testerNeedsYou } from './tester/needs.js';
 
 export type NeedsYouKind =
@@ -144,6 +145,9 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
       const epic = (db.prepare('SELECT epic_id FROM goals WHERE id = ?').get(pilot.goalId) as { epic_id?: string } | undefined)?.epic_id ?? '';
       if (!epic || epicQaOf(epic) !== 'passed') out.push(item('qa-failed', pilot.attention));
     }
+    // Built in place: its PR could not merge (lib/in-place-ship.ts).
+    const ip = !ws ? inPlaceOf(pilot.id) : null;
+    if (ip && !ip.mergedAt && ip.error && goal.status === 'achieved') out.push(item('merge-blocked', `Not merged: ${ip.error}${ip.pr ? ` — ${ip.pr.url}` : ''}`));
     if (ws && !ws.cleanedAt) {
       const stuck = ws.repos.filter((r) => !r.removed && r.error);
       const open = ws.repos.filter((r) => !r.removed && r.pr?.state === 'open');
