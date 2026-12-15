@@ -240,6 +240,17 @@ describe('GoalPilotPanel', () => {
     expect(body.criteria[3]).toEqual({ text: 'When an invoice is issued, the system shall email it.', expect: 'issuing inv_1 → one email to the billing contact', verify: 'test' });
   });
 
+  it('proposed: a test criterion can be marked "already works — keep it working" (a guard), and the mark is sent on accept', async () => {
+    const view = await mount(pilotIn('proposed'));
+    await view.findByText(/Acceptance criteria — the contract/);
+    fireEvent.click(view.getByLabelText('AC-2 already works — keep it working'));
+    expect(view.queryByLabelText('AC-4 already works — keep it working'), 'a checklist item is never a guard').toBeNull();
+    fireEvent.click(view.getByText(/Accept plan · 2 workflows/));
+    await waitFor(() => expect(calls.acceptGoalPilotPlan).toHaveLength(1));
+    const body = calls.acceptGoalPilotPlan[0][1] as { criteria: { guard?: boolean }[] };
+    expect(body.criteria.map((c) => !!c.guard)).toEqual([false, true, false, false]);
+  });
+
   it('staffing: the goal\'s own repo is preselected with a live engine, and start sends it', async () => {
     const view = await mount(pilotIn('staffing'));
     fireEvent.click(await view.findByText(/Start the pipeline · 2 workflows/));
@@ -349,7 +360,29 @@ describe('GoalPilotPanel — the acceptance contract', () => {
     }));
     await view.findByText(/AC-1 already passes before any work/);
     expect(view.getByText(/already passes before any work$/)).toBeTruthy();
-    fireEvent.click(view.getByText(/Approve anyway — AC-1/));
+    expect(view.queryByText('Approve & lock'), 'pressing it again would only stop again').toBeNull();
+    fireEvent.click(view.getByText(/Approve anyway — lock AC-1/));
+    await waitFor(() => expect(calls.approveAcceptanceTests).toEqual([['demo-pilot-1', true]]));
+  });
+
+  it('review: a GUARD that passes before any work is right — shown as such, nothing blocks; one that fails is the problem', async () => {
+    const criteria = DEMO_CONTRACT.criteria.map((c) => (c.id === 'AC-2' ? { ...c, guard: true } : c));
+    const results = DEMO_CONTRACT.baseline!.results.map((r) => (r.criterionId === 'AC-2' ? { ...r, passed: true, exitCode: 0 } : r));
+    const view = await mount(withContract({
+      status: 'review', criteria, draftTests: DEMO_CONTRACT.tests, tests: [], version: 0, baselineFresh: true,
+      baseline: { ...DEMO_CONTRACT.baseline!, results },
+    }));
+    await view.findByText(/Guard — already works today/);
+    expect(view.getByText(/already works, as a guard should/)).toBeTruthy();
+    expect(view.getByText('Approve & lock')).toBeTruthy();
+    view.unmount();
+
+    const red = await mount(withContract({
+      status: 'review', criteria, draftTests: DEMO_CONTRACT.tests, tests: [], version: 0, baselineFresh: true, baseline: DEMO_CONTRACT.baseline,
+      approval: { requestedAt: '', confirmPassing: false, blocked: 'AC-2 is a guard — it describes what already works, yet its test fails before any work.' },
+    }));
+    await red.findByText(/a guard should already pass/);
+    fireEvent.click(red.getByText(/Approve anyway — lock AC-2/));
     await waitFor(() => expect(calls.approveAcceptanceTests).toEqual([['demo-pilot-1', true]]));
   });
 

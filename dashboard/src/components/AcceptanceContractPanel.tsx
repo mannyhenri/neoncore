@@ -91,11 +91,18 @@ export function CriteriaEditor({ criteria, onChange, meta, defaultVerify, size }
                   )}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {methods.map((m) => (
-                      <button key={m.value} type="button" title={m.hint} onClick={() => set(i, { verify: m.value, ...(m.value === 'command' ? { command: c.command ?? '' } : {}) })}
+                      <button key={m.value} type="button" title={m.hint} onClick={() => set(i, { verify: m.value, ...(m.value === 'command' ? { command: c.command ?? '' } : {}), ...(m.value !== 'test' ? { guard: undefined } : {}) })}
                         className={`text-[12px] px-2 py-0.5 rounded border ${c.verify === m.value ? 'bg-[rgba(124,108,255,0.2)] border-[#7C6CFF] text-[#E4DFFF]' : 'border-white/10 text-gray-500 hover:text-gray-300'}`}>
                         {m.value === 'test' ? '⚙ ' : m.value === 'command' ? '▶ ' : '☑ '}{m.label}
                       </button>
                     ))}
+                    {c.verify === 'test' && (
+                      <label className="flex items-center gap-1 text-[12px] text-gray-400 ml-1" title="It already works today and must keep working: its test has to PASS before any work, not fail.">
+                        <input type="checkbox" checked={!!c.guard} aria-label={`${criterionId(i)} already works — keep it working`}
+                          onChange={(e) => set(i, { guard: e.target.checked || undefined })} />
+                        Already works — keep it working
+                      </label>
+                    )}
                     {vague && <span className="text-[12px] text-amber-300/90">A test needs an exact expected result.</span>}
                   </div>
                 </div>
@@ -140,14 +147,16 @@ function TestFiles({ test }: { test: ContractTest }) {
   );
 }
 
-function RunResult({ r, expectRed = false }: { r: CriterionState['last']; expectRed?: boolean }) {
+/** `before`: a run before any work — a change should fail then, a guard should pass. */
+function RunResult({ r, before }: { r: CriterionState['last']; before?: 'change' | 'guard' }) {
   if (!r) return null;
-  const good = expectRed ? !r.passed : r.passed;
+  const good = before === 'change' ? !r.passed : r.passed;
   return (
     <details>
       <summary className={`text-[12px] cursor-pointer ${good ? 'text-emerald-300/90' : 'text-amber-300/90'}`}>
         {r.passed ? 'passes' : 'fails'} (exit {r.exitCode ?? 'none'}{r.timedOut ? ', timed out' : ''}, {Math.max(1, Math.round(r.durationMs / 100) / 10)}s)
-        {expectRed && (r.passed ? ' — already passes before any work' : ' — as it should before any work')}
+        {before === 'change' && (r.passed ? ' — already passes before any work' : ' — as it should before any work')}
+        {before === 'guard' && (r.passed ? ' — already works, as a guard should' : ' — a guard should already pass')}
       </summary>
       <pre className="mt-1 text-[12px] text-gray-400 bg-gl-code rounded-md p-2 max-h-48 overflow-auto whitespace-pre-wrap">{r.output || '(no output)'}</pre>
     </details>
@@ -160,14 +169,17 @@ function ReviewTests({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceC
   const [feedback, setFeedback] = useState('');
   const running = c.activity?.kind === 'baseline';
   const baseline = c.baselineFresh ? c.baseline : null;
-  const green = baseline?.results.filter((r) => r.passed).map((r) => r.criterionId) ?? [];
+  const guardIds = new Set(c.criteria.filter((x) => x.guard).map((x) => x.id));
+  const tested = new Set(c.criteria.filter((x) => x.verify === 'test').map((x) => x.id));
+  // What the run found that it should not have: a change already passing, a guard failing.
+  const wrong = baseline?.results.filter((r) => tested.has(r.criterionId) && r.passed !== guardIds.has(r.criterionId)).map((r) => r.criterionId) ?? [];
   const waitingOnRun = !!c.approval && !c.approval.blocked;
 
   return (
     <div className="space-y-2.5">
       <p className="text-[13px] text-gray-300">
-        Check that each test encodes <span className="text-gray-100">exactly</span> what its criterion expects. Run them: before any work they should all
-        <span className="text-red-300"> fail</span>. Approving locks them — from then on only you can change them.
+        Check that each test encodes <span className="text-gray-100">exactly</span> what its criterion expects. Run them: before any work they should
+        <span className="text-red-300"> fail</span>{c.criteria.some((x) => x.guard) ? <> — except guards, which describe what already works and should <span className="text-emerald-300">pass</span></> : null}. Approving locks them — from then on only you can change them.
       </p>
       {c.amending && <p className="text-[13px] text-violet-200/80">Amendment for {c.amending.criterionIds.join(', ')}: {c.amending.reason}</p>}
       {c.testNotes && <p className="text-[12px] text-gray-400 border-l-2 border-white/10 pl-2">The test writer says: {c.testNotes}</p>}
@@ -185,7 +197,8 @@ function ReviewTests({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceC
                   {cr?.expect && <p className="text-[12px] text-gray-400"><span className="text-gray-500 uppercase tracking-wider text-[11px] mr-1">expected</span>{cr.expect}</p>}
                   <p className="text-[12px]"><span className="text-gray-500 uppercase tracking-wider text-[11px] mr-1">command</span><code className="text-sky-200 bg-gl-code px-1 rounded">{t.command}</code></p>
                   <TestFiles test={t} />
-                  {r && <RunResult r={r} expectRed />}
+                  {cr?.guard && <p className="text-[11px] text-sky-300/80">Guard — already works today; its test must pass before the work and after.</p>}
+                  {r && <RunResult r={r} before={cr?.guard ? 'guard' : 'change'} />}
                   {!changed && <p className="text-[11px] text-gray-500">Locked — unchanged by this amendment.</p>}
                 </div>
               </div>
@@ -203,9 +216,9 @@ function ReviewTests({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceC
       {c.approval?.blocked && (
         <div className="text-[13px] text-amber-200 bg-amber-900/25 border border-amber-700/40 rounded-md px-2.5 py-2 space-y-1.5">
           <p>{c.approval.blocked}</p>
-          {green.length > 0 && (
+          {wrong.length > 0 && (
             <button disabled={busy} onClick={() => act(() => api.approveAcceptanceTests(pilot.id, true))} className={dangerBtn}>
-              Approve anyway — {green.join(', ')} will count as passing from the start
+              Approve anyway — lock {wrong.join(', ')} as {wrong.length === 1 ? 'it is' : 'they are'}
             </button>
           )}
         </div>
@@ -229,10 +242,14 @@ function ReviewTests({ pilot, c, act, busy }: { pilot: GoalPilot; c: AcceptanceC
             {running ? 'Running…' : baseline ? 'Run them again' : 'Run them now'}
           </button>
           <button disabled={busy} onClick={() => setAsking(true)} className={quietBtn}>Ask for changes</button>
-          <button disabled={busy || running || waitingOnRun} onClick={() => act(() => api.approveAcceptanceTests(pilot.id))} className={primaryBtn}
-            title="Runs the tests first if they have not been run against this version; locks them when they all fail">
-            {waitingOnRun ? 'Locking once the run finishes…' : 'Approve & lock'}
-          </button>
+          {/* Stopped on a run of the wrong colour: pressing this again would only stop again — the
+              choices are "Approve anyway" (above) or "Ask for changes". */}
+          {!(c.approval?.blocked && wrong.length > 0) && (
+            <button disabled={busy || running || waitingOnRun} onClick={() => act(() => api.approveAcceptanceTests(pilot.id))} className={primaryBtn}
+              title="Runs the tests first if they have not been run against this version; locks them when each change fails and each guard passes">
+              {waitingOnRun ? 'Locking once the run finishes…' : 'Approve & lock'}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -705,10 +705,11 @@ test('no agent-facing tool can unlock, restore or accept a change — those are 
 // it and locks; only what it cannot settle stops for them.
 //
 // THE SET: involvement (balanced, hands-off, hands-on) × what the baseline finds (every test red,
-// one already green, the tests cannot run).
-const BASELINES = [
+// one already green, the tests cannot run). A green test is first sent back to its writer once.
+const BASELINES: { finds: string; setup: (repo: string) => void; locks: boolean; why: string; sentBack?: boolean }[] = [
   { finds: 'every test red', setup: (_repo: string) => {}, locks: true, why: '' },
-  { finds: 'a test already green', setup: (repo: string) => implement(repo, 'AC-1', 'save 12.50 → the list shows 12.50'), locks: false, why: 'AC-1 already passes before any work' },
+  // The writer gets one more go first (see "balanced: a test of the wrong colour…" below).
+  { finds: 'a test already green', setup: (repo: string) => implement(repo, 'AC-1', 'save 12.50 → the list shows 12.50'), locks: false, why: 'AC-1 already passes before any work', sentBack: true },
   // Reachable while the submission is read, gone by the time the baseline runs.
   { finds: 'tests that cannot run', setup: (_repo: string) => {
     let calls = 0;
@@ -743,6 +744,11 @@ for (const involvement of ['balanced', 'hands-off', 'hands-on']) for (const b of
       assert.match(stage(pilotId, 'acceptance').resultSummary, /locked automatically .*2\/2 failing, as they should/);
       assert.ok(stage(pilotId, 'workflow').runId, 'the first workflow starts with no wait');
       assert.equal(noticed(pilotId, 'approval-blocked').length, 0);
+    } else if (b.sentBack) {
+      assert.equal(c.status, 'drafting', 'back to the test writer, with the reason');
+      assert.match(c.amendments.filter((a) => a.auto)[0]?.reason ?? '', new RegExp(b.why));
+      assert.equal(noticed(pilotId, 'approval-blocked').length, 0, 'nobody is asked before the writer had its one more go');
+      assert.equal(stage(pilotId, 'workflow').runId, '', 'no work against tests that prove nothing');
     } else {
       assert.equal(c.status, 'review', 'not locked');
       assert.match(c.approval!.blocked, new RegExp(b.why));
@@ -751,3 +757,116 @@ for (const involvement of ['balanced', 'hands-off', 'hands-on']) for (const b of
     }
   });
 }
+
+// ── guards: a criterion that already holds and must keep holding ────────────────
+//
+// REPORTED (Studio, "Gallery: a search typed just after opening is ignored"): the contract sat in
+// review for half a day. AC-2 — "typing then emptying the box during load shows every item" —
+// already held before any work (the bug only drops a NON-empty search), so the baseline found it
+// green, the automatic lock stopped, and Needs-you only said "Review the acceptance tests and
+// approve them". Pressing "Approve & lock" re-ran the same check and stopped again.
+//
+// THE SET: what a criterion is (a change: must start red · a guard: must start green) × what the
+// baseline finds (as expected / the opposite) × who asked to lock (NeonCore in balanced / the
+// person) — plus that a guard survives planning → accept → prompts, and that Needs-you says why.
+
+const CHANGE_AND_GUARD = [
+  { text: 'When text is typed before the list arrives, the system shall filter by it once it appears.', expect: 'type "00002" while held → 1 item', verify: 'test' },
+  { text: 'When the box is typed into and emptied before the list arrives, the system shall show every item.', expect: 'type then empty while held → 3 items', verify: 'test', guard: true },
+];
+
+test('guards: kept only on test criteria; the hash of a criterion without one is unchanged; the brief says so', async () => {
+  const { criteriaHash, criteriaText } = await import('../src/lib/acceptance-contract.ts');
+  const crit = normalizeCriteria([...CHANGE_AND_GUARD, { text: 'It builds.', expect: '', verify: 'command', command: 'npm test', guard: true }]);
+  assert.deepEqual(crit.map((c) => [c.id, c.guard ?? false]), [['AC-1', false], ['AC-2', true], ['AC-3', false]]);
+  const plain = normalizeCriteria([CHANGE_AND_GUARD[0]]);
+  assert.equal(criteriaHash(plain), criteriaHash([{ id: 'AC-1', text: CHANGE_AND_GUARD[0].text, expect: CHANGE_AND_GUARD[0].expect, verify: 'test' }]),
+    'contracts written before guards existed keep their hash');
+  assert.notEqual(criteriaHash([crit[1]]), criteriaHash([{ ...crit[1], guard: undefined }]), 'a guard is part of the contract');
+  assert.match(criteriaText(crit), /AC-2: .*\(guard: already true today — must stay true\)/);
+});
+
+test('guards: the planner is told what one is; the test writer is told a guard\'s test must PASS now', async () => {
+  const { pilotId, agent } = await contractPilot({ criteria: CHANGE_AND_GUARD });
+  const p = getPilot(pilotId)!;
+  assert.deepEqual(p.criteria.map((c) => [c.id, c.guard ?? false]), [['AC-1', false], ['AC-2', true]], 'the guard survived accept');
+  const prompt = lastPrompt(agent);
+  assert.match(prompt, /- AC-2: When the box is typed into and emptied[^\n]*\n\s+expected: [^\n]*\n\s+GUARD: this already works today — its test must PASS now/);
+  assert.ok(!/- AC-1: [^\n]*\n[^\n]*\n\s+GUARD/.test(prompt), 'a change is not a guard');
+  const { CRITERION_RULES } = await import('../src/lib/acceptance-contract.ts');
+  assert.ok(CRITERION_RULES.join('\n').includes('"guard": true'), 'every planner is told how to mark one');
+});
+
+test('guards: a change red + a guard green is exactly right — balanced locks with no one asked (the Studio case)', async () => {
+  const { pilotId, repo } = await contractPilot({ criteria: CHANGE_AND_GUARD, involvement: 'balanced' });
+  implement(repo, 'AC-2', 'type then empty while held → 3 items');       // what already works today
+  const tests = [writeTest(repo, 'AC-1', 'type "00002" while held → 1 item'), writeTest(repo, 'AC-2', 'type then empty while held → 3 items')];
+  const sub = await post(`/api/goal-pilots/requests/${getContract(pilotId)!.requestId}/submit`, { result: { tests } });
+  assert.equal(sub.status, 200, JSON.stringify(sub.json));
+  await settleAcceptanceForTests();
+  const c = getContract(pilotId)!;
+  assert.equal(c.status, 'locked', c.approval?.blocked);
+  assert.match(stage(pilotId, 'acceptance').resultSummary, /locked automatically .*AC-1 failing and AC-2 \(guard\) passing, as they should/);
+  assert.equal(noticed(pilotId, 'approval-blocked').length, 0);
+  assert.ok(stage(pilotId, 'workflow').runId, 'work starts');
+  // The report reads a guard's green baseline as right, not as a test that proves nothing.
+  const { buildGoalReport, renderGoalReportMarkdown } = await import('../src/lib/goal-pilot-report.ts');
+  const md = renderGoalReportMarkdown(buildGoalReport(pilotId)!);
+  assert.match(md, /Before any work \(a guard\): exit 0 \(already passing, as it should\)/);
+  assert.match(md, /Before any work: exit 1 \(failing, as it should\)/);
+});
+
+test('guards: a guard that FAILS before any work is a wrong test or a broken app — never locked silently', async () => {
+  const { pilotId, repo } = await contractPilot({ criteria: CHANGE_AND_GUARD });   // hands-on: the person approves
+  const tests = [writeTest(repo, 'AC-1', 'type "00002" while held → 1 item'), writeTest(repo, 'AC-2', 'type then empty while held → 3 items')];
+  await post(`/api/goal-pilots/requests/${getContract(pilotId)!.requestId}/submit`, { result: { tests } });
+  await post(`/api/goal-pilots/${pilotId}/acceptance/approve`, {});
+  await settleAcceptanceForTests();
+  let c = getContract(pilotId)!;
+  assert.equal(c.status, 'review');
+  assert.match(c.approval!.blocked, /AC-2 is a guard — it describes what already works, yet its test fails before any work/);
+  const forced = await post(`/api/goal-pilots/${pilotId}/acceptance/approve`, { confirmPassing: true });
+  assert.equal(forced.status, 200);
+  c = getContract(pilotId)!;
+  assert.equal(c.status, 'locked', 'the person may lock it anyway — the work then has to make it pass');
+});
+
+test('balanced: a test of the wrong colour goes back to the test writer ONCE, with the reason; then the person is asked', async () => {
+  const { pilotId, repo, agent } = await contractPilot({ involvement: 'balanced' });
+  implement(repo, 'AC-1', 'save 12.50 → the list shows 12.50');
+  const tests = [writeTest(repo, 'AC-1', 'save 12.50 → the list shows 12.50'), writeTest(repo, 'AC-2', 'March total 19.75')];
+  await post(`/api/goal-pilots/requests/${getContract(pilotId)!.requestId}/submit`, { result: { tests } });
+  await settleAcceptanceForTests();
+  let c = getContract(pilotId)!;
+  assert.equal(c.status, 'drafting', 'sent back, not stopped');
+  assert.equal(noticed(pilotId, 'approval-blocked').length, 0, 'nobody is asked yet');
+  const auto = c.amendments.filter((a) => a.auto);
+  assert.equal(auto.length, 1);
+  assert.match(auto[0].reason, /AC-1 already passes before any work/);
+  const again = lastPrompt(agent);
+  assert.match(again, /NeonCore ran your tests before any work: AC-1 already passes/);
+  assert.match(again, /If AC-1 only describes something that already works, keep its test and say so in `notes`/);
+
+  // The writer resubmits the same: now the person decides, told that the writer was asked once.
+  const sub = await post(`/api/goal-pilots/requests/${c.requestId}/submit`, { result: { tests, notes: 'AC-1 already works today.' } });
+  assert.equal(sub.status, 200, JSON.stringify(sub.json));
+  await settleAcceptanceForTests();
+  c = getContract(pilotId)!;
+  assert.equal(c.status, 'review');
+  assert.match(c.approval!.blocked, /AC-1 already passes before any work.*The test writer was asked once already/);
+  assert.equal(noticed(pilotId, 'approval-blocked').length, 1);
+  assert.equal(c.amendments.filter((a) => a.auto).length, 1, 'once — never a loop');
+});
+
+test('Needs-you says WHY the tests were not locked, not just "review them"', async () => {
+  const { needsYou } = await import('../src/lib/needs-you.ts');
+  const { pilotId, repo } = await contractPilot();
+  implement(repo, 'AC-1', 'already there');
+  const tests = [writeTest(repo, 'AC-1', 'already there'), writeTest(repo, 'AC-2', 'March total 19.75')];
+  await post(`/api/goal-pilots/requests/${getContract(pilotId)!.requestId}/submit`, { result: { tests } });
+  await post(`/api/goal-pilots/${pilotId}/acceptance/approve`, {});
+  await settleAcceptanceForTests();
+  const item = needsYou().find((x) => x.pilotId === pilotId && x.kind === 'tests');
+  assert.ok(item, 'there is a tests item');
+  assert.match(item!.what, /^The acceptance tests were not locked: AC-1 already passes before any work/);
+});
