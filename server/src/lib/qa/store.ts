@@ -149,6 +149,10 @@ export function updateTarget(id: string, body: Record<string, unknown>): QaTarge
 }
 export function deleteTarget(id: string): void {
   if (!getTarget(id)) throw new QaError('target not found', 404);
+  deleteTargetRows(id);
+}
+/** The target and everything recorded against it. No lookup first: a project being deleted takes its targets whatever state they are in. */
+export function deleteTargetRows(id: string): void {
   const tx = db.transaction(() => {
     const runs = (db.prepare('SELECT id FROM qa_runs WHERE target_id = ?').all(id) as { id: string }[]).map((r) => r.id);
     for (const r of runs) {
