@@ -20,15 +20,19 @@ import { PLANNER_SILENT_MS, TURN_END_ENGINES } from '../goal-pilot-runner.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
 import { TesterError, nowIso, getFeedback, setFeedback, type Classification, type Feedback } from './store.js';
 import {
-  openGroups, createGroup, getGroup, mayJoin, planGroup, resolveFeature, fencedFeedback, plannerFor, type TesterGroup,
+  openGroups, createGroup, getGroup, setGroup, mayJoin, planGroup, resolveFeature, fencedFeedback, plannerFor, type TesterGroup,
 } from './groups.js';
+import { answersForPrompt, briefRequestFailed, groupReach } from './briefs.js';
 
 export const KINDS = ['bug', 'change', 'question', 'noise'] as const;
 export const SIZES = ['small', 'medium', 'large'] as const;
-export const RESULT_FIELDS = ['kind', 'title', 'summary', 'duplicateOf', 'sourceFeature', 'size', 'reason'] as const;
+export const CAUSES = ['defect', 'usage', 'unclear'] as const;
+export const RESULT_FIELDS = ['kind', 'title', 'summary', 'duplicateOf', 'sourceFeature', 'size', 'reason', 'cause', 'causeReason'] as const;
 
 export interface TesterRequest {
   id: string; feedbackId: string; agentId: string; status: 'pending' | 'ready' | 'failed'; queued: boolean;
+  /** classify (a feedback item) | brief (a feature's test brief, lib/tester/briefs.ts) */
+  kind: 'classify' | 'brief'; goalId: string;
   prompt: string; result: Classification | null; error: string; createdAt: string; dispatchedAt: string | null; completedAt: string | null;
 }
 
@@ -36,6 +40,7 @@ const toRequest = (r: Record<string, unknown>): TesterRequest => {
   let result: Classification | null = null; try { result = r.result ? JSON.parse(String(r.result)) : null; } catch { /* corrupt */ }
   return {
     id: String(r.id), feedbackId: String(r.feedback_id), agentId: String(r.agent_id ?? ''), status: String(r.status) as TesterRequest['status'],
+    kind: r.kind === 'brief' ? 'brief' : 'classify', goalId: String(r.goal_id ?? ''),
     queued: Number(r.queued) === 1, prompt: String(r.prompt ?? ''), result, error: String(r.error ?? ''), createdAt: String(r.created_at),
     dispatchedAt: (r.dispatched_at as string | null) ?? null, completedAt: (r.completed_at as string | null) ?? null,
   };
@@ -53,6 +58,8 @@ export function requestsOfFeedback(feedbackId: string): TesterRequest[] {
 
 export function classifyPrompt(requestId: string, f: Feedback, ctx: { groups: TesterGroup[]; features: { id: string; name: string }[] }): string {
   const base = getServerBaseUrl();
+  const feature = resolveFeature(f.projectId, f.feature);
+  const others = feature ? answersForPrompt(feature) : '';
   return [
     `[NeonCore tester feedback · classify request ${requestId}]`,
     'A tester sent this feedback from inside the app. Classify it. Change NO code and run nothing that changes the repository —',
@@ -72,8 +79,12 @@ export function classifyPrompt(requestId: string, f: Feedback, ctx: { groups: Te
     '5. summary — one or two plain sentences: what is wrong or wanted.',
     '6. size — "small" unless the fix is clearly bigger: "medium" or "large".',
     '7. reason — one plain sentence for your verdict.',
+    '8. cause — WHY this tester hit it: "defect" (the app is wrong — anyone would hit it), "usage" (the app works; this tester',
+    '   used it differently or did not find how — a learning curve, or a wording/design that misleads), or "unclear".',
+    '   causeReason — one plain sentence. Use what the other testers said below: if others did the same thing fine, it leans "usage".',
+    ...(others ? ['', 'What the other testers said about this feature:', others] : ['', '(No other tester has answered this feature\'s test questions yet.)']),
     '',
-    `Submit with the neoncore_submit_tester_feedback tool: requestId "${requestId}", result {kind, title, summary, duplicateOf?, sourceFeature?, size, reason}.`,
+    `Submit with the neoncore_submit_tester_feedback tool: requestId "${requestId}", result {kind, title, summary, duplicateOf?, sourceFeature?, size, reason, cause, causeReason}.`,
     `Only these fields are accepted: ${RESULT_FIELDS.join(', ')} — anything else is refused.`,
     `Without the tool: curl -s -X POST ${base}/api/tester/requests/${requestId}/submit ${AUTH_CURL_HEADER} -H 'Content-Type: application/json' -d '{"result": …}'`,
   ].filter((l) => l !== null).join('\n');
@@ -100,8 +111,11 @@ export function normaliseClassification(raw: unknown, ctx: { groupIds: ReadonlyS
   if (sourceFeature && !ctx.featureIds.has(sourceFeature)) { notes.push(`sourceFeature ${sourceFeature} is not a feature of this project — ignored`); sourceFeature = ''; }
   let size = str(r.size).toLowerCase();
   if (!(SIZES as readonly string[]).includes(size)) { if (size) notes.push(`size "${size}" is not small/medium/large — small`); size = 'small'; }
+  let cause = str(r.cause).toLowerCase();
+  if (!(CAUSES as readonly string[]).includes(cause)) { if (cause) notes.push(`cause "${cause}" is not defect/usage/unclear — unclear`); cause = 'unclear'; }
   return {
-    value: { kind: kind as Classification['kind'], title: title || 'Not actionable', summary: str(r.summary, 600), duplicateOf, sourceFeature, size: size as Classification['size'], reason: str(r.reason, 600) },
+    value: { kind: kind as Classification['kind'], title: title || 'Not actionable', summary: str(r.summary, 600), duplicateOf, sourceFeature, size: size as Classification['size'], reason: str(r.reason, 600),
+      cause: cause as NonNullable<Classification['cause']>, causeReason: str(r.causeReason, 600) },
     notes, error: '',
   };
 }
@@ -124,15 +138,25 @@ export function applyClassification(feedbackId: string, cls: Classification): { 
   const target = cls.duplicateOf ? getGroup(cls.duplicateOf) : null;
   if (cls.kind !== 'noise' && mayJoin(target, itemFeature)) {
     setFeedback(f.id, { classification: cls, groupId: target.id, state: 'grouped', error: '' });
-    return { groupId: target.id, joined: true, planError: null };
+    if (cls.cause === 'defect' && target.cause !== 'defect') setGroup(target.id, { cause: 'defect', causeReason: cls.causeReason ?? '' });
+    // A TREND: a second tester hit the same thing. One tester's usage issue waited for the owner; now it is planned.
+    let planError: string | null = null;
+    const g = getGroup(target.id)!;
+    if ((g.kind === 'bug' || g.kind === 'change') && !g.pilotId && groupReach(g.id).spread === 'several') {
+      try { planError = planGroup(g.id).error; } catch (err) { planError = err instanceof Error ? err.message : String(err); }
+    }
+    return { groupId: target.id, joined: true, planError };
   }
   const g = createGroup({
     projectId: f.projectId, title: cls.title, kind: cls.kind, sourceFeature: itemFeature,
+    cause: cls.kind === 'noise' ? '' : cls.cause ?? '', causeReason: cls.causeReason ?? '',
     ...(cls.kind === 'noise' ? { status: 'wont_fix' as const, note: 'Nothing to change here.' } : {}),
   });
   setFeedback(f.id, { classification: cls, groupId: g.id, state: 'grouped', error: '', ...(cls.kind === 'noise' ? { closedAt: nowIso() } : {}) });
   let planError: string | null = null;
-  if (cls.kind === 'bug' || cls.kind === 'change') {
+  // One tester, and it looks like how it was used (others did it fine): it waits for the owner — help them,
+  // or plan a fix anyway. A second tester hitting it makes it a trend, planned then (above).
+  if ((cls.kind === 'bug' || cls.kind === 'change') && cls.cause !== 'usage') {
     try { planError = planGroup(g.id).error; } catch (err) { planError = err instanceof Error ? err.message : String(err); }
     if (planError) console.warn(`[tester] plan for "${g.title}" did not start: ${planError}`);
   }
@@ -141,7 +165,7 @@ export function applyClassification(feedbackId: string, cls: Classification): { 
 
 export function submitClassification(requestId: string, raw: unknown): { feedbackId: string; groupId: string; joined: boolean; notes: string[]; planError: string | null } {
   const req = getTesterRequest(requestId);
-  if (!req) throw new TesterError('request not found', 404);
+  if (!req || req.kind !== 'classify') throw new TesterError('request not found', 404);
   if (req.status !== 'pending') throw new TesterError(`this request is ${req.status} — it takes no answer now`, 409);
   const f = getFeedback(req.feedbackId);
   if (!f) throw new TesterError('feedback not found', 404);
@@ -169,7 +193,17 @@ export function failTesterRequest(id: string, error: string): void {
   const req = getTesterRequest(id);
   if (!req || req.status !== 'pending') return;
   db.prepare(`UPDATE tester_requests SET status = 'failed', error = ?, completed_at = ? WHERE id = ?`).run(error, nowIso(), id);
-  setFeedback(req.feedbackId, { state: 'failed', error });
+  if (req.kind === 'brief') briefRequestFailed(id, error);
+  else setFeedback(req.feedbackId, { state: 'failed', error });
+}
+
+/** Any other request to a cartridge (a test brief): queued, delivered when the cartridge is free. */
+export function queueTesterRequest(o: { kind: 'brief'; goalId: string; agentId: string; prompt: (id: string) => string }): TesterRequest {
+  const id = randomUUID();
+  db.prepare(`INSERT INTO tester_requests (id, feedback_id, agent_id, kind, goal_id, created_at) VALUES (?, '', ?, ?, ?, ?)`).run(id, o.agentId, o.kind, o.goalId, nowIso());
+  db.prepare('UPDATE tester_requests SET prompt = ? WHERE id = ?').run(o.prompt(id), id);
+  tryDeliver(id);
+  return getTesterRequest(id)!;
 }
 
 /** Ask for an item's classification (a new item, or the owner's retry). */

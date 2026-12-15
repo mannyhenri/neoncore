@@ -256,6 +256,9 @@ export interface Classification {
   sourceFeature: string;
   size: 'small' | 'medium' | 'large';
   reason: string;
+  /** WHY (lib/tester/briefs.ts trends): the app is wrong, the tester used it differently (a learning curve), or unclear. */
+  cause?: 'defect' | 'usage' | 'unclear';
+  causeReason?: string;
 }
 
 function toFeedback(r: Record<string, unknown>): Feedback {

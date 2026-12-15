@@ -38,12 +38,15 @@ export type GroupStatus = 'open' | 'wont_fix' | 'closed';
 export interface TesterGroup {
   id: string; projectId: string; title: string; kind: GroupKind; sourceFeature: string; goalId: string; pilotId: string;
   status: GroupStatus; note: string; createdAt: string; updatedAt: string;
+  /** Why testers hit it, as the classifier judged: defect | usage | unclear ('' = not said). */
+  cause: '' | 'defect' | 'usage' | 'unclear'; causeReason: string;
 }
 
 const toGroup = (r: Record<string, unknown>): TesterGroup => ({
   id: String(r.id), projectId: String(r.project_id), title: String(r.title), kind: String(r.kind) as GroupKind,
   sourceFeature: String(r.source_feature ?? ''), goalId: String(r.goal_id ?? ''), pilotId: String(r.pilot_id ?? ''),
   status: String(r.status) as GroupStatus, note: String(r.note ?? ''), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+  cause: (['defect', 'usage', 'unclear'].includes(String(r.cause)) ? String(r.cause) : '') as TesterGroup['cause'], causeReason: String(r.cause_reason ?? ''),
 });
 
 export function getGroup(id: string): TesterGroup | null {
@@ -133,15 +136,15 @@ export function markClosed(projectId?: string): number {
 
 // ── making groups ────────────────────────────────────────────────────────────────────────
 
-export function createGroup(input: { projectId: string; title: string; kind: GroupKind; sourceFeature: string; status?: GroupStatus; note?: string }): TesterGroup {
+export function createGroup(input: { projectId: string; title: string; kind: GroupKind; sourceFeature: string; status?: GroupStatus; note?: string; cause?: string; causeReason?: string }): TesterGroup {
   const id = randomUUID(); const t = nowIso();
-  db.prepare(`INSERT INTO tester_groups (id, project_id, title, kind, source_feature, status, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`)
-    .run(id, input.projectId, input.title.slice(0, 160), input.kind, input.sourceFeature, input.status ?? 'open', input.note ?? '', t, t);
+  db.prepare(`INSERT INTO tester_groups (id, project_id, title, kind, source_feature, status, note, cause, cause_reason, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id, input.projectId, input.title.slice(0, 160), input.kind, input.sourceFeature, input.status ?? 'open', input.note ?? '', input.cause ?? '', (input.causeReason ?? '').slice(0, 600), t, t);
   return getGroup(id)!;
 }
 
-export function setGroup(id: string, fields: Partial<{ status: GroupStatus; note: string; goalId: string; pilotId: string; title: string }>): TesterGroup {
-  const map: Record<string, string> = { status: 'status', note: 'note', goalId: 'goal_id', pilotId: 'pilot_id', title: 'title' };
+export function setGroup(id: string, fields: Partial<{ status: GroupStatus; note: string; goalId: string; pilotId: string; title: string; cause: string; causeReason: string }>): TesterGroup {
+  const map: Record<string, string> = { status: 'status', note: 'note', goalId: 'goal_id', pilotId: 'pilot_id', title: 'title', cause: 'cause', causeReason: 'cause_reason' };
   const sets = Object.keys(fields).map((k) => `${map[k]} = ?`);
   if (sets.length) db.prepare(`UPDATE tester_groups SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).run(...Object.values(fields), nowIso(), id);
   return getGroup(id)!;

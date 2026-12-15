@@ -30,11 +30,15 @@ main{max-width:720px;margin:0 auto;padding:24px 16px 64px}h1{font-size:22px;marg
 select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);color:var(--ink);font:inherit;max-width:100%}
 textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink);font:inherit}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}.err{color:#d33}.ok{color:var(--ok)}
+ol.steps{margin:8px 0 4px;padding-left:22px}ol.steps li{margin:4px 0}.q{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.choice{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer}
+.choice input{margin:0}.done{color:var(--ok);font-size:13px}
 </style></head>
 <body><main>
 <h1>${esc(opts.projectName)}</h1>
 <p class="sub">Hi ${esc(opts.testerName)} — this page shows what you sent and what happened to it.</p>
 ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">Open the app</a></p><p class="meta">Use the Feedback button inside the app: it can add a screenshot and the details the team needs.</p>` : ''}
+<div id="rounds-wrap" hidden><h2>What to test</h2><div class="meta">For each new version: follow the steps, then answer the questions. Your answers tell the team whether it works — and whether a problem is everyone's or just yours.</div><div id="rounds"></div></div>
 <div id="previews-wrap" hidden><h2>Ready to try</h2><div id="previews"></div></div>
 <div id="install"></div><div id="phones-wrap" hidden><h2>Try it on a phone — in your browser</h2><div class="meta">A real iPhone simulator or Android emulator runs the newest build; you tap and type on it here. Use “Send feedback” next to the phone: it includes what the phone shows.</div><div id="phones"></div></div>
 <div id="installs-wrap" hidden><h2>Install the app</h2><div id="installs"></div></div>
@@ -95,6 +99,57 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
       list.appendChild(c);
     });
   }
+  // TEST ROUNDS: how to test each new version, and the questions about it (lib/tester/briefs.ts).
+  function loadRounds() {
+    fetch(BASE + '/rounds').then(function (r) { return r.json(); }).then(function (j) {
+      var rs = j.rounds || [], box = document.getElementById('rounds'); box.textContent = '';
+      document.getElementById('rounds-wrap').hidden = !rs.length;
+      rs.forEach(function (rd) {
+        var c = el('div', 'card'), top = el('div', 'top');
+        top.appendChild(el('strong', '', rd.feature)); top.appendChild(el('span', 'pill', 'Version ' + rd.version)); c.appendChild(top);
+        if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
+        if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'), a = el('a', 'btn', 'Open it to test'); a.href = rd.link; if (rd.link.indexOf('#') < 0) { a.target = '_blank'; a.rel = 'noopener'; } tr.appendChild(a); c.appendChild(tr); }
+        c.appendChild(el('div', 'meta', 'How to test it'));
+        var ol = el('ol', 'steps'); rd.steps.forEach(function (st) { ol.appendChild(el('li', '', st)); }); c.appendChild(ol);
+        var got = {};
+        rd.questions.forEach(function (q) {
+          var qd = el('div', 'q'), prev = rd.answers[q.id] || { value: '', note: '' };
+          qd.appendChild(el('div', '', q.text));
+          var row = el('div', 'row'), name = rd.goalId + '-' + q.id;
+          if (q.kind === 'yes_no' || q.kind === 'rating') {
+            var opts = q.kind === 'yes_no' ? [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']] : [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
+            var why = el('textarea'); why.placeholder = 'What happened? What did you see instead?'; why.value = prev.note || ''; why.hidden = prev.value !== 'no';
+            opts.forEach(function (o) {
+              var lab = el('label', 'choice'), inp = document.createElement('input'); inp.type = 'radio'; inp.name = name; inp.value = o[0]; inp.checked = prev.value === o[0];
+              inp.onchange = function () { why.hidden = !(q.kind === 'yes_no' && inp.value === 'no'); };
+              lab.appendChild(inp); lab.appendChild(document.createTextNode(o[1])); row.appendChild(lab);
+            });
+            qd.appendChild(row); if (q.kind === 'yes_no') qd.appendChild(why);
+            got[q.id] = function () { var ch = qd.querySelector('input:checked'); return ch ? { value: ch.value, note: q.kind === 'yes_no' ? why.value : '' } : null; };
+          } else {
+            var ta = el('textarea'); ta.placeholder = 'Optional'; ta.value = prev.value || ''; qd.appendChild(ta);
+            got[q.id] = function () { return ta.value.trim() ? { value: ta.value } : null; };
+          }
+          c.appendChild(qd);
+        });
+        var sr = el('div', 'row'), sb = el('button', 'btn', rd.answered ? 'Update my answers' : 'Send my answers'); sb.type = 'button';
+        var sm = el('span', rd.answered ? 'done' : 'meta', rd.answered ? 'Thank you — you answered for this version.' : '');
+        sb.onclick = function () {
+          var answers = {};
+          Object.keys(got).forEach(function (k) { var v = got[k](); if (v) answers[k] = v; });
+          if (!Object.keys(answers).length) { sm.className = 'err'; sm.textContent = 'Answer at least one question.'; return; }
+          sb.disabled = true;
+          fetch(BASE + '/rounds/' + encodeURIComponent(rd.goalId) + '/answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deliveryKey: rd.deliveryKey, answers: answers }) })
+            .then(function (r) { return r.json().then(function (x) { if (!r.ok) throw new Error(x.error || 'not sent'); return x; }); })
+            .then(function (x) { sb.disabled = false; sm.className = 'done'; sm.textContent = 'Thank you — sent.' + (x.reported ? ' What did not work went to the team as feedback; you will see it under Your items.' : ''); load(); })
+            .catch(function (e) { sb.disabled = false; sm.className = 'err'; sm.textContent = e.message; });
+        };
+        sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr);
+        box.appendChild(c);
+      });
+    }).catch(function () {});
+  }
+  loadRounds();
   function loadPreviews() {
     fetch(BASE + '/previews').then(function (r) { return r.json(); }).then(function (j) {
       var ps = (j.previews || []).filter(function (p) { return /^https?:/.test(p.link); });

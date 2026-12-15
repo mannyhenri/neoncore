@@ -40,7 +40,20 @@ export interface TesterGroupView {
   status: 'open' | 'wont_fix' | 'closed'; note: string; createdAt: string; statusNow: TesterStatus; statusWords: string; count: number; pilotPhase: string;
   /** While testers are asked to check the fix: who said it works, who says it is still broken, who has not said. */
   checks?: { confirmed: number; stillBroken: number; waiting: number };
+  /** Why testers hit it, as the classifier judged ('' = not said). */
+  cause?: '' | 'defect' | 'usage' | 'unclear'; causeReason?: string;
+  /** How many testers hit it; for one, how many others did the same thing fine. */
+  reach?: { testers: number; spread: 'single' | 'several'; othersFine: number; answered: number };
 }
+
+export type QuestionKind = 'yes_no' | 'rating' | 'text';
+export interface BriefQuestion { id: string; text: string; kind: QuestionKind; criterionId: string }
+export interface TesterBrief { goalId: string; source: 'criteria' | 'cartridge' | 'owner'; intro: string; steps: string[]; questions: BriefQuestion[]; error: string; updatedAt: string }
+export interface QuestionSummary { id: string; text: string; kind: QuestionKind; yes: number; no: number; unsure: number; average: number | null; said: { tester: string; value: string; note: string }[] }
+export interface RoundSummary { deliveryKey: string; version: string; current: boolean; testers: number; questions: QuestionSummary[] }
+/** A feature that reached the testers: how to test it, what they are asked, and how they answered, per round. */
+export interface TesterRoundView { goalId: string; feature: string; brief: TesterBrief; writing: boolean; rounds: RoundSummary[] }
+export interface BriefInput { intro: string; steps: string[]; questions: { text: string; kind: QuestionKind; criterionId?: string }[] }
 
 export interface PreviewRecipe { command: string; setup: string; dir: string; path: string; waitSec: number; backendUrl: string }
 
@@ -81,6 +94,7 @@ export interface TesterView {
   testers?: { id: string; name: string; link: string; revokedAt: string | null; items: number; createdAt: string }[];
   groups?: TesterGroupView[];
   items?: TesterItem[];
+  rounds?: TesterRoundView[];
 }
 
 export const testerApi = {
@@ -97,6 +111,8 @@ export const testerApi = {
   plan: (groupId: string, kind?: 'bug' | 'change') => request<TesterView>(`/groups/${groupId}/plan`, post(kind ? { kind } : {})),
   close: (groupId: string, how: 'wont_fix' | 'closed' | 'open', note: string) => request<TesterView>(`/groups/${groupId}/close`, post({ how, note })),
   screenshotUrl: (feedbackId: string) => `${BASE}/feedback/${feedbackId}/screenshot`,
+  saveBrief: (goalId: string, brief: BriefInput) => request<TesterBrief>(`/briefs/${goalId}`, { method: 'PUT', body: JSON.stringify(brief) }),
+  rewriteBrief: (goalId: string) => request<TesterBrief>(`/briefs/${goalId}/rewrite`, post()),
   tunnel: () => request<TunnelStatus>('/tunnel'),
   startPreview: (projectId: string, branch: string, featureName: string) => request<PreviewView>(`/projects/${projectId}/previews`, post({ branch, featureName })),
   stopPreview: (id: string) => request<PreviewView>(`/previews/${id}/stop`, post()),
