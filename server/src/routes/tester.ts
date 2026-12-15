@@ -16,6 +16,7 @@ import {
   TesterError, enableTesting, getTesterProject, updateTesterProject, revokeProjectKey, projectByKey, addTester, revokeTester,
   listTesters, testerByToken, createFeedback, getFeedback, listFeedback, feedbackOfTester, messagesOf, addMessage, screenshotPath,
   normaliseOrigin, same, type Feedback, type TesterProject,
+  feedbackOfGroup,
 } from '../lib/tester/store.js';
 import {
   getGroup, listGroups, itemStatus, groupStatus, STATUS_WORDS, planGroup, closeGroup, regroup, setGroup, feedbackOfGroupCount, plannerFor,
@@ -28,12 +29,14 @@ import { getServerBaseUrl } from '../lib/server-url.js';
 import { rotateFleetToken, presentsFleetToken, getFleetToken } from '../lib/auth.js';
 import { asyncRoute } from '../lib/async-route.js';
 import { getPilot } from '../lib/goal-pilot.js';
+import { deliveryForGoal, deliveryLink } from '../lib/tester/deliveries.js';
+import { checkFix } from '../lib/tester/checks.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
-import { updateFor, latestInstallers, releaseFilePath, listReleases, getRelease, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
+import { updateFor, latestInstallers, releaseFilePath, listReleases, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
 import { requestBuild } from '../lib/tester/builds.js';
 import { buildsAnything } from '../lib/tester/build-settings.js';
-import { startSession, getSession, listSessions, frameOf, sendInput, endSession, simFeedback, simTools } from '../lib/tester/sims.js';
+import { startSession, getSession, listSessions, frameOf, sendInput, endSession, simFeedback, simTools, sessionBuild, previewPhones } from '../lib/tester/sims.js';
 import { simPage } from '../lib/tester/sim-page.js';
 
 /** A path parameter as one string (Express types allow a list). */
@@ -156,8 +159,15 @@ export function publicItem(f: Feedback, token = '') {
     id: f.id, note: f.note, url: f.url, createdAt: f.createdAt, status, statusWords: STATUS_WORDS[status],
     title: g && g.kind !== 'noise' ? g.title : f.note.slice(0, 60),
     ownerNote: g && (status === 'wont_fix' || status === 'answered') ? g.note : '',
-    /** "Fixed — try it": the live preview of the feature that fixed it. */
-    tryIt: g?.goalId ? (() => { const pv = previewForGoal(g.goalId); const p = pv ? getTesterProject(pv.projectId) : null; return pv && p ? previewLink(pv, p, token) : ''; })() : '',
+    /** "Fixed — please check": exactly the delivery that has the fix (else the live preview of its feature). */
+    tryIt: g?.goalId ? (() => {
+      const d = deliveryForGoal(g.projectId, g.goalId);
+      const p = getTesterProject(g.projectId);
+      if (d && p) return deliveryLink(d, g.projectId, token, personalUrl(p.key, token));
+      const pv = previewForGoal(g.goalId); const pp = pv ? getTesterProject(pv.projectId) : null; return pv && pp ? previewLink(pv, pp, token) : '';
+    })() : '',
+    /** The version to check, while it waits for their answer. */
+    checkVersion: status === 'to_check' && g ? deliveryForGoal(g.projectId, g.goalId)?.version ?? '' : '',
     messages: messagesOf(f.id).map((m) => ({ author: m.author, text: m.text, createdAt: m.createdAt })),
   };
 }
@@ -166,6 +176,17 @@ testerPublicRouter.get('/:key/p/:token/items', (req: KeyedRequest, res) => {
   const t = personal(req);
   if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
   res.json({ items: feedbackOfTester(t.id).map((f) => publicItem(f, param(req, 'token'))) });
+});
+
+/** "Works now" / "Still broken" about the fix that reached them (lib/tester/checks.ts). */
+testerPublicRouter.post('/:key/p/:token/items/:id/check', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  if (req.testerProject!.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
+  const f = getFeedback(param(req, 'id'));
+  if (!f || f.testerId !== t.id) { res.status(404).json({ error: 'item not found' }); return; }
+  if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
+  try { res.json(checkFix(f.id, t.id, req.body?.verdict, req.body?.note)); } catch (err) { fail(res, err); }
 });
 
 testerPublicRouter.post('/:key/p/:token/feedback', (req: KeyedRequest, res) => {
@@ -262,7 +283,8 @@ testerPublicRouter.post('/:key/p/:token/phones', asyncRoute(async (req: KeyedReq
   if (!platform) { res.status(400).json({ error: 'platform is ios or android' }); return; }
   if (rateLimited(`phones:${t.id}`, 20)) { res.status(429).json({ error: 'too many phones in the last hour' }); return; }
   try {
-    const s = await startSession(req.testerProject!.projectId, t.id, platform);
+    const previewId = typeof req.body?.previewId === 'string' ? req.body.previewId : '';
+    const s = await startSession(req.testerProject!.projectId, t.id, platform, previewId ? { previewId } : {});
     res.status(201).json({ id: s.id, status: s.status, page: sessionBase(req.testerProject!, param(req, 'token'), s.id) });
   } catch (err) { fail(res, err); }
 }));
@@ -279,8 +301,8 @@ testerPublicRouter.get('/:key/p/:token/phones/:id', (req: KeyedRequest, res) => 
 testerPublicRouter.get('/:key/p/:token/phones/:id/status', (req: KeyedRequest, res) => {
   const x = sessionOf(req);
   if (!x) { res.status(404).json({ error: 'session not found' }); return; }
-  const rel = getRelease(x.s.releaseId);
-  res.json({ status: x.s.status, error: x.s.error, deviceName: x.s.deviceName, platform: x.s.platform, version: rel?.version ?? '', feature: rel?.featureName ?? '' });
+  const b = sessionBuild(x.s);
+  res.json({ status: x.s.status, error: x.s.error, deviceName: x.s.deviceName, platform: x.s.platform, version: b.version, feature: b.feature, kind: b.kind });
 });
 
 testerPublicRouter.get('/:key/p/:token/phones/:id/frame.jpg', asyncRoute(async (req: KeyedRequest, res) => {
@@ -315,7 +337,7 @@ testerPublicRouter.post('/:key/p/:token/phones/:id/feedback', asyncRoute(async (
 
 /** What a tester sees of a preview. */
 export function publicPreview(pv: Preview, p: TesterProject, token: string) {
-  return { id: pv.id, feature: pv.featureName, changes: pv.changes, builtAt: pv.updatedAt, link: previewLink(pv, p, token) };
+  return { id: pv.id, feature: pv.featureName, changes: pv.changes, builtAt: pv.updatedAt, link: previewLink(pv, p, token), phones: previewPhones(p.projectId) };
 }
 
 testerPublicRouter.get('/:key/p/:token/previews', (req: KeyedRequest, res) => {
@@ -345,7 +367,11 @@ export function projectView(projectId: string) {
   const items = listFeedback(projectId, 500);
   const groups = listGroups(projectId).map((g) => {
     const pilot = g.pilotId ? getPilot(g.pilotId) : null;
-    return { ...g, statusNow: groupStatus(g), statusWords: STATUS_WORDS[groupStatus(g)], count: feedbackOfGroupCount(g.id), pilotPhase: pilot?.phase ?? '' };
+    const st = groupStatus(g);
+    // "Please check": who said it works, who says it is still broken, who has not said.
+    const its = st === 'to_check' ? feedbackOfGroup(g.id).map((f) => itemStatus(f)) : [];
+    const checks = { confirmed: its.filter((x) => x === 'fixed').length, stillBroken: its.filter((x) => x === 'with_team').length, waiting: its.filter((x) => x === 'to_check').length };
+    return { ...g, statusNow: st, statusWords: STATUS_WORDS[st], count: feedbackOfGroupCount(g.id), pilotPhase: pilot?.phase ?? '', checks };
   });
   return {
     enabled: !p.revokedAt, project: p, base: testerBase(), tunnel,

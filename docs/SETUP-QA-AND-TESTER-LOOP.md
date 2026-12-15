@@ -6,7 +6,8 @@ Everything needed to go from a fresh NeonCore to:
 - **The tester loop**: people outside your network try the app and send feedback from inside it. Each piece of feedback becomes a plan you approve with one tap.
 - **Previews** (Stage 2): each finished feature runs as its own link that testers can open.
 - **Tester builds** (Stage 3): the hub Mac builds each finished feature itself — no CI, nothing billed. Desktop apps install once and update themselves; Android testers download the .apk; iPhone testers get it through TestFlight.
-- **Phones in the browser** (Stage 3B): testers use a real iPhone simulator or Android emulator running on the hub, from their browser, and send feedback from beside it.
+- **Phones in the browser** (Stage 3B): testers use a real iPhone simulator or Android emulator running on the hub, from their browser, and send feedback from beside it. Web apps open in the phone's browser; native apps run their newest build.
+- **"Fixed — please check"**: a fix is called fixed only after it reaches the testers. Each tester confirms it works, or says it's still broken, which sends it straight back to be fixed.
 
 Do the parts in order. Each one ends with a **Check** that proves it works before you move on.
 The QA parts (0–2) work without the tester loop. The tester loop (3–9) needs part 0.
@@ -22,8 +23,9 @@ The QA parts (0–2) work without the tester loop. The tester loop (3–9) needs
 | 6 | The hub, and linking your other Macs | more than one Mac |
 | 7 | Previews | web apps / web UIs |
 | 8 | Tester builds on the hub: desktop, Android, TestFlight | desktop and mobile apps |
-| 9 | Phones in the browser: iPhone simulator, Android emulator | mobile apps |
-| 10 | Checking all of it end to end | — |
+| 9 | Phones in the browser: iPhone simulator, Android emulator | mobile experience (web or native) |
+| 10 | "Fixed — please check": testers confirm each fix | closing the loop |
+| 11 | Test it yourself, start to finish | — |
 
 ---
 
@@ -342,16 +344,18 @@ When a platform fails, the others still ship. The release says which one failed 
 
 ## 9 · Phones in the browser (iPhone simulator, Android emulator)
 
-Testers press **Try it on an iPhone / Android** on their page. The hub then:
+A tester tests the mobile experience from their own browser, on any computer. The phone is a real iPhone simulator or Android emulator running on the hub. The hub:
 
 - boots a fresh simulator or emulator;
-- installs the newest build, then launches it;
+- opens what is being tested:
+  - **Web app:** every preview on the tester page has **Try on an iPhone** / **Try on Android**. The phone opens that preview in Safari or Chrome. No build is needed; the preview's own Feedback button works inside it too.
+  - **Native app:** **Try it on an iPhone / Android** installs and launches the newest simulator build or `.apk` (part 8).
 - streams its screen to their browser at about 2–4 frames a second (enough to test flows; this is not a game stream).
 
 Testers can:
 
 - click to tap, drag to swipe, type, and press Home or Back;
-- send feedback with **Send feedback** next to the phone. **What the phone shows is attached**, along with the build and its feature.
+- send feedback with **Send feedback** next to the phone. **What the phone shows is attached**, along with the build (or the preview's commit) and its feature.
 
 From there it follows the same loop as any feedback: it is grouped on that feature and becomes a plan you approve with one tap.
 
@@ -367,14 +371,15 @@ It runs on the hub, so it's free. The limits that come with that:
 - Xcode, with an iOS simulator runtime (Xcode → Settings → Components).
 - **For taps and typing:** install **AXe** (`brew install cameroncooke/axe/axe`) or Meta's **idb**. `simctl` can't tap. Without either, the iPhone is *view-only*: testers can look and send feedback, and the panel says so.
 - In **iPhone simulator in the browser**:
-  - **Simulator build command:** it must leave a *simulator* `.app` in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/`. A simulator build needs no signing. It must be built for this Mac's chip; an Intel Mac runs `x86_64` simulator apps.
+  - **Simulator build command** (native apps only; leave it blank for a web app): it must leave a *simulator* `.app` in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/`. A simulator build needs no signing. It must be built for this Mac's chip; an Intel Mac runs `x86_64` simulator apps.
   - **Simulator:** e.g. `iPhone 16 Pro`, from `xcrun simctl list devicetypes`. NeonCore uses the newest iOS runtime that runs it.
 
 ### 9.2 Android emulator
 
 - The Android SDK with the emulator, at `~/Library/Android/sdk`, or set `ANDROID_HOME`.
 - One **Android Virtual Device**, made in Android Studio → Device Manager.
-- Turn on **Android emulator in the browser** and pick the AVD. It runs the Android `.apk` from part 8.2, so turn that on too.
+- Turn on **Android emulator in the browser** and pick the AVD. For a web app that is all. For a native app it runs the Android `.apk` from part 8.2, so turn that on too.
+- Chrome's welcome screens are skipped automatically. The phone reaches the preview on this Mac at `10.0.2.2`.
 - Each session starts the AVD *read-only*, so several can run from one AVD and nothing a tester does is kept.
 
 **Check (part 9):**
@@ -384,31 +389,95 @@ cd server && npx tsx scripts/check-phones.ts \
   --ios path/to/App.app --android path/to/app.apk --avd Pixel_9 --tap 0.5,0.5
 ```
 
-This boots each phone with your app, saves a frame, taps and types, saves another frame, and shuts it down. It uses a throwaway database. The frames are saved to a folder it prints; open them. Then, from a tester link: **Try it on Android** → the app appears in about a minute → tap something → **Send feedback** → the item shows up under Feedback with the phone's screenshot, the build and the feature.
+For a web app, give the address this Mac sees instead:
+
+```bash
+cd server && npx tsx scripts/check-phones.ts --url http://localhost:8188/studio/ --ios-web --android-web --avd Pixel_9
+```
+
+This boots each phone with your app, saves a frame, taps and types, saves another frame, and shuts it down. It uses a throwaway database. The frames are saved to a folder it prints; open them. Then, from a tester link: **Try on Android** on a preview → the app appears in about a minute → tap something → **Send feedback** → the item shows up under Feedback with the phone's screenshot, the build and the feature.
+
+A fresh iPhone simulator may show an Apple notice ("Ready for Apple Intelligence") over the top for a few seconds; it goes away by itself.
 
 ---
 
-## 10 · End to end
+## 10 · "Fixed — please check"
 
-| # | Do | Expect |
-|---|---|---|
-| 1 | Finish a feature with acceptance criteria | Its QA runs once; the chip shows each criterion with a screenshot |
-| 2 | Finish an epic (or a feature in no epic) | QA → Epic QA: a run with every locked test + the QA command |
-| 3 | Cancel a run in QA → Runs | *Cancelled*; nothing marked failed; no fix loop |
-| 4 | Open a tester link from your phone (off Wi-Fi) | Their page loads through the tunnel |
-| 5 | Send feedback with a screenshot from the app | It arrives grouped, with URL, build and screenshot; **Plan** → approve with one tap |
-| 6 | Finish a feature (web) | Tester page: **Try it** → the preview |
-| 7 | Finish a feature (desktop) | A build turns ready on the hub; the installed app offers the update |
-| 8 | Finish a feature (mobile) | Android .apk and iPhone TestFlight on the tester page; **Try it on an iPhone / Android** opens a phone in the browser |
-| 9 | Send feedback from a phone in the browser | It arrives with the phone's screen, the build and the feature, grouped on that feature |
+A tester's item is not called *Fixed* just because the work finished. What their page shows:
+
+| The fix… | The tester sees |
+|---|---|
+| is planned / being built | *Being planned* / *Being built* |
+| is done, and the project gives testers nothing to try (no previews, no builds) | *Fixed* |
+| is done, but no preview or build made **after** it exists yet | *Fixed — coming in the next build* |
+| is in a preview or build | *Fixed — please check*, naming the version, with **Try the fix**, **Works now** and **Still broken** |
+
+What their answer does:
+
+- **Works now:** their item is *Fixed*. It counts only for them, so other testers of the same problem are still asked.
+- **Still broken** (they must say what they see): their words go into the thread, and the feature is reopened and **sent back to be fixed at once, with no approval**. This is the same fix loop as a failed QA check. When the new fix reaches them, they're asked again.
+- **No answer for 7 days:** counts as fixed.
+
+The owner sees, on each group in **Testers → Feedback**, how many testers say it works, how many say it's still broken, and how many haven't checked.
+
+The fix loop stops after **2** automatic fixes, for QA and testers alike. After that the item reads *Still broken — with the team*, and the feature shows "your call".
+
+---
+
+## 11 · Test it yourself, start to finish
+
+Use Studio, or any web app with a preview recipe. You need two browsers: yours (the owner, the NeonCore dashboard) and a **private window or another device** (the tester). Allow about an hour, most of it waiting for builds.
+
+**Before you start**
+
+1. NeonCore is running on the hub, and the tunnel is on (part 4). Your phone off Wi-Fi can open `https://<tunnel>/api/health`.
+2. Studio → **Testers**: testing is on, the preview recipe is set (part 7), and under **Builds & phones** both **iPhone simulator in the browser** and **Android emulator in the browser** are on, with an AVD picked. The line next to Save says what is ready. *iPhone: view-only* means AXe is not installed yet (part 9.1).
+3. Add a tester called "Me (test)". Copy their link.
+
+**A · QA takes over by itself**
+
+4. Finish a feature that has acceptance criteria (or mark one done).
+   - **Expect:** QA starts within a minute (QA → Runs).
+   - If a check fails, the feature goes back to *active*, and a "Fix what Browser QA found" stage starts on its own. Nothing waits for you.
+
+**B · A tester reports a problem**
+
+5. In the tester window, open the link. Under **Previews**, the finished feature has **Try it**, **Try on an iPhone** and **Try on Android**.
+6. Press **Try on Android**.
+   - **Expect:** "Starting…", and then in about a minute Studio on an Android phone, in that browser tab. Tap around; type into a field.
+7. Write a note in **Send feedback** next to the phone ("the gallery count is wrong on a phone"), and send it.
+   - **Expect:** in your dashboard → Testers → Feedback, it arrives within a minute, sorted into a group, with the phone's screenshot, the preview's commit and the feature.
+8. The group becomes a fix plan in **Needs you**. Approve it with one tap. That is the only approval in the loop.
+
+**C · The fix comes back to the tester**
+
+9. While it's being built, the tester's page says *Being built*. When the work is done: *Fixed — coming in the next build*. When the new preview is live: ***Fixed — please check*** with the version.
+10. Press **Try the fix** (or **Try on Android** on the new preview) and check it.
+    - Press **Still broken** and say what you see.
+      - **Expect:** the feature reopens and a fix stage starts at once. The page says *Being built* again, and when the next preview is live it asks again.
+    - Then press **Works now**.
+      - **Expect:** the tester's item says *Fixed*. Your group shows "1 say it works".
+
+**D · Off your network**
+
+11. Repeat step 6 from your phone on mobile data. The tester page, the preview and the phone in the browser all come through the tunnel.
+
+If any step doesn't do what it says, the place to look:
+
+| Step | Where |
+|---|---|
+| 4 | QA → Runs, and the feature's pipeline |
+| 6 | Testers → Builds & phones → *Phones in use* (the error is there), or the tools line next to Save |
+| 7 | Testers → Feedback → *Being sorted* (the cartridge that sorts it must be running) |
+| 9 | Testers → Previews (did a preview start after the fix finished?) |
 
 Automated checks for all of this:
 
 ```bash
 cd server && NODE_ENV=test node --import tsx --test \
-  test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts \
-  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts
-cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx
+  test/qa-cancel.test.ts test/epic-acceptance.test.ts test/qa-feature-link.test.ts test/qa-fix-loop.test.ts \
+  test/tester-loop.test.ts test/tester-previews.test.ts test/tester-builds.test.ts test/tester-phones.test.ts test/tester-checks.test.ts
+cd dashboard && npx vitest run src/components/qa src/components/__tests__/TestersBuilds.test.tsx src/components/__tests__/TestersChecks.test.tsx
 ```
 
 ## Where things live

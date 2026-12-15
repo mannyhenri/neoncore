@@ -53,14 +53,14 @@ db.prepare(`INSERT INTO goals (id, name, project_id, status, created_at, updated
 
 // ── the fake device driver ──────────────────────────────────────────────────────────────
 let tools: SimTools = { ios: { ok: true, input: 'axe', why: '' }, android: { ok: true, avds: ['Pixel_9'], why: '' } };
-const started: { platform: string; appPath: string; port: number }[] = [];
+const started: { platform: string; appPath: string; url: string; port: number }[] = [];
 const stopped: string[] = [];
 const inputs: SimInput[] = [];
 let frames = 0; let viewOnly = false; let orphanPorts: number[] | null = null;
 const fake: SimDriver = {
   tools: async () => tools,
   async start(platform, o) {
-    started.push({ platform, appPath: o.appPath, port: o.port });
+    started.push({ platform, appPath: o.appPath, url: o.url ?? '', port: o.port });
     await new Promise((r) => setTimeout(r, 20));
     return platform === 'ios'
       ? { device: `UDID-${o.sessionId.slice(0, 4)}`, name: 'iPhone 16 Pro · iOS 18.0', width: 1206, height: 2622, scale: 3, port: 0 }
@@ -240,4 +240,69 @@ test('8 · the page; Android text escaping; the owner sees the sessions', async 
   assert.equal(adbText('a b&c'), 'a%sb\\&c');
   const list = await fetch(`${base}/api/tester/projects/${P}/phones`, { headers: { Authorization: `Bearer ${process.env.NEONCORE_FLEET_TOKEN ?? 'dev-token'}` } });
   assert.ok(((await list.json()) as unknown[]).length >= 4);
+});
+
+// ── phones for WEB apps: the feature's preview, in the phone's own browser ───────────────────
+function livePreview(goal = 'g-export', feature = 'Export to PDF') {
+  const id = `pv-${Math.random().toString(36).slice(2, 10)}`;
+  const t = new Date().toISOString();
+  db.prepare(`INSERT INTO tester_previews (id, project_id, slug, feature_name, feature_goal_id, repo_path, branch, commit_sha, source_machine, changes, worktree, data_dir, port, gateway_port, status, public_url, created_at, updated_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, '/r', 'feature/x', 'deadbeefcafe', 'hub', '', '', '', 4100, 4101, 'live', 'https://pv.example.com', ?, ?, ?)`)
+    .run(id, P, id, feature, goal, t, t, new Date(Date.now() + 86_400_000).toISOString());
+  return id;
+}
+
+test('W1 · a preview offers phones; each opens the preview in the phone browser, at an address that phone reaches', async () => {
+  resetRateLimits();
+  started.length = 0;
+  updateTesterProject(P, { recipe: { path: '/app' } });
+  const pv = livePreview();
+  const list = await call('GET', `${t(DANA)}/previews`);
+  const mine = list.json.previews.find((x: { id: string }) => x.id === pv);
+  assert.deepEqual(mine.phones, ['ios', 'android'], 'phones turned on for the project → offered on every preview');
+
+  const i = await call('POST', `${t(DANA)}/phones`, { platform: 'ios', previewId: pv });
+  assert.equal(i.status, 201, i.text);
+  await sessionSettled(i.json.id);
+  const a = await call('POST', `${t(DANA)}/phones`, { platform: 'android', previewId: pv });
+  await sessionSettled(a.json.id);
+  const [ios, and] = started.slice(-2);
+  assert.equal(ios.appPath, '');
+  assert.match(ios.url, new RegExp(`^http://127\\.0\\.0\\.1:4101/app\\?nc_key=${KEY}&nc_tester=${DANA}$`), 'the iPhone simulator shares the Mac\'s localhost');
+  assert.match(and.url, new RegExp(`^http://10\\.0\\.2\\.2:4101/app\\?nc_key=${KEY}&nc_tester=${DANA}$`), 'the emulator reaches the Mac at 10.0.2.2');
+  const s = await call('GET', `${t(DANA)}/phones/${a.json.id}/status`);
+  assert.deepEqual([s.json.status, s.json.version, s.json.feature], ['live', 'deadbee', 'Export to PDF']);
+  assert.equal((await call('POST', `${t(DANA)}/phones`, { platform: 'android', previewId: pv })).json.id, a.json.id, 'same preview → same phone');
+  for (const id of [i.json.id, a.json.id]) await call('POST', `${t(DANA)}/phones/${id}/end`);
+});
+
+test('W2 · feedback from a phone running a preview is tied to that preview\'s feature and commit', async () => {
+  resetRateLimits();
+  const pv = livePreview();
+  const a = await call('POST', `${t(EVE)}/phones`, { platform: 'android', previewId: pv });
+  await sessionSettled(a.json.id);
+  const r = await call('POST', `${t(EVE)}/phones/${a.json.id}/feedback`, { note: 'The export button is cut off on a phone' });
+  assert.equal(r.status, 201, r.text);
+  const f = getFeedback(r.json.id)!;
+  assert.equal(f.feature, 'g-export');
+  assert.equal(f.build, 'deadbee');
+  assert.match(f.url, /^simulator:\/\/android\/preview\//);
+  assert.ok(f.screenshot);
+  await call('POST', `${t(EVE)}/phones/${a.json.id}/end`);
+});
+
+test('W3 · refused: a stopped preview, another project\'s preview, phones turned off', async () => {
+  resetRateLimits();
+  const pv = livePreview();
+  db.prepare(`UPDATE tester_previews SET status = 'stopped' WHERE id = ?`).run(pv);
+  assert.equal((await call('POST', `${t(DANA)}/phones`, { platform: 'ios', previewId: pv })).status, 404);
+  const other = livePreview();
+  db.prepare(`UPDATE tester_previews SET project_id = 'someone-else' WHERE id = ?`).run(other);
+  assert.equal((await call('POST', `${t(DANA)}/phones`, { platform: 'ios', previewId: other })).status, 404);
+  const ok = livePreview();
+  updateTesterProject(P, { builds: { sims: { ios: false } } });
+  assert.equal((await call('POST', `${t(DANA)}/phones`, { platform: 'ios', previewId: ok })).status, 404, 'phones not turned on for iPhone');
+  const list = await call('GET', `${t(DANA)}/previews`);
+  assert.deepEqual(list.json.previews.find((x: { id: string }) => x.id === ok).phones, ['android']);
+  updateTesterProject(P, { builds: { sims: { ios: true } } });
 });

@@ -11,6 +11,11 @@
  * pilot phase (planned → building → fixed), the owner's word (won't fix, answered), and the item's
  * thread (needs info while the owner's question is the last word). A status that was only an event
  * could be missed; this one is right whenever the page is opened.
+ *
+ * "FIXED" MEANS IT REACHED THEM (lib/tester/deliveries.ts, checks.ts). When the project gives testers
+ * previews or builds, a finished fix reads "coming in the next build" until a delivery made after it
+ * exists, then "please check" — the tester answers Works now (final) or Still broken (the feature is
+ * reopened and fixed again, no approval), and 7 days without an answer counts as fixed.
  */
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
@@ -25,6 +30,7 @@ import {
   TesterError, nowIso, getTesterProject, feedbackOfGroup, getFeedback, setFeedback, messagesOf, screenshotPath,
   type Classification, type Feedback,
 } from './store.js';
+import { deliversToTesters, deliveryForGoal } from './deliveries.js';
 
 export type GroupKind = Classification['kind'];
 export type GroupStatus = 'open' | 'wont_fix' | 'closed';
@@ -50,13 +56,18 @@ export function listGroups(projectId: string): TesterGroup[] {
 
 // ── what the tester sees ─────────────────────────────────────────────────────────────────
 
-export type TesterStatus = 'received' | 'planned' | 'building' | 'fixed' | 'wont_fix' | 'needs_info' | 'answered';
+export type TesterStatus = 'received' | 'planned' | 'building' | 'shipping' | 'to_check' | 'with_team' | 'fixed' | 'wont_fix' | 'needs_info' | 'answered';
+/** Unanswered "please check" for this long counts as fixed. */
+export const CHECK_DAYS = 7;
 export const FINAL_STATUSES: ReadonlySet<TesterStatus> = new Set(['fixed', 'wont_fix', 'answered']);
 
 export const STATUS_WORDS: Record<TesterStatus, string> = {
   received: 'Received',
   planned: 'Being planned',
   building: 'Being built',
+  shipping: 'Fixed — coming in the next build',
+  to_check: 'Fixed — please check',
+  with_team: 'Still broken — with the team',
   fixed: 'Fixed',
   wont_fix: 'Won\'t fix',
   needs_info: 'Needs more from you',
@@ -76,7 +87,11 @@ export function statusFromPhase(phase: PilotPhase | undefined): TesterStatus | n
 export function groupStatus(g: TesterGroup): TesterStatus {
   if (g.status === 'wont_fix') return 'wont_fix';
   if (g.status === 'closed') return g.pilotId ? 'fixed' : 'answered';
-  if (g.pilotId) return statusFromPhase(getPilot(g.pilotId)?.phase) ?? 'planned';
+  if (g.pilotId) {
+    const s = statusFromPhase(getPilot(g.pilotId)?.phase) ?? 'planned';
+    if (s !== 'fixed' || !deliversToTesters(getTesterProject(g.projectId))) return s;
+    return deliveryForGoal(g.projectId, g.goalId) ? 'to_check' : 'shipping';
+  }
   return 'received';
 }
 
@@ -85,6 +100,14 @@ export function itemStatus(f: Feedback): TesterStatus {
   const g = f.groupId ? getGroup(f.groupId) : null;
   const base = g ? groupStatus(g) : 'received';
   if (FINAL_STATUSES.has(base)) return base;
+  if (base === 'to_check' && g) {
+    const d = deliveryForGoal(g.projectId, g.goalId)!;
+    if (f.checkState === 'confirmed') return 'fixed';
+    // Still broken in what reached them: it is with the team until something newer does.
+    if (f.checkState === 'still_broken' && f.checkedDelivery === d.key) return 'with_team';
+    if (Date.now() - Date.parse(d.at) > CHECK_DAYS * 86_400_000) return 'fixed';
+    return 'to_check';
+  }
   const thread = messagesOf(f.id);
   if (thread.length && thread[thread.length - 1].author === 'owner') return 'needs_info';
   return base;
@@ -97,8 +120,13 @@ export function markClosed(projectId?: string): number {
     : db.prepare(`SELECT * FROM tester_groups`).all()) as Record<string, unknown>[];
   let n = 0;
   for (const g of rows.map(toGroup)) {
-    if (!FINAL_STATUSES.has(groupStatus(g))) continue;
-    n += db.prepare(`UPDATE tester_feedback SET closed_at = ? WHERE group_id = ? AND closed_at IS NULL`).run(nowIso(), g.id).changes;
+    const gs = groupStatus(g);
+    if (FINAL_STATUSES.has(gs)) { n += db.prepare(`UPDATE tester_feedback SET closed_at = ? WHERE group_id = ? AND closed_at IS NULL`).run(nowIso(), g.id).changes; continue; }
+    if (gs !== 'to_check') continue;
+    // Checked one by one: each tester's "works now" (or a week of silence) closes only their item.
+    for (const f of feedbackOfGroup(g.id)) {
+      if (!f.closedAt && FINAL_STATUSES.has(itemStatus(f))) n += db.prepare(`UPDATE tester_feedback SET closed_at = ? WHERE id = ?`).run(nowIso(), f.id).changes;
+    }
   }
   return n;
 }

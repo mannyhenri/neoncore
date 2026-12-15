@@ -50,7 +50,7 @@ describe('Builds & phones', () => {
     fireEvent.click(screen.getByLabelText('Desktop app (Tauri)'));
     fireEvent.change(screen.getByLabelText('App folder (holds src-tauri)'), { target: { value: 'apps/desk' } });
     fireEvent.change(screen.getByLabelText(/Updater signing key/), { target: { value: '~/.tauri/t.key' } });
-    fireEvent.click(screen.getByLabelText('Android emulator in the browser (runs the Android .apk)'));
+    fireEvent.click(screen.getByLabelText('Android emulator in the browser'));
     await screen.findByRole('option', { name: 'Pixel_9_Pro_XL' });
     fireEvent.change(screen.getByLabelText('Android Virtual Device'), { target: { value: 'Pixel_9_Pro_XL' } });
     fireEvent.click(screen.getByLabelText('iPhone simulator in the browser'));

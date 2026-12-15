@@ -2233,5 +2233,15 @@ for (const [col, def] of [
 ] as const) {
   try { db.exec(`ALTER TABLE tester_releases ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
 }
+// "Fixed — please check" (lib/tester/checks.ts): what THIS tester said about the fix that reached them.
+for (const [col, def] of [
+  ['check_state', "TEXT NOT NULL DEFAULT ''"],        // '' | confirmed | still_broken
+  ['checked_delivery', "TEXT NOT NULL DEFAULT ''"],   // the preview/build they checked ('preview:<id>' | 'release:<id>')
+  ['checked_at', 'TEXT'],
+] as const) {
+  try { db.exec(`ALTER TABLE tester_feedback ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
+}
+// A phone can run a web preview in its own browser instead of a native build.
+try { db.exec(`ALTER TABLE tester_sim_sessions ADD COLUMN preview_id TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
 
 export default db;
