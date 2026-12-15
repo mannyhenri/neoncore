@@ -60,7 +60,8 @@ const templates = () => db.prepare(`SELECT id, name FROM workflows WHERE templat
 
 test('the seeded templates hold routing rules to check (the set is not empty)', () => {
   const withRules = templates().filter((t) => refsByName(t.id).refs.some((r) => r.kind === 'routing'));
-  assert.ok(withRules.length >= 4, `only ${withRules.length} templates carry routing rules`);
+  // 3 since 2026-12-15: rules that only named the step a gate already retries were removed (workflow-lean-gates.test.ts L4).
+  assert.ok(withRules.length >= 3, `only ${withRules.length} templates carry routing rules`);
 });
 
 test('launching a template (/v2/:id/start) keeps every routing target — every seeded template', async () => {

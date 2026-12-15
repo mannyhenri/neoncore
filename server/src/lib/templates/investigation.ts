@@ -53,7 +53,7 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
     step(wfId, s6, 'Verify',
       'Run the full test suite to confirm all fixes are correct and nothing was broken.',
       300, 1230, 'suite',
-      { ...gate('test'), fallbackGate: 'test', routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s5 }], maxCycles: 2 }, [s5]);
+      { ...gate('test'), fallbackGate: 'test', maxCycles: 2 }, [s5]);
 
     step(wfId, s7, 'Notify',
       'System notification: Bug Hunter workflow complete.',
@@ -110,7 +110,6 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
       300, 1000, 'suite',
       {
         ...gate('test'), fallbackGate: 'test',
-        routingRules: [{ id: randomUUID(), condition: 'contains', value: 'STATUS: FAIL', nextStepId: s4 }],
         maxCycles: 3,
         includeDepOutput: true,
       }, [s4]);
@@ -125,7 +124,7 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
   // ── 7. Deep Research ──────────────────────────────────────────────────────
   {
     const wfId = stableId('Deep Research');
-    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID(), s4 = randomUUID(), s5 = randomUUID(), s6 = randomUUID(), s7 = randomUUID();
+    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID(), s4 = randomUUID(), s5 = randomUUID(), s6 = randomUUID(), s6b = randomUUID(), s7 = randomUUID();
     insertWorkflow.run(wfId, 'Deep Research',
       'Set the workflow description to the research subject — it is automatically injected into the first step. Web + local research → synthesis → your review → epic planning → save epic → optional Jira creation → notify.', now);
 
@@ -172,19 +171,33 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
         prompt: 'Save the epic document above as a file in THIS repository.\n\n1. Find the repository root: `git rev-parse --show-toplevel`.\n\n2. Derive a short kebab-case slug from the epic subject (e.g. "mcp-integration", "voice-search", "offline-mode").\n\n3. Write the full epic content to `<repo root>/docs/plans/EPIC-[slug].md`, creating docs/plans/ if it does not exist. If that file already exists, add a numeric suffix (EPIC-[slug]-2.md) rather than overwrite it. Copy the epic content exactly.\n\n4. Confirm with: "✅ Epic saved to docs/plans/EPIC-[slug].md" followed by the absolute path.',
       }, [s4]);
 
-    // Step 6: Create in Jira? — ask user YES/NO, then create epic + tasks if YES
+    // Step 6: Create in Jira? — your call, asked by NeonCore; no agent runs to ask it. No skips the Jira work.
     step(wfId, s6, 'Create in Jira?',
-      'Ask whether to create this epic and all its tasks in Jira. If YES: creates the Jira epic, creates every task linked to it, and saves task files to docs/plans/tasks/ in this repository.',
-      300, 1230, 'claude-code',
+      'Your call: create this epic and all its tasks in Jira, or keep the epic in the repository only.',
+      300, 1230, 'decision',
+      {
+        question: 'Create this epic and all its tasks in Jira?',
+        eli10: 'The epic is saved in docs/plans/. Yes creates the Jira epic, one issue per task, and a task file per issue in docs/plans/tasks/. No finishes with the epic in the repository only.',
+        stakes: 'Creates issues in your Jira project, which other people may see.',
+        options: [
+          { id: 'create', label: 'Create in Jira', description: 'Create the epic, every task, and the task files.' },
+          { id: 'skip', label: 'Skip Jira', description: 'Keep the epic in the repository only.', skip: 'next' },
+        ],
+      }, [s5]);
+
+    // Step 6b: Create in Jira — runs only when you chose Create.
+    step(wfId, s6b, 'Create in Jira',
+      'Create the Jira epic, every task linked to it, and a task file per issue in docs/plans/tasks/.',
+      300, 1345, 'claude-code',
       {
         ...cc('general'),
-        prompt: 'The epic is saved. Ask whether to create it in Jira.\n\n**A — SUMMARIZE** from the Epic Planning output: epic title, total task count, and tasks per phase.\n\n**B — ASK** with AskUserQuestion, exactly:\n"Create this epic and all [N] tasks in Jira?\n\nReply YES to create everything (you can include your Jira project key, e.g. YES GRD).\nReply NO to skip Jira and finish the workflow."\n\n**C — ACT**\nAnything other than YES → output "⏭️ Skipping Jira — epic saved locally only." and stop.\n\nOn YES:\n1. Find the Jira CLI (`jira --version`, `jira-cli --version`, or the project\'s scripts) and the project key (from the reply, or the project\'s Jira config/env).\n2. Create the epic: summary = epic title, description = the Overview section. Note its key (e.g. GRD-500).\n3. Create one issue per task in every phase of the Task Breakdown, linked to the epic: summary = task title, description = task description, labels/story points = Size (S=1, M=3, L=5, XL=8). Note each key.\n4. SAVE TASK FILES — for each created Jira issue, save a task file to `<repo root>/docs/plans/tasks/[ISSUE-KEY].md` (repo root from `git rev-parse --show-toplevel`) using this exact format:\n```\n# [ISSUE-KEY]: [Task ID] - [Title]\n\n## Task Details\n- **Jira:** [ISSUE-KEY]\n- **Branch:** [ISSUE-KEY-lowercase-kebab-title]\n- **Created:** [today\'s date YYYY-MM-DD]\n- **Epic:** [Epic title]\n- **Phase:** [Phase number and name from Task Breakdown]\n- **Size:** [S/M/L/XL]\n- **Dependencies:** [Dependencies from table, or None]\n\n## Description\n[Full description from the Task Breakdown table]\n\n## Acceptance Criteria\n- [ ] [Derive 3-5 acceptance criteria from the description]\n\n## Technical Notes\n[Any relevant technical context from the epic document]\n\n## Progress\n- [ ] Task started\n```\n\n5. OUTPUT a completion report:\n```\n✅ Jira Epic created: [EPIC-KEY] — [Epic Title]\n\nTasks created ([total]):\n| Issue | Phase | Title | Size |\n|-------|-------|-------|------|\n[one row per task]\n\nTask files saved to docs/plans/tasks/\n```',
-      }, [s5]);
+        prompt: 'Create the saved epic in Jira; the person chose to.\n\n1. Find the Jira CLI (`jira --version`, `jira-cli --version`, or the project\'s scripts) and the project key (from the launch prompt, or the project\'s Jira config/env).\n2. Create the epic: summary = epic title, description = the Overview section. Note its key (e.g. GRD-500).\n3. Create one issue per task in every phase of the Task Breakdown, linked to the epic: summary = task title, description = task description, labels/story points = Size (S=1, M=3, L=5, XL=8). Note each key.\n4. SAVE TASK FILES — for each created Jira issue, save a task file to `<repo root>/docs/plans/tasks/[ISSUE-KEY].md` (repo root from `git rev-parse --show-toplevel`) using this exact format:\n```\n# [ISSUE-KEY]: [Task ID] - [Title]\n\n## Task Details\n- **Jira:** [ISSUE-KEY]\n- **Branch:** [ISSUE-KEY-lowercase-kebab-title]\n- **Created:** [today\'s date YYYY-MM-DD]\n- **Epic:** [Epic title]\n- **Phase:** [Phase number and name from Task Breakdown]\n- **Size:** [S/M/L/XL]\n- **Dependencies:** [Dependencies from table, or None]\n\n## Description\n[Full description from the Task Breakdown table]\n\n## Acceptance Criteria\n- [ ] [Derive 3-5 acceptance criteria from the description]\n\n## Technical Notes\n[Any relevant technical context from the epic document]\n\n## Progress\n- [ ] Task started\n```\n\n5. OUTPUT a completion report:\n```\n✅ Jira Epic created: [EPIC-KEY] — [Epic Title]\n\nTasks created ([total]):\n| Issue | Phase | Title | Size |\n|-------|-------|-------|------|\n[one row per task]\n\nTask files saved to docs/plans/tasks/\n```',
+      }, [s6]);
 
     // Step 7: Notify — system notification when research is complete
     step(wfId, s7, 'Notify', 'System notification: Deep Research workflow complete.',
       300, 1460, 'connector',
-      { connectorType: 'system-notify', title: 'Deep Research — Done', message: '{{workflowName}} finished. Your epic is ready in NeonCore.' }, [s6]);
+      { connectorType: 'system-notify', title: 'Deep Research — Done', message: '{{workflowName}} finished. Your epic is ready in NeonCore.' }, [s6b]);
   }
 
   // ── 8. Jira Tasks Validation ──────────────────────────────────────────────
@@ -192,7 +205,7 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
     const wfId = stableId('Jira Tasks Validation');
     const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID();
     insertWorkflow.run(wfId, 'Jira Tasks Validation',
-      'Enter the Jira epic name or key in the launch prompt — each task in the epic is checked against the codebase and transitioned to In QA if requirements are met.', now);
+      'Enter the Jira epic name or key in the launch prompt — each task in the epic is checked against the codebase and moved to Done if it meets its requirements, back to To Do if not.', now);
 
     // Step 1: Fetch all tasks and save to file — output only path + count, not the full dump
     step(wfId, s1, 'Fetch & Save Tasks',
@@ -205,7 +218,7 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
 
     // Step 2: Read tasks from file, validate each, append results to a second file incrementally
     step(wfId, s2, 'Validate & Save Results',
-      'Read the saved tasks file, validate each task against the codebase one by one, append results to a results file as it goes, and transition to "In QA" in Jira when requirements are met.',
+      'Read the saved tasks file, validate each task against the codebase one by one, append results to a results file as it goes, and move it to "Done" in Jira when it meets its requirements, to "To Do" when not.',
       300, 310, 'claude-code',
       {
         ...cc('reviewer'),
