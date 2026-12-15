@@ -19,6 +19,18 @@ export type QaAction =
 /** A role's login, as the NAMES of the environment variables that hold it — never the values. */
 export interface QaCredentialEnv { user: string; pass: string }
 
+/**
+ * Where a project's target stands. Nobody types a target: a cartridge of the project is asked
+ * where its app runs (server lib/qa/target-setup.ts). The same list as the server's SETUP_STATUSES.
+ */
+export const QA_SETUP_STATUSES = ['waiting', 'asking', 'done', 'none', 'failed'] as const;
+export type QaSetupStatus = (typeof QA_SETUP_STATUSES)[number];
+export interface QaTargetSetup {
+  projectId: string; projectName: string; status: QaSetupStatus; reason: string; targetId: string;
+  /** Asking, and the cartridge is still busy with its own work: the question has not reached it yet. */
+  queued: boolean;
+}
+
 export interface QaTarget {
   id: string;
   projectId: string;

@@ -23,6 +23,7 @@ import { JourneysTab } from './JourneysTab';
 import { TargetSettings, blankTarget } from './TargetSettings';
 import { FeatureQa } from './FeatureQa';
 import { EpicQaSection } from './EpicQaSection';
+import { TargetSetups } from './TargetSetups';
 import { BTN_GHOST, CARD, ErrorNote, INPUT, Loading } from './ui';
 
 /** The tab registry, in order. Tests iterate it. */
@@ -70,6 +71,7 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
     try { setTargets(await api.targets()); } catch (e) { setTargets([]); setError((e as Error).message); }
   }, [api]);
   useEffect(() => { void loadTargets(); }, [loadTargets]);
+  const onTargetFound = useCallback(() => { void loadTargets(); setFeatureTick((n) => n + 1); }, [loadTargets]);
 
   const tid = target?.id ?? '';
   const loadTests = useCallback(async () => { if (tid) try { setTests(await api.tests(tid)); } catch (e) { setTests([]); setError((e as Error).message); } }, [api, tid]);
@@ -117,6 +119,8 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
       {/* Epic QA: every feature's locked tests + the project's QA command, when an epic finishes — no web UI needed. */}
       {!editing && <EpicQaSection />}
       {!editing && <FeatureQa api={api} tick={featureTick} onAddTarget={() => setEditing('new')} />}
+      {/* A project's target is found by one of its cartridges, not typed: who is still being asked. */}
+      {!editing && <TargetSetups api={api} onTarget={onTargetFound} />}
       <div className="flex items-center gap-3 flex-wrap">
         {targets && targets.length > 0 && (
           <select className={`${INPUT} glass-input w-auto min-w-[220px]`} value={target?.id ?? ''} onChange={(e) => setTargetId(e.target.value)} aria-label="Target">
@@ -134,23 +138,30 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
 
   if (targets === undefined) return <div data-qa-page className="space-y-4">{header}<Loading what="targets" /></div>;
 
-  if (editing || targets.length === 0) {
+  const settings = (
+    <TargetSettings
+      key={editing === 'edit' && target ? target.id : 'new'}
+      initial={editing === 'edit' && target ? target : blankTarget()}
+      agents={agents}
+      projects={projects}
+      onSave={saveTarget}
+      onCancel={targets.length > 0 ? () => setEditing(null) : undefined}
+    />
+  );
+  if (editing) return <div data-qa-page className="space-y-4">{header}{settings}</div>;
+
+  // No target yet: NeonCore is finding them (TargetSetups, in the header). The form is the exception.
+  if (targets.length === 0) {
     return (
       <div data-qa-page className="space-y-4">
         {header}
-        {targets.length === 0 && !editing && (
-          <div className={`${CARD} text-[14px] text-gray-300`}>
-            Add the app you want to test: its URL, the hosts the browser may open, and the cartridge that does the AI work. Start with the demo app (<span className="font-mono">eval/qa-demo</span>).
-          </div>
-        )}
-        <TargetSettings
-          key={editing === 'edit' && target ? target.id : 'new'}
-          initial={editing === 'edit' && target ? target : blankTarget()}
-          agents={agents}
-          projects={projects}
-          onSave={saveTarget}
-          onCancel={targets.length > 0 ? () => setEditing(null) : undefined}
-        />
+        <div className={`${CARD} text-[14px] text-gray-300`}>
+          NeonCore finds each project’s target itself: pick a project’s repos and one of its cartridges reads them for where the app runs and how it starts. Nothing to fill in.
+        </div>
+        <details data-qa-target-by-hand className="group">
+          <summary className="cursor-pointer text-[13px] text-gray-400 hover:text-gray-200">Set one up by hand (an app outside a project, or the demo app <span className="font-mono">eval/qa-demo</span>)</summary>
+          <div className="mt-3">{settings}</div>
+        </details>
       </div>
     );
   }

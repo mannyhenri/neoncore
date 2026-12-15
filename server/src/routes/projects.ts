@@ -19,6 +19,7 @@ import { sendCommandToAgent, noChannel, inboxPending, whenInboxSettles } from '.
 import { cartridgeExists } from '../lib/cartridge-exists.js';
 import { deleteProjectCascade } from '../lib/project-delete.js';
 import { cleanQaCommand } from '../lib/qa/epic-qa-store.js';
+import { ensureQaTarget } from '../lib/qa/target-setup.js';
 import '../lib/roadmap.js';   // its migrations add projects.qa_command
 import { checkSettings, saveCheckSettings, SUGGESTED_IGNORE, SUITE_TIMEOUT_DEFAULT_MS } from '../lib/project-checks.js';
 import { RUN_TIMEOUT_MAX_MS } from '../lib/repo-access.js';
@@ -156,6 +157,14 @@ router.get('/:id', (req, res) => {
   res.json({ project: withComputedFields(row), workflows });
 });
 
+/**
+ * Picking a project's repos is all it takes to get its QA target: a cartridge of one of them is
+ * asked where the app runs (lib/qa/target-setup.ts). Never fails the save it rides on.
+ */
+function findQaTarget(projectId: string): void {
+  try { ensureQaTarget(projectId); } catch (err) { console.warn('[qa] finding the project\'s target failed:', err instanceof Error ? err.message : err); }
+}
+
 router.post('/', (req, res) => {
   const { name, description, goalId, primaryRepo, color, cartridges, epicQaGate, planSync } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'name required' });
@@ -181,6 +190,7 @@ router.post('/', (req, res) => {
   if (planSync === false) db.prepare('UPDATE projects SET plan_sync = 0 WHERE id = ?').run(id);
   // A repo that already holds a plan (another computer's, pulled) is loaded straight away.
   if (primaryRepo?.trim() && planSync !== false) syncPlan(id).catch((err) => console.warn('[plan-sync] first sync failed:', err instanceof Error ? err.message : err));
+  findQaTarget(id);
 
   const created = db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Record<string, unknown>;
   res.status(201).json(withComputedFields(created));
@@ -238,6 +248,7 @@ router.put('/:id', (req, res) => {
   // empty array means "this project owns none". Collapsing those would silently unlink every
   // project edited by a client that does not know about cartridges yet.
   if (Array.isArray(cartridges)) setProjectCartridges(req.params.id, cartridges as string[]);
+  if (Array.isArray(cartridges) || primaryRepo !== undefined) findQaTarget(req.params.id);
 
   docsChanged(req.params.id);
   // Turning sync on publishes straight away — "keep the docs in sync" starts with docs that are.

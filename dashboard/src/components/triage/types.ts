@@ -127,6 +127,17 @@ export interface TriageMetrics {
   agentMinutesPerIssue: number | null;
 }
 
+/** What connecting a board by its link did (server/src/lib/triage/connect.ts). */
+export interface TriageBoardConnect {
+  source: TriageSource;
+  /** False when the board's projects joined a source its site already had. */
+  created: boolean;
+  /** The Jira projects this link added. */
+  added: string[];
+  /** What NeonCore could not work out by itself, in words a person can act on. */
+  notes: string[];
+}
+
 /** What a pasted Jira board link gave (server/src/lib/triage/board.ts). */
 export interface TriageBoardLookup {
   jiraBaseUrl: string;

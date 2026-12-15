@@ -30,6 +30,7 @@ import {
 } from './dispatch.js';
 import { codeCheckPrompt, fixPrompt, reproducePrompt, triagePrompt } from './prompts.js';
 import { sandbox } from './sandbox.js';
+import { triageCartridgeOf } from './connect.js';
 import { checkFix, isTestFile } from './guardrails.js';
 import { addTriagedFeature } from './backlog.js';
 
@@ -125,11 +126,12 @@ export async function startStage(issueId: string, opts: { review?: string[] } = 
     case 'intake': return;
     case 'triage': {
       if (!(await withinBudget(issue, source))) return;
-      if (!source.triageAgentId) { await handOver(issueId, 'no triage cartridge is set for this source'); return; }
+      const triageAgentId = triageCartridgeOf(source, issue.projectKey);
+      if (!triageAgentId) { await handOver(issueId, 'no triage cartridge is set for this source, and none is open in its repositories'); return; }
       const recent = listIssues({ sourceId: source.id }).filter((x) => x.id !== issueId).slice(0, 40)
         .map((x) => ({ key: x.issueKey, summary: x.summary, status: x.state }));
       const comments = String((issue.findings.reporterReplies as string | undefined) ?? '');
-      const req = dispatchRequest({ issueId, stage: 'triage', agentId: source.triageAgentId, prompt: (id) => triagePrompt(id, issue, { recent, comments }) });
+      const req = dispatchRequest({ issueId, stage: 'triage', agentId: triageAgentId, prompt: (id) => triagePrompt(id, issue, { recent, comments }) });
       logEvent(issueId, 'dispatch', `asked the triage cartridge (${req.queued ? 'queued' : 'sent'})`, { requestId: req.id, status: req.status });
       return;
     }

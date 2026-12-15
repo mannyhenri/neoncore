@@ -10,8 +10,9 @@
  */
 import { isDemoEnabled, createDemoFetch } from './demoMode';
 import type {
-  QaTarget, QaTest, QaRun, QaRunDetail, QaFinding, QaRepair, QaJourneys, QaResult, QaRunKind, QaFeature, QaProjectFeatures,
+  QaTarget, QaTargetSetup, QaTest, QaRun, QaRunDetail, QaFinding, QaRepair, QaJourneys, QaResult, QaRunKind, QaFeature, QaProjectFeatures,
 } from '../components/qa/types';
+import { QA_SETUP_STATUSES } from '../components/qa/types';
 
 const BASE = '/api/qa';
 const transport: typeof fetch = isDemoEnabled() ? createDemoFetch(fetch) : (...args) => fetch(...args);
@@ -127,6 +128,11 @@ export const reportUrl = (runId: string) => `${BASE}/runs/${encodeURIComponent(r
 export const recorderSnippet = (origin: string, targetId: string, key = '') =>
   `<script src="${origin}/qa/recorder.js?target=${encodeURIComponent(targetId)}&key=${encodeURIComponent(key)}" defer></script>`;
 
+function normSetup(s: Partial<QaTargetSetup>): QaTargetSetup {
+  const status = (QA_SETUP_STATUSES as readonly string[]).includes(String(s.status)) ? s.status as QaTargetSetup['status'] : 'waiting';
+  return { projectId: s.projectId ?? '', projectName: s.projectName ?? '', status, reason: s.reason ?? '', targetId: s.targetId ?? '', queued: s.queued === true };
+}
+
 export const qaApi = {
   /** QA per project and per feature: criteria passing, and what was on screen. */
   features: async () => arr<QaProjectFeatures>(await request('/features')).map((p) => ({ ...p, features: arr<QaFeature>(p.features).map((f) => ({ ...f, criteria: arr<QaFeature['criteria'][number]>(f.criteria) })) })),
@@ -134,6 +140,10 @@ export const qaApi = {
   /** The whole epic of this feature, now. */
   runEpic: (goalId: string) => request<QaRun>(`/features/${encodeURIComponent(goalId)}/run-epic`, { method: 'POST' }),
   targets: async () => list<Partial<QaTarget>>(await request('/targets'), 'targets').map(normTarget),
+  /** Every project, and where its target stands — found by a cartridge, not typed. */
+  targetSetups: async () => list<Partial<QaTargetSetup>>(await request('/target-setups'), 'setups').map(normSetup),
+  /** Ask (again) where a project's app runs; without a project, every project that has no target. */
+  findTargets: async (projectId?: string) => list<Partial<QaTargetSetup>>(await request('/target-setups', post(projectId ? { projectId } : {})), 'setups').map(normSetup),
   createTarget: async (t: Omit<QaTarget, 'id'>) => normTarget(await request<Partial<QaTarget>>('/targets', post(t))),
   updateTarget: async (t: QaTarget) => normTarget(await request<Partial<QaTarget>>(`/targets/${encodeURIComponent(t.id)}`, put(t))),
 

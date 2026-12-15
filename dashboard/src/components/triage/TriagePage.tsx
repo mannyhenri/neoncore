@@ -14,13 +14,14 @@ import type { Agent } from '../../types';
 import { triageApi as defaultApi, type TriageApi } from '../../lib/triageApi';
 import { useSocket } from '../../hooks/useSocket';
 import { TriageArt, type TriageArtName } from './art';
-import type { TriageIssue, TriageMetrics, TriageSettings, TriageSource, TriageSocketEvent } from './types';
+import type { TriageBoardConnect, TriageIssue, TriageMetrics, TriageSettings, TriageSource, TriageSocketEvent } from './types';
 import { BoardTab } from './BoardTab';
 import { IssueTab } from './IssueTab';
 import { MessagesTab } from './MessagesTab';
 import { MetricsTab } from './MetricsTab';
 import { PauseSwitch } from './PauseSwitch';
 import { SourceSettings, blankSource } from './SourceSettings';
+import { ConnectBoard } from './ConnectBoard';
 import { BTN_GHOST, CARD, ErrorNote, INPUT, Loading } from './ui';
 
 /** The tab registry, in order. Tests iterate it. */
@@ -48,6 +49,7 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [connected, setConnected] = useState<TriageBoardConnect | null>(null);
   const here = origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
 
   const setSourceId = (id: string) => { setSourceIdState(id); writeSource(id); };
@@ -97,6 +99,14 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
     if (saved.id) setSourceId(saved.id);
     setEditing(null);
   });
+  // Its failure is the link box's to show, beside the link — so this does not go through `act`.
+  const connectBoard = async (url: string) => {
+    const r = await api.connectBoard(url);
+    await loadSources();
+    setSourceId(r.source.id);
+    setConnected(r);
+    setEditing(null);
+  };
   const issueAction = (fn: (id: string) => Promise<unknown>) => (id: string) => act(async () => {
     await fn(id); await loadIssues(); setRefreshKey((k) => k + 1);
   });
@@ -123,24 +133,27 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
 
   if (sources === undefined) return <div data-triage-page className="space-y-4">{header}<Loading what="sources" /></div>;
 
+  if (editing === 'edit' && source) {
+    return (
+      <div data-triage-page className="space-y-4">
+        {header}
+        <SourceSettings key={source.id} initial={source} agents={agents} origin={here} onSave={saveSource} onBoardLookup={api.boardLookup} onCancel={() => setEditing(null)} />
+      </div>
+    );
+  }
+
+  // A source is added by pasting a board link. The form is the exception: the demo, or a site with no board.
   if (editing || sources.length === 0) {
     return (
       <div data-triage-page className="space-y-4">
         {header}
-        {sources.length === 0 && !editing && (
-          <div className={`${CARD} text-[14px] text-gray-300`}>
-            Connect a Jira site: its projects, the repository each one's code lives in, and the cartridge that triages. The agent proposes and people approve — it never merges or deploys. Start with the demo (<span className="font-mono">eval/triage-demo</span>).
+        <ConnectBoard onConnect={connectBoard} onCancel={sources.length > 0 ? () => setEditing(null) : undefined} />
+        <details data-triage-by-hand>
+          <summary className="cursor-pointer text-[13px] text-gray-400 hover:text-gray-200">Set it up by hand (a Jira without a board, or the demo <span className="font-mono">eval/triage-demo</span>)</summary>
+          <div className="mt-3">
+            <SourceSettings key="new" initial={blankSource()} agents={agents} origin={here} onSave={saveSource} onBoardLookup={api.boardLookup} />
           </div>
-        )}
-        <SourceSettings
-          key={editing === 'edit' && source ? source.id : 'new'}
-          initial={editing === 'edit' && source ? source : blankSource()}
-          agents={agents}
-          origin={here}
-          onSave={saveSource}
-          onBoardLookup={api.boardLookup}
-          onCancel={sources.length > 0 ? () => setEditing(null) : undefined}
-        />
+        </details>
       </div>
     );
   }
@@ -151,6 +164,18 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
   return (
     <div data-triage-page className="space-y-4">
       {header}
+      {connected && (
+        <div data-triage-connected className={`${CARD} flex items-start gap-3 text-[13px] text-gray-300`}>
+          <div className="flex-1 space-y-1">
+            <div>
+              <b className="text-gray-100">{connected.source.name}</b> {connected.created ? 'is connected' : 'has the board’s projects'}
+              {connected.added.length > 0 ? `: ${connected.added.join(', ')}.` : ' — nothing new on that board.'}
+            </div>
+            {connected.notes.map((n) => <div key={n} className="text-amber-200">{n}</div>)}
+          </div>
+          <button className={BTN_GHOST} aria-label="Dismiss" onClick={() => setConnected(null)}>×</button>
+        </div>
+      )}
       <div role="tablist" aria-label="Triage views" className="flex items-center gap-1 p-1 rounded-xl bg-gl-surface/70 border border-white/[0.08] overflow-x-auto w-fit max-w-full">
         {TRIAGE_TABS.map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} title={t.hint} onClick={() => setTab(t.key)}

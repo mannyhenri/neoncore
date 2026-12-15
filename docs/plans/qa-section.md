@@ -112,6 +112,10 @@ Tables (`server/src/db.ts`): `qa_targets`, `qa_tests`, `qa_runs`, `qa_results`, 
 
 ```
 GET/POST        /api/qa/targets            PUT/DELETE /api/qa/targets/:id
+GET/POST        /api/qa/target-setups      where each project's target stands; POST {projectId?} asks again.
+                                           A target is FOUND, not typed: when a project has repos, a cartridge of one of
+                                           them gets a `target` request, reads the repo and answers {name, repo, baseUrl,
+                                           startCommand} or {none: why} (lib/qa/target-setup.ts). The form is the fallback.
 GET/POST        /api/qa/tests?targetId=    PUT/DELETE /api/qa/tests/:id
 POST            /api/qa/runs               {targetId, kind, testIds?, goal?}      → run
 GET             /api/qa/runs?targetId=     GET /api/qa/runs/:id  (results, repairs, findings)

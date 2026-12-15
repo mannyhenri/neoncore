@@ -27,6 +27,7 @@ import { authorPrompt, explorePrompt, repairPrompt } from './prompts.js';
 import { qaRunner, runDir } from './runner.js';
 import { generateFromJourneys } from './recorder.js';
 import { ensureApp } from './app-start.js';
+import { submitTargetAnswer, sweepTargetSetups, targetRequestFailed } from './target-setup.js';
 import { QaError, RUN_KINDS, type QaAction, type RunKind, type RunnerResult, type RunnerSpec } from './types.js';
 
 const nowIso = () => new Date().toISOString();
@@ -237,6 +238,11 @@ export function submitQaResult(requestId: string, raw: unknown): SubmitOutcome {
   const req = getRequest(requestId);
   if (!req) throw new QaError('request not found', 404);
   if (req.status !== 'pending') throw new QaError(`this request is already ${req.status}`, 409);
+  // A target request belongs to a project, not a run: there is no target yet — it is the answer.
+  if (req.kind === 'target') {
+    const out = submitTargetAnswer(req, raw);
+    return { ok: true, request: getRequest(req.id)!, message: out.message };
+  }
   const run = getRun(req.runId);
   const target = run ? getTarget(run.targetId) : null;
   if (!run || !target) throw new QaError('the run for this request is gone', 410);
@@ -319,6 +325,7 @@ async function replayAndJudgeAuthored(runId: string, resultId: string): Promise<
 
 // A request that failed without an answer: the test it was for fails; an explore run errors.
 onQaRequestFailed((req) => {
+  if (req.kind === 'target') { targetRequestFailed(req); return; }
   void release(req.id);
   const run = getRun(req.runId);
   if (!run || run.finishedAt) return;   // a cancelled run's requests fail with it — nothing more to do
@@ -338,6 +345,8 @@ export function startQaEngine(intervalMs = 15_000): void {
   const budgetOf = (req: QaRequest) => { const run = getRun(req.runId); const t = run ? getTarget(run.targetId) : null; return t?.budgets.minutes ?? 60; };
   timer = setInterval(() => {
     try { sweepQaRequests(Date.now(), budgetOf); } catch (err) { console.error('[qa] sweep failed:', err); }
+    // Every project with repos and no target gets one asked for — whichever code made the project.
+    try { sweepTargetSetups(); } catch (err) { console.error('[qa] target sweep failed:', err); }
   }, intervalMs);
   timer.unref?.();
   resumeRuns();

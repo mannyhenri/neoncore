@@ -109,6 +109,9 @@ Tables: `triage_sources` (a Jira site + projects + repo mapping + options), `tri
 ```
 GET/POST /api/triage/sources   PUT/DELETE /api/triage/sources/:id   POST /api/triage/sources/:id/poll
 POST /api/triage/board-lookup {url, authEnv?}  (a pasted Jira board link → site, board, projects; fills the source form)
+POST /api/triage/sources/from-board {url}     (the link alone → a source: projects from the board, each project's repo matched to a
+                                               NeonCore project, default login NAMES, a connected cartridge; a second board of a site
+                                               joins that site's source and only adds. → {source, created, added, notes} — lib/triage/connect.ts)
 GET  /api/triage/issues?sourceId=&state=     GET /api/triage/issues/:id   (issue + events + requests)
 POST /api/triage/issues/:id/retry | /handover | /reopen
 GET/PUT /api/triage/settings  {paused, dailyDispatchCap}

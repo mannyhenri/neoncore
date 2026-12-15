@@ -1,5 +1,6 @@
 /**
- * ASKING THE TARGET'S CARTRIDGE — author, repair and explore requests.
+ * ASKING A CARTRIDGE — author, repair and explore requests (the target's cartridge), and the
+ * `target` request that finds a project's target in the first place (lib/qa/target-setup.ts).
  *
  * Mirrors the Goal Pilot's delivery (goal-pilot-runner.ts dispatchPlannerRequest): the prompt is
  * stored on the request, sent with sendCommandToAgent (no work-standard offer: a QA request changes
