@@ -36,7 +36,7 @@ import { installCommand, installIfMissing } from '../qa/checkout.js';
 import { slugify } from '../goal-pilot.js';
 import { getServerBaseUrl } from '../server-url.js';
 import { TesterError, nowIso, getTesterProject, same, type TesterProject } from './store.js';
-import { tunnelStatus } from './tunnel.js';
+import { tunnelStatus, waitReachable } from './tunnel.js';
 
 export const PREVIEW_DAYS = 7;
 /** Read when used, so a test (or a restart with new settings) can move it. */
@@ -129,9 +129,15 @@ async function answers(url: string): Promise<boolean> {
 
 function killTree(child: ChildProcess | null): void {
   if (!child?.pid || child.exitCode !== null) return;
-  try { process.platform === 'win32' ? child.kill('SIGTERM') : process.kill(-child.pid, 'SIGTERM'); } catch { /* gone */ }
+  // The app leads a process group of its own (detached); a tunnel does not, and is signalled directly —
+  // a group signal to it reaches nobody and leaves it holding its address open.
+  const signal = (sig: NodeJS.Signals) => {
+    try { if (process.platform === 'win32') child.kill(sig); else process.kill(-pid, sig); }
+    catch { try { child.kill(sig); } catch { /* gone */ } }
+  };
   const pid = child.pid;
-  setTimeout(() => { try { process.platform === 'win32' ? child.kill('SIGKILL') : process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }, 3000).unref?.();
+  signal('SIGTERM');
+  setTimeout(() => { if (child.exitCode === null) signal('SIGKILL'); }, 3000).unref?.();
 }
 
 // ── the repos: which clone on THIS Mac a branch is fetched into ─────────────────────────
@@ -316,17 +322,26 @@ function removeWorktree(p: Preview): void {
 async function exposeUrl(p: Preview, r: Running): Promise<string> {
   const t = tunnelStatus();
   if (t.running && t.mode === 'named' && t.previewDomain) return `https://${p.slug}.${t.previewDomain}`;
-  if (t.running && t.mode === 'quick') {
-    const child = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${p.gatewayPort}`], { stdio: ['ignore', 'pipe', 'pipe'] });
-    r.tunnel = child;
-    const url = await new Promise<string>((resolve) => {
-      const done = setTimeout(() => resolve(''), 25_000);
-      const read = (b: Buffer) => { const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(b.toString()); if (m) { clearTimeout(done); resolve(m[0]); } };
-      child.stdout?.on('data', read); child.stderr?.on('data', read);
-      child.on('exit', () => { clearTimeout(done); resolve(''); });
-    });
-    if (url) return url;
-    logTo(p.id, r, 'the quick tunnel did not print an address — the preview is on the LAN only\n');
+  if (t.mode === 'quick' && (t.running || t.enabled)) {
+    // The address is printed before it exists: the preview is not live, and nobody gets its link,
+    // until it is online. One that never comes online is dropped for a fresh one, once.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const child = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${p.gatewayPort}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+      r.tunnel = child;
+      const url = await new Promise<string>((resolve) => {
+        const done = setTimeout(() => resolve(''), 25_000);
+        const read = (b: Buffer) => { const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(b.toString()); if (m) { clearTimeout(done); resolve(m[0]); } };
+        child.stdout?.on('data', read); child.stderr?.on('data', read);
+        child.on('exit', () => { clearTimeout(done); resolve(''); });
+      });
+      if (!url) { logTo(p.id, r, 'the quick tunnel did not print an address\n'); killTree(child); continue; }
+      logTo(p.id, r, `address ${url} — waiting for it to come online\n`);
+      if (await waitReachable(url, { alive: () => child.exitCode === null && running.get(p.id) === r })) { logTo(p.id, r, 'the address is online\n'); return url; }
+      logTo(p.id, r, `${url} never came online${attempt < 2 ? ' — asking for another address' : ''}\n`);
+      killTree(child);
+    }
+    r.tunnel = null;
+    logTo(p.id, r, 'Cloudflare did not bring an address online — the preview is on this network only. Start it again to retry.\n');
   }
   const host = new URL(getServerBaseUrl()).hostname;
   return `http://${host}:${p.gatewayPort}`;
@@ -420,3 +435,4 @@ export function previewForGoal(goalId: string): Preview | null {
   const r = db.prepare(`SELECT * FROM tester_previews WHERE feature_goal_id = ? AND status = 'live' ORDER BY created_at DESC LIMIT 1`).get(goalId) as Record<string, unknown> | undefined;
   return r ? toPreview(r) : null;
 }
+export const killTreeForTests = killTree;

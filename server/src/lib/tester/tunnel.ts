@@ -15,6 +15,7 @@
  * guards everything else on this machine, and opening a door to the internet is the moment to fix it.
  */
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { Resolver } from 'dns/promises';
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
@@ -84,11 +85,66 @@ export function createGateway(target: string): http.Server {
   });
 }
 
+// ── is the address online? ───────────────────────────────────────────────────────────────
+
+/**
+ * Does the internet know this hostname yet? Asked of public resolvers directly — never through
+ * this Mac's own resolver, which would remember an early "no such site" for minutes.
+ */
+async function resolvesPublicly(host: string): Promise<boolean> {
+  const r = new Resolver({ timeout: 3000, tries: 1 });
+  r.setServers(['1.1.1.1', '8.8.8.8']);
+  try { return (await r.resolve4(host)).length > 0; } catch { return false; }
+}
+
+/**
+ * Wait until a new public address exists. cloudflared prints a quick tunnel's address when it is
+ * created, "it may take some time to be reachable" — a link given out before then opens
+ * "This site can't be reached". False when it never comes online, or its tunnel (`alive`) is gone.
+ */
+export async function waitReachable(url: string, opts: { probe?: (host: string) => Promise<boolean>; timeoutMs?: number; everyMs?: number; alive?: () => boolean } = {}): Promise<boolean> {
+  let host: string;
+  try { host = new URL(url).hostname; } catch { return false; }
+  const probe = opts.probe ?? resolvesPublicly;
+  const until = Date.now() + (opts.timeoutMs ?? ONLINE_WAIT_MS);
+  for (;;) {
+    if (opts.alive && !opts.alive()) return false;
+    if (await probe(host)) return true;
+    if (Date.now() >= until) return false;
+    await new Promise((r) => setTimeout(r, opts.everyMs ?? 3000));
+  }
+}
+/** How long a quick tunnel's address gets to come online before it is given up on. */
+export const ONLINE_WAIT_MS = 150_000;
+
+/**
+ * Quick tunnels NeonCore started that nobody owns any more: a server that was killed leaves its
+ * cloudflared children behind (parent 1), each still holding an address open. From `ps -axo pid=,ppid=,command=`.
+ */
+export function orphanTunnels(ps: string): number[] {
+  const out: number[] = [];
+  for (const line of ps.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+cloudflared tunnel --no-autoupdate --url http:\/\/127\.0\.0\.1:\d+\s*$/.exec(line);
+    if (m && m[2] === '1') out.push(Number(m[1]));
+  }
+  return out;
+}
+
+function reapOrphanTunnels(): void {
+  if (process.platform === 'win32') return;
+  try {
+    const ps = spawnSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).stdout ?? '';
+    for (const pid of orphanTunnels(ps)) { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
+  } catch { /* no ps: nothing to reap */ }
+}
+
 // ── the tunnel process ───────────────────────────────────────────────────────────────────
 
 let gateway: http.Server | null = null;
 let proc: ChildProcess | null = null;
 let publicUrl = '';
+/** The address cloudflared printed, until it is online (then it is publicUrl). */
+let announced = '';
 let lastError = '';
 const log: string[] = [];
 const keepLog = (s: string) => { for (const l of s.split('\n').map((x) => x.trim()).filter(Boolean)) { log.push(l.slice(0, 300)); if (log.length > 40) log.shift(); } };
@@ -119,7 +175,7 @@ async function startGateway(port: number, serverPort: number): Promise<void> {
 
 function stopProcesses(): void {
   if (proc && proc.exitCode === null) { try { proc.kill('SIGTERM'); } catch { /* gone */ } }
-  proc = null; publicUrl = '';
+  proc = null; publicUrl = ''; announced = '';
   if (gateway) { gateway.close(); gateway = null; }
   void import('./preview-gate.js').then((m) => m.stopPreviewRouter()).catch(() => {});
 }
@@ -150,7 +206,7 @@ export function disableTunnel(): TunnelStatus {
   return tunnelStatus();
 }
 
-async function startTunnel(cfg: TunnelConfig, serverPort: number): Promise<void> {
+async function startTunnel(cfg: TunnelConfig, serverPort: number, attempt = 1): Promise<void> {
   stopProcesses();
   lastError = ''; log.length = 0;
   try { await startGateway(cfg.gatewayPort, serverPort); }
@@ -179,21 +235,31 @@ async function startTunnel(cfg: TunnelConfig, serverPort: number): Promise<void>
   const onOut = (b: Buffer) => {
     const s = b.toString(); keepLog(s);
     const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(s);
-    if (m && cfg.mode === 'quick') publicUrl = m[0];
+    if (!m || cfg.mode !== 'quick' || announced) return;
+    // Its address is printed before it exists: it becomes the testers' address once it is online.
+    const url = announced = m[0];
+    lastError = `the tunnel's address (${url}) is not online yet — links use this network until it is`;
+    void waitReachable(url, { alive: () => proc === child }).then((ok) => {
+      if (proc !== child) return;
+      if (ok) { publicUrl = url; lastError = ''; return; }
+      if (attempt < 2) { keepLog(`${url} never came online — asking Cloudflare for another address`); void startTunnel(cfg, serverPort, attempt + 1).catch(() => {}); return; }
+      lastError = `Cloudflare gave the tunnel an address (${url}) that never came online. Turn the tunnel off and on again; a named tunnel avoids this.`;
+    });
   };
   child.stdout?.on('data', onOut); child.stderr?.on('data', onOut);
-  child.on('exit', (code) => { if (proc === child) { lastError = `cloudflared stopped (exit ${code}) — see the log`; proc = null; publicUrl = ''; } });
-  // A quick tunnel prints its address within a few seconds; wait for it so the caller can show it.
+  child.on('exit', (code) => { if (proc === child) { lastError = `cloudflared stopped (exit ${code}) — see the log`; proc = null; publicUrl = ''; announced = ''; } });
+  // A quick tunnel is usually online within a few seconds; wait that long so the caller can show it.
   if (cfg.mode === 'quick') {
     const until = Date.now() + 20_000;
     while (!publicUrl && proc === child && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
-    if (!publicUrl && proc === child) lastError = 'cloudflared is running but has not printed its address yet — check the log';
+    if (!announced && proc === child) lastError = 'cloudflared is running but has not printed its address yet — check the log';
   }
 }
 
 /** At server start: bring back a tunnel that was on — unless the token became a placeholder. */
 export async function resumeTunnel(serverPort: number): Promise<void> {
   const cfg = readConfig();
+  if (process.env.NODE_ENV !== 'test') reapOrphanTunnels();
   if (!cfg.enabled) return;
   if (isPlaceholderToken(getFleetToken())) { lastError = 'not started: the fleet token is a placeholder'; return; }
   if (!cloudflaredInstalled()) { lastError = 'not started: cloudflared is not installed'; return; }

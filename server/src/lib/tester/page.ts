@@ -9,8 +9,19 @@
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
+/** Can someone who is not on this Mac open it? Not localhost, 127.x, ::1 or 0.0.0.0 — and it must be a web address. */
+export function reachable(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return /^https?:$/.test(u.protocol) && !(h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '::1' || h === '0.0.0.0');
+  } catch { return false; }
+}
+
 export function testerPage(opts: { projectName: string; testerName: string; appUrl: string; token: string }): string {
-  const open = opts.appUrl ? `${opts.appUrl}${opts.appUrl.includes('?') ? '&' : '?'}nc_tester=${encodeURIComponent(opts.token)}` : '';
+  // An address on the owner's own machine (their dev server) is "This site can't be reached" for a
+  // tester: no button — the rounds and previews below carry links that work from anywhere.
+  const open = reachable(opts.appUrl) ? `${opts.appUrl}${opts.appUrl.includes('?') ? '&' : '?'}nc_tester=${encodeURIComponent(opts.token)}` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
