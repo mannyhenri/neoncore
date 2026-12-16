@@ -126,6 +126,24 @@ testerPublicRouter.get('/:key/feedback.js', (req: KeyedRequest, res) => {
   res.type('js').send(feedbackScript());
 });
 
+/**
+ * WHICH BUILD FEEDBACK IS ABOUT. The app's own button reports it (preview-gate.ts stamps each
+ * preview) and that is kept. The tester's page reports none — a tester does not know what build
+ * they are on — so it is worked out: the live preview they were last in, else the newest live
+ * preview, else the newest thing they were given to test.
+ */
+function buildFor(projectId: string, testerId: string, body: { build?: unknown; feature?: unknown }): { build?: string; feature?: string } {
+  const said = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  if (said(body.build) || said(body.feature)) return {};
+  const live = livePreviews(projectId);
+  const lastIn = testerId ? (db.prepare('SELECT preview_id FROM tester_preview_visits WHERE tester_id = ? ORDER BY last_seen DESC').all(testerId) as { preview_id: string }[])
+    .map((v) => live.find((pv) => pv.id === v.preview_id)).find(Boolean) : undefined;
+  const pv = lastIn ?? [...live].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
+  if (pv) return { build: pv.commitSha.slice(0, 12), feature: pv.featureGoalId || pv.featureName };
+  const round = testerId ? roundsForTester(projectId, testerId)[0] : undefined;
+  return round ? { build: round.version, feature: round.goalId } : {};
+}
+
 function intake(req: KeyedRequest, res: Response, testerId: string, token: string): void {
   const p = req.testerProject!;
   if (p.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
@@ -133,7 +151,7 @@ function intake(req: KeyedRequest, res: Response, testerId: string, token: strin
     res.status(429).json({ error: 'too much feedback in the last hour — try again later' }); return;
   }
   try {
-    const f = createFeedback(p.projectId, testerId, req.body ?? {});
+    const f = createFeedback(p.projectId, testerId, { ...(req.body ?? {}), ...buildFor(p.projectId, testerId, req.body ?? {}) });
     res.status(201).json({ id: f.id, page: token ? personalUrl(p.key, token) : null });
   } catch (err) { fail(res, err); }
 }

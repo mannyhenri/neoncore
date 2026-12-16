@@ -288,6 +288,21 @@ export function feedbackOfGroup(groupId: string): Feedback[] {
   return (db.prepare('SELECT * FROM tester_feedback WHERE group_id = ? ORDER BY created_at').all(groupId) as Record<string, unknown>[]).map(toFeedback);
 }
 
+/**
+ * What other testers said about an issue: "me too" (same) or "didn't experience this" (works).
+ * Said on feedback before it was sorted (kept under `f:<feedback id>`), it follows that feedback
+ * into its issue. One answer per tester: the one given on the issue itself wins, else their newest.
+ */
+export interface Reaction { testerId: string; verdict: 'same' | 'works'; note: string; at: string }
+export function reactionsOf(groupId: string): Reaction[] {
+  const rows = db.prepare(`SELECT group_id, tester_id, verdict, note, updated_at FROM tester_confirmations
+                           WHERE group_id = ? OR group_id IN (SELECT 'f:' || id FROM tester_feedback WHERE group_id = ?) ORDER BY updated_at`)
+    .all(groupId, groupId) as { group_id: string; tester_id: string; verdict: 'same' | 'works'; note: string; updated_at: string }[];
+  const by = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) { const had = by.get(r.tester_id); if (!had || r.group_id === groupId || had.group_id !== groupId) by.set(r.tester_id, r); }
+  return [...by.values()].map((r) => ({ testerId: r.tester_id, verdict: r.verdict, note: r.note, at: r.updated_at }));
+}
+
 export function setFeedback(id: string, fields: Partial<{ state: FeedbackState; groupId: string; classification: Classification | null; error: string; closedAt: string | null }>): void {
   const map: Record<string, string> = { state: 'state', groupId: 'group_id', classification: 'classification', error: 'error', closedAt: 'closed_at' };
   const sets: string[] = []; const vals: unknown[] = [];

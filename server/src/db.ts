@@ -2294,7 +2294,7 @@ db.exec(`
     UNIQUE (goal_id, delivery_key, tester_id)
   );
   CREATE INDEX IF NOT EXISTS idx_tester_answers_goal ON tester_answers(goal_id, delivery_key);
-  -- Another tester's word on an issue (lib/tester/confirm.ts): "I see this too" or "Works for me".
+  -- Another tester's word on an issue (lib/tester/confirm.ts): "Me too" or "Didn't experience this".
   CREATE TABLE IF NOT EXISTS tester_confirmations (
     group_id TEXT NOT NULL,
     tester_id TEXT NOT NULL,

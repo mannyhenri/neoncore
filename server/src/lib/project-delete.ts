@@ -36,6 +36,8 @@ const CHILDREN: [string, string, string][] = [
   ['tester_messages', 'feedback_id', 'tester_feedback'],
   ['tester_requests', 'feedback_id', 'tester_feedback'],
   ['tester_confirmations', 'group_id', 'tester_groups'],
+  // …and the ones said on feedback not sorted into an issue yet (`f:<feedback id>`, lib/tester/confirm.ts).
+  ['tester_confirmations', 'tester_id', 'testers'],
   // A check run for an epic carries the epic, not the project (lib/check-results.ts).
   ['check_results', 'epic_id', 'epics'],
 ];

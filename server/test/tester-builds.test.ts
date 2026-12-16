@@ -298,7 +298,9 @@ test('8 · the tester page: what to install per platform, the TestFlight link, r
   assert.ok(j.builds.length >= 3);
   assert.ok(j.builds.some((b) => b.featureId === 'g-export'));
   const page = await (await fetch(`${base}/api/t/${hub.key}/p/${token}`, { headers: { Accept: 'text/html' } })).text();
-  for (const s of ['Try it on a phone', 'Which build?', 'Install the app', "BASE + '/phones'"]) assert.ok(page.includes(s), s);
+  for (const s of ['Try it on a phone', 'Install the app', "post('/phones'"]) assert.ok(page.includes(s), s);
+  // A tester is never asked which build they are on — the server works it out (test/tester-feed.test.ts F3).
+  assert.ok(!page.includes('Which build?'));
 });
 
 test('9 · nothing turned on → nothing built; web previews unchanged; revoked → no updates', async () => {

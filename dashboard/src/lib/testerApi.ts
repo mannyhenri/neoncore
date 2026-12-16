@@ -44,7 +44,7 @@ export interface TesterGroupView {
   cause?: '' | 'defect' | 'usage' | 'unclear'; causeReason?: string;
   /** How many testers hit it; for one, how many others did the same thing fine. */
   reach?: { testers: number; spread: 'single' | 'several'; othersFine: number; answered: number; worksFor: number };
-  /** Other testers' word on it: "I see this too" (same) or "Works for me" (works). */
+  /** Other testers' word on it: "Me too" (same) or "Didn't experience this" (works). */
   confirmations?: { tester: string; verdict: 'same' | 'works'; note: string; at: string }[];
 }
 

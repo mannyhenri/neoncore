@@ -242,7 +242,7 @@ How a preview runs:
 
 - When a feature finishes and its QA has passed (part 2), the hub checks out its branch in a worktree, seeds fresh data and starts it behind a gate.
 - The gate admits only tester links, injects the build tag and the Feedback button, and lets the button reach only this project's `/api/t/<key>`.
-- Testers see **Try it** on their page.
+- Testers see it under **What to test** on their page, with **Open it to test**.
 - A preview lasts until the feature is built again, or 7 days.
 
 **Previews on their own address:**
@@ -485,14 +485,15 @@ Where the brief comes from:
 - for each version: how many testers answered, each question's yes / no / not sure, the average ease, and what each tester said when it wasn't a plain yes;
 - versions side by side, so you can tell whether a fix worked for everyone.
 
-**Testers confirm each other's issues.** Each tester's page lists **Issues other testers found**: each issue's title, feature, how many testers saw it, and where it stands.
+**Testers see each other's feedback.** Below the form, each tester's page lists **All feedback and bugs**: their own items and everything the other testers reported — what was written, its feature, how many testers saw it, and where it stands. Feedback shows as soon as it is sent, before it is sorted into an issue.
 
-- They never see another tester's name or words, and they don't see the issues they reported themselves.
-- **I see this too** (with an optional note) counts them in. **Works for me** counts against. They can change their answer.
+- They see what another tester wrote, never who wrote it ("Another tester"), and never a screenshot or what a browser recorded.
+- **Me too** counts them in. **Didn't experience this** counts against. They can change their answer, and an answer given before the feedback was sorted stays with it.
+- The **Feedback/Bug Form** asks for no build: NeonCore records the preview the tester was last in (else the newest one). After **Send** the form closes and thanks them.
 
 **Trends: everyone's problem, or one person's?** Each issue in **Testers → Feedback** says one of:
 
-- **"Confirmed by N testers."** when several testers reported it or said *I see this too*. It also shows how many said *Works for me*, and who said what.
+- **"Confirmed by N testers."** when several testers reported it or said *Me too*. It also shows how many said *Didn't experience this*, and who said what.
 - **"One tester so far."**, with how many *other* testers did the same thing without trouble, and **why**. When sorting feedback, the cartridge judges the cause using the other testers' answers:
   - **Looks like a defect:** the app is wrong.
   - **Likely how it was used:** a learning curve, or a design or wording that misleads.
@@ -545,10 +546,10 @@ Use Studio, or any web app with a preview recipe. You need two browsers: yours (
 7. Write a note in **Send feedback** next to the phone ("the gallery count is wrong on a phone"), and send it.
    - **Expect:** in your dashboard → Testers → Feedback, it arrives within a minute, sorted into a group, with the phone's screenshot, the preview's commit and the feature.
 8. Back in the tester window, answer the questions under **What to test**: one **No** (say what happened), the rest Yes, and a rating. Press **Send my answers**.
-   - **Expect:** "Thank you — sent." Under *Your items*, the No appears as feedback.
+   - **Expect:** "Thank you — sent." Under *All feedback and bugs*, the No appears as feedback, marked *Yours*.
    - In the dashboard, **Testers → Test rounds** shows 1 tester answered, with the No and what they said.
    - The issue says **"One tester so far."** and why. **Needs you** asks you to decide.
-9. Add a second tester, "Me (2)". Open their link: **Issues other testers found** lists the issue. Press **I see this too**.
+9. Add a second tester, "Me (2)". Open their link: **All feedback and bugs** lists the issue. Press **Me too**.
    - **Expect:** the issue now says **"Confirmed by 2 testers."**, and moves to the top. It still waits for you.
 10. Decide. Press **Plan a bug fix**, then approve the plan when it is written; nothing is built before that.
     - To try the other path on another issue: write a how-to in its box and press **It's a learning issue**. The tester's item reads *Answered*, with your how-to.

@@ -22,7 +22,7 @@
  */
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
-import { TesterError, nowIso, getTesterProject, createFeedback, feedbackOfGroup, listTesters } from './store.js';
+import { TesterError, nowIso, getTesterProject, createFeedback, feedbackOfGroup, listTesters, reactionsOf } from './store.js';
 import { deliveryForGoal, type Delivery } from './deliveries.js';
 import { queueTesterRequest, getTesterRequest } from './classify.js';
 import { plannerFor, getGroup } from './groups.js';
@@ -376,11 +376,11 @@ export function roundSummary(goalId: string): { goalId: string; rounds: RoundSum
 }
 
 export interface Reach {
-  /** Testers who hit it: who reported it, and who said "I see this too" (lib/tester/confirm.ts). */
+  /** Testers who hit it: who reported it, and who said "Me too" (lib/tester/confirm.ts). */
   testers: number; spread: 'single' | 'several';
   /** Of the other testers who answered the same round, how many did it fine. */
   othersFine: number; answered: number;
-  /** Testers who looked at it and said "Works for me". */
+  /** Testers who looked at it and said "Didn't experience this". */
   worksFor: number;
 }
 
@@ -389,9 +389,9 @@ export function groupReach(groupId: string): Reach {
   const g = getGroup(groupId);
   const items = g ? feedbackOfGroup(groupId) : [];
   const who = new Set(items.map((f) => f.testerId || `anon:${f.id}`));
-  const words = db.prepare('SELECT tester_id, verdict FROM tester_confirmations WHERE group_id = ?').all(groupId) as { tester_id: string; verdict: string }[];
-  for (const c of words) if (c.verdict === 'same') who.add(c.tester_id);
-  const worksFor = words.filter((c) => c.verdict === 'works' && !who.has(c.tester_id)).length;
+  const words = reactionsOf(groupId);
+  for (const c of words) if (c.verdict === 'same') who.add(c.testerId);
+  const worksFor = words.filter((c) => c.verdict === 'works' && !who.has(c.testerId)).length;
   const testers = who.size;
   let othersFine = 0; let answered = 0;
   const goalId = g?.sourceFeature || items.find((f) => f.feature)?.feature || '';

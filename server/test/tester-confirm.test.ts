@@ -111,7 +111,7 @@ test('D2 · the owner decides: plan / learning issue (how-to required, the teste
   assert.ok(!needsYou().some((i) => i.key === `tester:group:${learn.groupId}:decide`));
 });
 
-test('D3/D4 · testers see others\' open issues (no names, no words), confirm or not; it counts', () => {
+test('D3/D4 · testers see others\' open issues (no names), confirm or not; it counts', () => {
   const a = report('Ann', 'thumbnails are blurry');
   const own = othersIssues(P, T.Ann.id);
   assert.ok(!own.some((x) => x.groupId === a.groupId), 'not the one they reported');
@@ -134,7 +134,7 @@ test('D3/D4 · testers see others\' open issues (no names, no words), confirm or
   assert.equal(othersIssues(P, T.Ben.id).find((x) => x.groupId === a.groupId)!.mine, 'works');
 
   assert.throws(() => confirmIssue(a.groupId, T.Ann.id, 'same', ''), /reported/);
-  assert.throws(() => confirmIssue(a.groupId, T.Ben.id, 'maybe', ''), /I see it too|works for me/i);
+  assert.throws(() => confirmIssue(a.groupId, T.Ben.id, 'maybe', ''), /me too|didn't experience this/i);
   const noise = report('Ann', 'test 123', 'noise');
   assert.throws(() => confirmIssue(noise.groupId, T.Ben.id, 'same', ''), /not open/);
   assert.ok(!othersIssues(P, T.Ben.id).some((x) => x.groupId === noise.groupId));
@@ -155,6 +155,6 @@ test('D5 · routes: list and confirm only with the tester\'s own link', async ()
   assert.equal(post.status, 200, await post.clone().text());
   assert.equal(groupReach(a.groupId).testers, 2);
   const page = await (await fetch(`${base}/api/t/${KEY}/p/${T.Cy.token}`, { headers: { Accept: 'text/html' } })).text();
-  assert.match(page, /Issues other testers found/);
-  assert.match(page, /I see this too/);
+  assert.match(page, /All feedback and bugs/);
+  assert.match(page, /Me too/);
 });
