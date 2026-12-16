@@ -28,7 +28,7 @@ const HTML = testerPage({ projectName: 'Gridlight Work', testerName: 'Rae', appU
 const L1 = 'https://one.example/?nc_key=K&nc_tester=tok-1';
 const L2 = 'https://two.example/?nc_key=K&nc_tester=tok-1';
 const DATA: Record<string, unknown> = {
-  '/rounds': { rounds: [{ goalId: 'g1', feature: 'Skill instructions', version: 'abc1234', deliveryKey: 'preview:p1', kind: 'preview', writing: false, link: L1, intro: 'Skills now reach the agent.', steps: ['Open Skills', 'Add one'], questions: [{ id: 'q1', text: 'Did the skill show up?', kind: 'yes_no' }], answered: false, answers: {} }] },
+  '/rounds': { rounds: [{ goalId: 'g1', feature: 'Skill instructions', version: 'abc1234', deliveryKey: 'preview:p1', kind: 'preview', writing: false, link: L1, previewId: 'p1', ownPreviewId: 'p1', intro: 'Skills now reach the agent.', steps: ['Open Skills', 'Add one'], questions: [{ id: 'q1', text: 'Did the skill show up?', kind: 'yes_no' }], answered: false, answers: {} }] },
   '/previews': { previews: [{ id: 'p1', feature: 'Skill instructions', changes: '', builtAt: '2026-12-16T10:00:00Z', link: L1, phones: [] }, { id: 'p2', feature: 'A branch by hand', changes: 'Try the new menu', builtAt: '2026-12-16T11:00:00Z', link: L2, phones: [] }] },
   '/installs': { installs: [], phones: [], builds: [{ version: '2.1.4', feature: 'Skill instructions', featureId: 'g1', platforms: ['Mac'] }] },
   '/items': { items: [{ id: 'f-mine', title: 'My own note', note: 'My own note', url: '', createdAt: '2026-12-16T12:00:00Z', status: 'received', statusWords: 'Received', ownerNote: '', tryIt: '', checkVersion: '', messages: [] }] },

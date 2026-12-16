@@ -3,7 +3,10 @@
  * from it across testers.
  *
  *   a ROUND      a feature that reached the testers: its newest preview or build made since it was
- *                done (lib/tester/deliveries.ts). A newer delivery is a new round — asked again.
+ *                done (lib/tester/deliveries.ts). A newer delivery OF THAT FEATURE is a new round —
+ *                asked again. A round is tested on the newest version that has the feature's code
+ *                (`whereToTest`), so it stays open after the next features land, and a tester who has
+ *                not answered sees every round still waiting for them.
  *   the BRIEF    per feature: a short intro, the steps to try, and the questions — a yes/no per
  *                outcome (one per acceptance criterion a person can see), how easy it was, and what
  *                was confusing. Written by the project's cartridge in the words of someone USING THE
@@ -23,7 +26,7 @@
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
 import { TesterError, nowIso, getTesterProject, createFeedback, feedbackOfGroup, listTesters, reactionsOf } from './store.js';
-import { deliveryForGoal, type Delivery } from './deliveries.js';
+import { deliveryForGoal, roundDeliveryForGoal, whereToTest, type Delivery } from './deliveries.js';
 import { queueTesterRequest, getTesterRequest } from './classify.js';
 import { plannerFor, getGroup } from './groups.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
@@ -250,7 +253,7 @@ export function sweepBriefs(): string[] {
 }
 
 function deliveredFeatures(projectId: string): string[] {
-  return (db.prepare(`SELECT feature_goal_id AS g FROM tester_previews WHERE project_id = ? AND status = 'live' AND feature_goal_id != ''
+  return (db.prepare(`SELECT feature_goal_id AS g FROM tester_previews WHERE project_id = ? AND status IN ('live', 'starting', 'stopped') AND feature_goal_id != ''
                       UNION SELECT feature_goal_id AS g FROM tester_releases WHERE project_id = ? AND status = 'ready' AND feature_goal_id != ''`)
     .all(projectId, projectId) as { g: string }[]).map((r) => r.g).filter((g) => !!goalOf(g));
 }
@@ -259,7 +262,8 @@ function deliveredFeatures(projectId: string): string[] {
 
 export interface Answer { value: string; note: string }
 export interface TesterRound {
-  goalId: string; feature: string; version: string; deliveryKey: string; delivery: Delivery;
+  /** `delivery` is the round (the feature's own delivery, what answers are counted under); `open` is what the tester opens — the newest version with its code. `version` is `open`'s. */
+  goalId: string; feature: string; version: string; deliveryKey: string; delivery: Delivery; open: Delivery;
   /** The cartridge is still writing the brief: nothing to follow or answer yet. */
   writing: boolean;
   intro: string; steps: string[]; questions: BriefQuestion[]; answered: boolean; answers: Record<string, Answer>;
@@ -272,26 +276,29 @@ const answerRow = (goalId: string, key: string, testerId: string) =>
 export function roundsForTester(projectId: string, testerId: string): TesterRound[] {
   const out: TesterRound[] = [];
   for (const goalId of deliveredFeatures(projectId)) {
-    const d = deliveryForGoal(projectId, goalId);
     const b = getBrief(goalId);
-    if (!d || !b) continue;
+    const d = b && roundDeliveryForGoal(projectId, goalId);
+    const open = d && whereToTest(projectId, d);
+    if (!d || !b || !open) continue;
     const row = answerRow(goalId, d.key, testerId);
-    const head = { goalId, feature: goalOf(goalId)?.name ?? '', version: d.version, deliveryKey: d.key, delivery: d };
+    const head = { goalId, feature: goalOf(goalId)?.name ?? '', version: open.version, deliveryKey: d.key, delivery: d, open };
     if (briefBeingWritten(b)) { out.push({ ...head, writing: true, intro: WRITING_NOTE, steps: [], questions: [], answered: false, answers: {} }); continue; }
     out.push({
       ...head, writing: false,
       intro: b.intro, steps: b.steps, questions: b.questions, answered: !!row, answers: row ? parse<Record<string, Answer>>(row.answers, {}) : {},
     });
   }
-  return out.sort((a, b) => b.delivery.at.localeCompare(a.delivery.at));
+  // What is still to answer first; newest first within each.
+  return out.sort((a, b) => Number(a.answered) - Number(b.answered) || b.delivery.at.localeCompare(a.delivery.at));
 }
 
 const VALUES_YN = new Set(['yes', 'no', 'unsure']);
 
 export function answerRound(projectId: string, testerId: string, goalId: string, body: unknown): { ok: true; reported: number } {
   const b = getBrief(goalId);
-  const d = deliveryForGoal(projectId, goalId);
-  if (!b || b.projectId !== projectId || !d) throw new TesterError('there is nothing to test for this feature right now', 404);
+  const d = roundDeliveryForGoal(projectId, goalId);
+  const open = d && whereToTest(projectId, d);
+  if (!b || b.projectId !== projectId || !d || !open) throw new TesterError('there is nothing to test for this feature right now', 404);
   const o = (body && typeof body === 'object' ? body : {}) as { deliveryKey?: unknown; answers?: unknown };
   if (o.deliveryKey !== d.key) throw new TesterError('there is a newer version to test — reload the page for this round', 409);
   if (briefBeingWritten(b)) throw new TesterError('the steps for this are still being written — try again in a few minutes', 409);
@@ -315,7 +322,7 @@ export function answerRound(projectId: string, testerId: string, goalId: string,
   const t = nowIso();
   db.prepare(`INSERT INTO tester_answers (id, project_id, goal_id, delivery_key, version, tester_id, answers, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)
               ON CONFLICT(goal_id, delivery_key, tester_id) DO UPDATE SET answers = excluded.answers, updated_at = excluded.updated_at`)
-    .run(randomUUID(), projectId, goalId, d.key, d.version, testerId, JSON.stringify(answers), t, t);
+    .run(randomUUID(), projectId, goalId, d.key, open.version, testerId, JSON.stringify(answers), t, t);
 
   // A "No" is an issue: it joins the normal loop as feedback about this feature — once per tester, round and question.
   let reported = 0;
@@ -325,7 +332,7 @@ export function answerRound(projectId: string, testerId: string, goalId: string,
     if (q.kind !== 'yes_no' || a.value !== 'no') continue;
     const sq = `${d.key}:${id}`;
     if (db.prepare('SELECT 1 FROM tester_feedback WHERE tester_id = ? AND source_question = ?').get(testerId, sq)) continue;
-    const f = createFeedback(projectId, testerId, { note: `While testing "${feature}" (${d.version}): ${q.text} — No. ${a.note}`, feature: goalId, build: d.version });
+    const f = createFeedback(projectId, testerId, { note: `While testing "${feature}" (${open.version}): ${q.text} — No. ${a.note}`, feature: goalId, build: open.version });
     db.prepare('UPDATE tester_feedback SET source_question = ? WHERE id = ?').run(sq, f.id);
     reported++;
   }
@@ -345,7 +352,8 @@ export function roundSummary(goalId: string): { goalId: string; rounds: RoundSum
   const b = getBrief(goalId);
   if (!b) return { goalId, rounds: [] };
   const names = new Map(listTesters(b.projectId).map((t) => [t.id, t.name]));
-  const current = deliveryForGoal(b.projectId, goalId);
+  const round = roundDeliveryForGoal(b.projectId, goalId);
+  const current = round && whereToTest(b.projectId, round) ? round : null;
   const rows = db.prepare('SELECT * FROM tester_answers WHERE goal_id = ? ORDER BY created_at').all(goalId) as Record<string, unknown>[];
   const keys = [...new Set(rows.map((r) => String(r.delivery_key)))];
   if (current && !keys.includes(current.key)) keys.push(current.key);

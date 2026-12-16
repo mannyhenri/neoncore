@@ -197,15 +197,23 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     Promise.all([get('/rounds', {}), get('/previews', {})]).then(function (got) {
       var rs = got[0].rounds || [], ps = (got[1].previews || []).filter(function (p) { return /^https?:/.test(p.link); });
       var box = document.getElementById('rounds'); box.textContent = '';
-      var byLink = {}; ps.forEach(function (p) { byLink[p.link] = p; });
+      // Every round opens the newest version that has its feature; a preview some round opens, or that is a round's own, is not listed again.
+      var byId = {}, shown = {}; ps.forEach(function (p) { byId[p.id] = p; });
       rs.forEach(function (rd) {
-        var c = el('div', 'card live'), top = el('div', 'top'), pv = byLink[rd.link];
-        if (pv) delete byLink[rd.link];
-        top.appendChild(el('strong', '', rd.feature)); c.appendChild(top);
+        var card = el('div', rd.answered ? 'card' : 'card live'), top = el('div', 'top'), pv = byId[rd.previewId], c = el('div', 'stack');
+        shown[rd.previewId] = shown[rd.ownPreviewId] = true;
+        top.appendChild(el('strong', '', rd.feature)); card.appendChild(top); card.appendChild(c);
+        if (rd.answered) {
+          // Answered: folded away, so what is still to test stands out.
+          var fold = el('div', 'row'), fb = el('button', 'btn ghost', 'Change my answers'); fb.type = 'button';
+          top.appendChild(el('span', 'pill answered', 'You answered this'));
+          c.hidden = true; fb.onclick = function () { c.hidden = false; fold.hidden = true; };
+          fold.appendChild(fb); card.appendChild(fold);
+        }
         if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
         if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'); tr.appendChild(link('Open it to test', rd.link)); c.appendChild(tr); }
         if (pv) phoneButtons(c, pv);
-        if (rd.writing) { box.appendChild(c); clearTimeout(loadRounds.again); loadRounds.again = setTimeout(loadRounds, 20000); return; }
+        if (rd.writing) { box.appendChild(card); clearTimeout(loadRounds.again); loadRounds.again = setTimeout(loadRounds, 20000); return; }
         c.appendChild(el('div', 'eyebrow', 'How to test it'));
         var ol = el('ol', 'steps'); rd.steps.forEach(function (st) { ol.appendChild(el('li', '', st)); }); c.appendChild(ol);
         if (rd.questions.length) c.appendChild(el('div', 'eyebrow', 'Your answers'));
@@ -242,11 +250,11 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
             .catch(function (e) { sb.disabled = false; sm.className = 'err'; sm.textContent = e.message; });
         };
         sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr);
-        box.appendChild(c);
+        box.appendChild(card);
       });
       // A live preview with no round of its own (a branch previewed by hand): still something to open.
       ps.forEach(function (p) {
-        if (!byLink[p.link]) return;
+        if (shown[p.id]) return;
         var c = el('div', 'card'), top = el('div', 'top');
         top.appendChild(el('strong', '', p.feature)); c.appendChild(top);
         if (p.changes) c.appendChild(el('div', 'note', p.changes));

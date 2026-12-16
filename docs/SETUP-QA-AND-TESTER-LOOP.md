@@ -460,6 +460,15 @@ Nothing to switch on: it follows what reaches the testers.
 
 **A round** is a feature in a preview or build made since it was done. A newer preview or build of the same feature is a new round, and testers are asked again.
 
+**Rounds are tested on the newest version.** You do not wait for testers before starting the next feature:
+
+- Each round's **Open it to test** opens the newest running preview (or newest build) that has that feature's code. A change made later that broke an earlier feature shows up when that feature is tested.
+- A feature on a branch the newest version does not include keeps its own preview.
+- A feature built in place and never committed counts as part of every later version made from that folder.
+- A round stays open after its own preview expires, as long as a newer running one has its code.
+- A tester sees every round they have not answered, newest first. Rounds they answered are folded below, with **Change my answers**.
+- Answering once is enough; a later feature does not ask again. The answer, and the feedback filed for a No, record the version that was open.
+
 **The brief** (one per feature) tells testers three things:
 
 - **What changed**, in a user's words.

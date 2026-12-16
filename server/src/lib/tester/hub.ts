@@ -24,6 +24,7 @@ import db from '../../db.js';
 import { getPilot } from '../goal-pilot.js';
 import { TesterError, nowIso, getTesterProject } from './store.js';
 import { originOf, startPreview } from './previews.js';
+import { FOLDER_SNAPSHOT } from './deliveries.js';
 
 export interface HubLink { projectId: string; hubUrl: string; publishKey: string; createdAt: string }
 
@@ -109,7 +110,7 @@ export function folderCommit(repo: string, goalId: string): string {
   try {
     g(['read-tree', 'HEAD']);
     g(['add', '-A']);
-    const sha = g(['commit-tree', g(['write-tree']), '-p', head, '-m', 'NeonCore: the folder as QA tested it (not committed by its owner)']);
+    const sha = g(['commit-tree', g(['write-tree']), '-p', head, '-m', FOLDER_SNAPSHOT]);
     g(['update-ref', `refs/neoncore/delivered/${goalId.replace(/[^\w-]/g, '') || 'feature'}`, sha]);
     return sha;
   } finally { fs.rmSync(index, { force: true }); }

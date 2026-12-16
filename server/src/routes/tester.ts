@@ -223,8 +223,9 @@ testerPublicRouter.get('/:key/p/:token/rounds', (req: KeyedRequest, res) => {
   const token = param(req, 'token');
   res.json({
     rounds: roundsForTester(p.projectId, t.id).map((r) => ({
-      goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.delivery.kind, writing: r.writing,
-      link: deliveryLink(r.delivery, p.projectId, token, personalUrl(p.key, token)),
+      goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.open.kind, writing: r.writing,
+      // What they open is the newest version with this feature's code; `ownPreviewId` is the feature's own preview.
+      link: deliveryLink(r.open, p.projectId, token, personalUrl(p.key, token)), previewId: r.open.previewId, ownPreviewId: r.delivery.previewId,
       intro: r.intro, steps: r.steps, questions: r.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind })), answered: r.answered, answers: r.answers,
     })),
   });
