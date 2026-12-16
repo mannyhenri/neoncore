@@ -373,6 +373,8 @@ export function TierLine({ pilot, onChanged }: { pilot: GoalPilot; onChanged?: (
   if (!p) return null;
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const raised = p.tier !== p.size;
+  // On the fast lane a size only caps the criteria: its process does not run, so it is not named as the run.
+  const fastLane = pilot.lane === 'fast' && !raised;
   const byHand = (pilot.tierLog ?? []).some((t) => /^You moved it up/.test(t.reason));
   // "How big is it?", changed (server lib/feature-resize.ts): any size before the build, only up after.
   const finished = pilot.phase === 'completed' || pilot.phase === 'cancelled';
@@ -386,7 +388,7 @@ export function TierLine({ pilot, onChanged }: { pilot: GoalPilot; onChanged?: (
     <div data-tier={p.tier} className="rounded-[12px] border border-white/[0.08] bg-gl-code/50 px-3 py-2 space-y-1">
       <p className="text-[13px] text-gray-300">
         <span className={`mr-2 px-2 py-0.5 rounded-full text-[11px] font-bold tracking-[0.1em] uppercase ${raised ? 'bg-amber-400/15 text-amber-200' : 'bg-white/[0.06] text-gray-200'}`}>
-          {cap(p.tier)} run
+          {fastLane ? 'Fast lane' : `${cap(p.tier)} run`}
         </span>
         {raised && <span className="text-amber-200">Sized {p.size} — moved up{byHand ? '' : ' after a failed check'}. </span>}
         <span className="text-gray-400">{p.summary}</span>

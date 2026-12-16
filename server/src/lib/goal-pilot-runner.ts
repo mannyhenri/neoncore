@@ -38,7 +38,7 @@ import { isCartridgeBusy } from './queue-runner.js';
 import { sendCommandToAgent, noChannel, inboxPending, whenInboxSettles } from './send-command.js';
 import { featureFilesBlock } from './feature-files.js';
 import { mockupGate, mockupStageContext } from './mockups.js';
-import { TIER_PROCESS, tierOf, sizeOf, tierProposal, duplicateSkips } from './feature-tiers.js';
+import { TIER_PROCESS, FAST_LANE_SUMMARY, tierOf, sizeOf, tierProposal, duplicateSkips } from './feature-tiers.js';
 import { createFeatureWorkspace, launchWorkspaceCartridges, openFeaturePRs, mergeFeaturePRs, syncMergedWorkspaces } from './feature-workspace.js';
 import { recordInPlace, inPlaceToShip, shipInPlace } from './in-place-ship.js';
 import { cartridgeExists } from './cartridge-exists.js';
@@ -1285,7 +1285,11 @@ export function pilotView(pilot: GoalPilot): PilotView {
     projectName: g?.project_name ?? '',
     plannerName: agentName(pilot.plannerAgentId),
     lane: laneOf(pilot),
-    process: { size: sizeOf(pilot), tier: tierOf(pilot), summary: TIER_PROCESS[tierOf(pilot)].summary },
+    // On the fast lane the size's process does not run (until a failed check moves it up a tier).
+    process: {
+      size: sizeOf(pilot), tier: tierOf(pilot),
+      summary: laneOf(pilot) === 'fast' && tierOf(pilot) === sizeOf(pilot) ? FAST_LANE_SUMMARY : TIER_PROCESS[tierOf(pilot)].summary,
+    },
     stages,
     acceptance: contractView(getContract(pilot.id)),
     currentRequest: pilot.currentRequestId ? getRequest(pilot.currentRequestId) : null,

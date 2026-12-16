@@ -55,6 +55,13 @@ export const TIER_PROCESS: Record<FeatureSize, TierProcess> = {
   },
 };
 
+/**
+ * What the FAST LANE runs, whatever the feature's size: on it a size only caps the criteria, so the
+ * pipeline panel must not describe a size's process (it once said "CEO and engineering plan
+ * reviews, 13-16 agent runs" over a two-stage fast-lane feature).
+ */
+export const FAST_LANE_SUMMARY = 'Fast lane: criteria → locked tests → build until they pass → NeonCore runs the full suite. No planner pipeline, no plan reviews.';
+
 /** The build workflows added when a failed check moves a feature UP to this tier. */
 export const TIER_FIX_BUILD: Record<FeatureSize, string[]> = {
   small: [SMALL_BUILD_TEMPLATE],

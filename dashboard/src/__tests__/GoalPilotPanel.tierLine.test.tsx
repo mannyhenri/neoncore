@@ -16,6 +16,18 @@ describe('the tier line', () => {
     expect(screen.getByText(/one build step/)).toBeTruthy();
     expect(screen.queryByText(/moved up/)).toBeNull();
   });
+  // REQUESTED (2026-12-16): a two-stage fast-lane feature was shown as "LARGE RUN … CEO and engineering plan reviews".
+  it('on the fast lane, whatever the size: it says fast lane, never a size\'s run', () => {
+    for (const size of ['small', 'medium', 'large']) {
+      const { unmount } = render(<TierLine pilot={pilot({ lane: 'fast', process: { size, tier: size, summary: 'Fast lane: criteria → locked tests → build until they pass.' } } as Partial<GoalPilot>)} />);
+      expect(screen.getByText('Fast lane'), size).toBeTruthy();
+      expect(screen.queryByText(/ run$/), size).toBeNull();
+      unmount();
+    }
+    // Moved up after a failed check: the bigger process does run now, and is named.
+    render(<TierLine pilot={pilot({ lane: 'fast', process: { size: 'small', tier: 'medium', summary: 'Plan and build.' } } as Partial<GoalPilot>)} />);
+    expect(screen.getByText('Medium run')).toBeTruthy();
+  });
   it('shows every move up, and why', () => {
     render(<TierLine pilot={pilot({
       process: { size: 'small', tier: 'large', summary: 'The planner designs the pipeline.' },

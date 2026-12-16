@@ -20,6 +20,7 @@ import { skippableStepNames } from './stage-steps.js';
 import {
   BRIEF_FIELDS, INTAKE_QUESTIONS, MAX_QUESTIONS_PER_ROUND, MAX_STAGES,
   answerText, involvementOf, laneOf, scopeRoundsOf, type GoalPilot, type PilotRequest,
+  featureOwnCriteria, SCOPE_RULES,
 } from './goal-pilot.js';
 import {
   MAX_CRITERIA, MAX_FILES_PER_TEST, defaultVerify, criteriaToWrite, checklistCriteria,
@@ -128,6 +129,8 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
   const last = fast ? pilot.rounds.length >= maxRounds : round >= maxRounds;
   const asked = decisions(pilot);
   const involvement = involvementOf(pilot.involvement);
+  // What the feature was planned with (its epic, a document): scoping sharpens it, never grows it.
+  const own = featureOwnCriteria(pilot.goalId);
 
   return [
     requestHeader('scope', requestId),
@@ -145,6 +148,13 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
     'WHAT THE PERSON TOLD US:',
     ...intakeLines(pilot),
     `- While it runs they want to be: ${involvement.label} — ${involvement.hint}`,
+    ...(own.length
+      ? ['', `THIS FEATURE ALREADY HAS ITS ACCEPTANCE CRITERIA (${own.length}) — decided when it was planned. They ARE its scope:`,
+        ...own.map((c) => `- ${c}`),
+        `Send these as your \`criteria\`: the same behaviours, no more. Make each \`expect\` exact and pick its \`verify\`. A submission with`,
+        `more than ${own.length} is rejected. If the feature cannot be done without something they leave out, ASK it as a question —`,
+        'do not add it yourself. Size the feature by these criteria.']
+      : []),
     ...(asked.length
       ? ['', `DECIDED SO FAR (${pilot.rounds.length} round${pilot.rounds.length === 1 ? '' : 's'} of questions):`,
         ...asked.map((d) => `- ${d.question} → ${d.answer}`)]
@@ -165,6 +175,7 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
     '  and the suggestion is what then gets used.',
     '- An answer "left to the agents" is DECIDED: use the stated value and record it under assumptions.',
     '- A vague answer ("not sure", "tbd") to something that matters deserves one sharper follow-up.',
+    ...SCOPE_RULES,
     ...(documented.settled
       ? ['- The planning document already settles this feature (above). Ask ONLY what it and the answers above leave open',
         '  AND would change what gets built. If nothing is left open, submit status "complete" NOW, in this round, with no',

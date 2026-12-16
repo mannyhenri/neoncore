@@ -727,6 +727,8 @@ export interface GoalPilot {
   goalName: string;
   /** The process it runs: its size, the tier it runs now (raised by a failed check), and what that tier does. */
   process?: { size: string; tier: string; summary: string };
+  /** 'fast' or 'pipeline' (server lib/goal-pilot.ts laneOf). On the fast lane a size's process does not run. */
+  lane?: string;
   /** Each time a failed check moved it up a tier, and why. */
   tierLog?: { from: string; to: string; reason: string; at: string }[];
   /** The project the feature belongs to ('' for an old-style goal not filed under one). */

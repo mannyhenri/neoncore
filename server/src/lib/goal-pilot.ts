@@ -506,6 +506,44 @@ export type ScopeResult =
 export interface Normalized<T> { value: T | null; notes: string[]; error: string }
 
 /**
+ * SCOPING DOES NOT GROW A FEATURE. A feature cut from an epic arrives with its acceptance criteria:
+ * they were decided there, and they are its scope. Scoping makes them exact — it does not add to
+ * them. (A two-criterion feature once came back from scoping with eleven, sized large to fit: the
+ * planner had built in an alternative its description called "not built and the owner's call".)
+ *
+ * The criteria the feature already has, one per item ("AC-n: …" starts one; a line that does not
+ * start a new one continues the one before). [] when it has none — then scoping writes them.
+ */
+export function featureOwnCriteria(goalId: string): string[] {
+  const text = String((db.prepare('SELECT acceptance_criteria FROM goals WHERE id = ?').get(goalId) as { acceptance_criteria?: string } | undefined)?.acceptance_criteria ?? '');
+  const lines = text.split('\n').map((l) => l.replace(/^\s*[-*•]\s+/, '').trim()).filter(Boolean);
+  const numbered = lines.some((l) => /^AC-\d+\b/i.test(l));
+  const out: string[] = [];
+  for (const l of lines) {
+    if (numbered && out.length && !/^AC-\d+\b/i.test(l)) out[out.length - 1] += ` ${l}`;
+    else out.push(l);
+  }
+  return out;
+}
+
+/** What every scoping request is told about scope (lib/goal-pilot-prompts.ts prints them). */
+export const SCOPE_RULES = [
+  '- SCOPE IS WHAT WAS ASKED, nothing more. Anything the description calls a proposal, an alternative, "not built",',
+  '  "later" or "the owner\'s call" is NOT the work: list it under outOfScope. Never build it in because it would be tidier.',
+  '- Do not write a criterion that the test suite or the typecheck passes: NeonCore runs the full suite itself after the build.',
+];
+
+/** '' when the brief keeps to the feature's own criteria; else the reason the planner is given. */
+export function grewTheFeature(pilot: Pick<GoalPilot, 'goalId' | 'rounds'>, sent: number): string {
+  const own = featureOwnCriteria(pilot.goalId).length;
+  // Once the person answered questions about it, what is in is their call.
+  if (!own || sent <= own || pilot.rounds.some((r) => r.answeredAt)) return '';
+  return `this feature came with ${own} acceptance criteri${own === 1 ? 'on' : 'a'}; ${sent} were sent. They are its scope: send the same behaviours ` +
+    '(make each `expect` exact), and put anything else under outOfScope. If the feature cannot be done without more, ASK the person ' +
+    '(status "questions") — do not add it yourself';
+}
+
+/**
  * Coerce a scoping submission into questions or a brief, and say what was lost.
  *
  * `alreadyAsked` are question ids from earlier rounds: a planner re-asking something the person
@@ -937,6 +975,10 @@ export function submitPlannerResult(requestId: string, raw: unknown): SubmitOutc
     if (!out.value) {
       // Not recorded as a failure: the planner is told why and may submit again.
       throw new PilotError(`submission rejected: ${out.error}${out.notes.length ? ` (${out.notes.join('; ')})` : ''}`, 422);
+    }
+    if (out.value.status === 'complete') {
+      const grew = grewTheFeature(pilot, out.value.criteria.length);
+      if (grew) throw new PilotError(`submission rejected: ${grew}`, 422);
     }
     const maxRounds = scopeRoundsOf(pilot);
     if (out.value.status === 'questions' && pilot.rounds.length >= maxRounds) {
