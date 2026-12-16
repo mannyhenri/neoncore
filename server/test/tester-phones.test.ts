@@ -123,7 +123,7 @@ test('1 · a phone boots with the newest build; Android gets its own port; askin
   assert.equal((await call('GET', `${t(DANA)}/phones/${iosSession}/status`)).json.status, 'starting');
   await sessionSettled(iosSession);
   const s = await call('GET', `${t(DANA)}/phones/${iosSession}/status`);
-  assert.deepEqual([s.json.status, s.json.deviceName, s.json.version, s.json.feature], ['live', 'iPhone 16 Pro · iOS 18.0', '1.4.0-tester.1'.replace('1.4.0', getTesterProject(P)!.builds.baseVersion), 'Export to PDF']);
+  assert.deepEqual([s.json.status, s.json.deviceName, s.json.version, s.json.feature], ['live', 'iPhone 16 Pro · iOS 18.0', '0.1.0-tester.1', 'Export to PDF']);
   assert.equal(started[0].appPath, path.join(releaseDir(rel1), 'ios-sim-Desk.app'));
   assert.equal((await call('POST', `${t(DANA)}/phones`, { platform: 'ios' })).json.id, iosSession, 'the same session');
   assert.equal(started.length, 1);

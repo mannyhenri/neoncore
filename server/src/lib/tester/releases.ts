@@ -20,6 +20,7 @@ import os from 'os';
 import path from 'path';
 import db from '../../db.js';
 import { TesterError, nowIso, getTesterProject, type TesterProject } from './store.js';
+import { detectBuilds } from './build-detect.js';
 
 export type ReleaseStatus = 'queued' | 'building' | 'ready' | 'failed';
 export type TargetName = 'mac' | 'windows' | 'android' | 'ios' | 'ios-sim';
@@ -110,7 +111,7 @@ export function createRelease(projectId: string, input: { featureName?: string; 
   const targets: TargetRun[] = input.targets.map((target) => ({ target, status: 'queued', error: '', log: '', startedAt: '', finishedAt: '' }));
   db.prepare(`INSERT INTO tester_releases (id, project_id, seq, version, feature_name, feature_goal_id, branch, repo_path, notes, status, targets, created_at, updated_at)
               VALUES (?,?,?,?,?,?,?,?,?, 'queued', ?, ?, ?)`)
-    .run(id, projectId, seq, `${p.builds.baseVersion}-tester.${seq}`, String(input.featureName ?? '').slice(0, 200), String(input.featureGoalId ?? ''),
+    .run(id, projectId, seq, `${p.builds.baseVersion || detectBuilds(String(input.repoPath ?? '')).version}-tester.${seq}`, String(input.featureName ?? '').slice(0, 200), String(input.featureGoalId ?? ''),
       String(input.branch ?? '').slice(0, 200), String(input.repoPath ?? ''), String(input.notes ?? '').slice(0, 4000), JSON.stringify(targets), now, now);
   return getRelease(id)!;
 }

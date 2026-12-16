@@ -32,6 +32,7 @@ import { getTesterProject, TesterError, type TesterProject } from './store.js';
 import { publicTesterBase } from './tunnel.js';
 import { hubRepoFor } from './previews.js';
 import { buildsAnything, type BuildSettings } from './build-settings.js';
+import { detectBuilds, appleIdentityHere } from './build-detect.js';
 import {
   createRelease, getRelease, setRelease, releaseDir, releasesRoot, type Release, type ReleaseFile, type TargetName, type TargetRun,
 } from './releases.js';
@@ -215,8 +216,8 @@ function keep(rel: Release, src: string, platform: string, role: ReleaseFile['ro
 /** The hub's tester address for a project — where installed apps ask for updates. */
 export function hubBase(p: TesterProject): string { return `${publicTesterBase() || getServerBaseUrl()}/api/t/${p.key}`; }
 
-function ownerEnv(rel: Release, b: BuildSettings, outDir: string): NodeJS.ProcessEnv {
-  return { ...checkEnv(), NEONCORE_VERSION: rel.version, NEONCORE_BASE_VERSION: b.baseVersion, NEONCORE_BUILD_NUMBER: String(rel.seq), NEONCORE_OUT: outDir };
+function ownerEnv(rel: Release, outDir: string): NodeJS.ProcessEnv {
+  return { ...checkEnv(), NEONCORE_VERSION: rel.version, NEONCORE_BASE_VERSION: rel.version.replace(/-tester\.\d+$/, ''), NEONCORE_BUILD_NUMBER: String(rel.seq), NEONCORE_OUT: outDir };
 }
 function freshOut(rel: Release, target: string): string {
   const d = path.join(releasesRoot(), 'out', rel.id, target);
@@ -229,10 +230,12 @@ function freshOut(rel: Release, target: string): string {
 
 async function buildTauri(rel: Release, project: TesterProject, target: 'mac' | 'windows', wt: string, out: (s: string) => void): Promise<ReleaseFile[]> {
   const d = project.builds.desktop;
-  const appRoot = path.join(wt, d.appDir);
+  // The owner's folder when one is set; else wherever this checkout keeps src-tauri.
+  const appDir = d.appDir || detectBuilds(wt).tauriDir || '';
+  const appRoot = path.join(wt, appDir);
   const tauriDir = path.join(appRoot, 'src-tauri');
   if (!['tauri.conf.json', 'tauri.conf.json5', 'Tauri.toml'].some((f) => fs.existsSync(path.join(tauriDir, f)))) {
-    throw new TesterError(`no src-tauri/tauri.conf.json in ${d.appDir || 'the repo root'} — set the app folder (Testers → Builds)`);
+    throw new TesterError(d.appDir ? `no src-tauri/tauri.conf.json in ${d.appDir} — set the app folder (Testers → Builds)` : 'this branch has no Tauri app (no src-tauri/tauri.conf.json) — turn the desktop build off (Testers → Builds)');
   }
   // Updates need the Tauri signing key; without it, testers still get installers.
   const keyPath = d.signingKeyPath ? home(d.signingKeyPath) : '';
@@ -257,8 +260,9 @@ async function buildTauri(rel: Release, project: TesterProject, target: 'mac' | 
   const env: NodeJS.ProcessEnv = { ...checkEnv(), CARGO_TARGET_DIR: cargoTarget };
   if (updates) env.TAURI_SIGNING_PRIVATE_KEY = fs.readFileSync(keyPath, 'utf8').trim();
   if (target === 'mac') {
-    env.APPLE_SIGNING_IDENTITY = d.appleIdentity || '-';
-    if (!d.appleIdentity) out('note: no Apple identity set — the app is ad-hoc signed; testers must right-click → Open the first time\n');
+    const identity = d.appleIdentity || appleIdentityHere();
+    env.APPLE_SIGNING_IDENTITY = identity || '-';
+    out(identity ? `signing with ${identity}\n` : 'note: no Developer ID Application identity in this Mac\'s keychain — the app is ad-hoc signed; testers must right-click → Open the first time\n');
   }
   const install = installCommand(appRoot);
   const cmd = [
@@ -296,7 +300,7 @@ function findIn(dir: string, re: RegExp, opts: { dirs?: boolean } = {}): string 
 async function buildAndroid(rel: Release, project: TesterProject, wt: string, out: (s: string) => void): Promise<ReleaseFile[]> {
   const a = project.builds.android;
   const outDir = freshOut(rel, 'android');
-  await run(a.command, path.join(wt, a.dir), ownerEnv(rel, project.builds, outDir), out, 'the Android build');
+  await run(a.command, path.join(wt, a.dir || detectBuilds(wt).androidDir || ''), ownerEnv(rel, outDir), out, 'the Android build');
   const apk = findIn(outDir, /\.apk$/i);
   if (!apk) throw new TesterError('the Android build finished but put no .apk in $NEONCORE_OUT');
   return [keep(rel, apk, 'android', 'installer')];
@@ -306,7 +310,7 @@ async function buildIos(rel: Release, project: TesterProject, wt: string, out: (
   const i = project.builds.ios;
   if (!i.apiKeyId || !i.apiIssuer) throw new TesterError('set the App Store Connect key id and issuer to upload to TestFlight');
   const outDir = freshOut(rel, 'ios');
-  await run(i.command, path.join(wt, i.dir), ownerEnv(rel, project.builds, outDir), out, 'the iOS build');
+  await run(i.command, path.join(wt, i.dir || detectBuilds(wt).iosDir || ''), ownerEnv(rel, outDir), out, 'the iOS build');
   const ipa = findIn(outDir, /\.ipa$/i);
   if (!ipa) throw new TesterError('the iOS build finished but put no .ipa in $NEONCORE_OUT');
   // The .p8 key is read by altool from ~/.appstoreconnect/private_keys (or ~/private_keys) on this Mac.
@@ -318,7 +322,7 @@ async function buildIos(rel: Release, project: TesterProject, wt: string, out: (
 async function buildIosSim(rel: Release, project: TesterProject, wt: string, out: (s: string) => void): Promise<ReleaseFile[]> {
   const s = project.builds.sims;
   const outDir = freshOut(rel, 'ios-sim');
-  await run(s.iosCommand, path.join(wt, s.iosDir), ownerEnv(rel, project.builds, outDir), out, 'the simulator build');
+  await run(s.iosCommand, path.join(wt, s.iosDir || detectBuilds(wt).iosDir || ''), ownerEnv(rel, outDir), out, 'the simulator build');
   const app = findIn(outDir, /\.app$/i, { dirs: true });
   if (!app) throw new TesterError('the simulator build finished but put no .app in $NEONCORE_OUT');
   return [keep(rel, app, 'ios-sim', 'simulator')];

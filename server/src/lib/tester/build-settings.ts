@@ -12,11 +12,11 @@
 import { TesterError } from './store.js';   // used only inside functions: the import cycle with store.ts is safe
 
 export interface BuildSettings {
-  /** Tester builds are <baseVersion>-tester.<n>. Keep it below the next public release. */
+  /** Tester builds are <baseVersion>-tester.<n>. '' = the app's own version (lib/tester/build-detect.ts). */
   baseVersion: string;
   desktop: {
     enabled: boolean;
-    /** The folder holding src-tauri ('' = the repo root). */
+    /** The folder holding src-tauri ('' = found in the checkout). */
     appDir: string;
     /** 'apple-silicon' builds for M-series Macs only; 'universal' runs on Intel too. '' = no Mac build. */
     mac: '' | 'apple-silicon' | 'universal';
@@ -26,7 +26,7 @@ export interface BuildSettings {
     signingKeyPath: string;
     /** The matching public key (its text). */
     updaterPubkey: string;
-    /** Developer ID Application identity in this Mac's keychain, e.g. "Developer ID Application: Ann (TEAMID)". '' = unsigned. */
+    /** Developer ID Application identity in this Mac's keychain, e.g. "Developer ID Application: Ann (TEAMID)". '' = this Mac's one Developer ID, else ad-hoc. */
     appleIdentity: string;
   };
   android: {
@@ -57,7 +57,7 @@ export interface BuildSettings {
     iosDevice: string;
     /** Runs the android .apk in an emulator. */
     android: boolean;
-    /** The Android Virtual Device to start (emulator -list-avds). */
+    /** The Android Virtual Device to start (emulator -list-avds). '' = the hub's first. */
     androidAvd: string;
     /** At most this many devices running at once on the hub. */
     maxSessions: number;
@@ -65,7 +65,7 @@ export interface BuildSettings {
 }
 
 export const DEFAULT_BUILD_SETTINGS: BuildSettings = {
-  baseVersion: '0.1.0',
+  baseVersion: '',
   desktop: { enabled: false, appDir: '', mac: 'universal', windows: false, signingKeyPath: '', updaterPubkey: '', appleIdentity: '' },
   android: { enabled: false, command: '', dir: '', packageId: '' },
   ios: { enabled: false, command: '', dir: '', apiKeyId: '', apiIssuer: '', testflightLink: '' },
@@ -116,7 +116,7 @@ export function mergeBuildSettings(cur: BuildSettings, patch: unknown): BuildSet
 
   if (p.baseVersion !== undefined) {
     const v = text(p.baseVersion, 40);
-    if (!VERSION.test(v)) throw new TesterError('the base version must be MAJOR.MINOR.PATCH, e.g. 1.4.0 — tester builds are 1.4.0-tester.1, .2, …');
+    if (v && !VERSION.test(v)) throw new TesterError('the base version must be MAJOR.MINOR.PATCH, e.g. 1.4.0 — tester builds are 1.4.0-tester.1, .2, …');
     next.baseVersion = v;
   }
   const d = section('desktop');
