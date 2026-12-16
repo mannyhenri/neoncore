@@ -240,7 +240,7 @@ export default function App() {
         </button>
         {/* The release this dashboard is — read from the root package.json at build time. */}
         <span className="hidden md:block text-[11px] font-mono font-semibold text-gray-500 tracking-wide" title={`NeonCore ${__APP_VERSION__}`}>
-          V{__APP_VERSION__.split('.').slice(0, 2).join('.')}
+          V{__APP_VERSION__}
         </span>
       </nav>
 

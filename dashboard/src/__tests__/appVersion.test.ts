@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 /**
  * "Add a version in the bottom-left menu as V2.0 … and update the package.json too" (2026-11-18).
  * The label is DERIVED from the root package.json at build time, so the two cannot disagree.
+ * "Please make sure we see the full version on the app" (2026-12-16): V<major>.<minor>.<patch>.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
@@ -22,11 +23,12 @@ describe('the release label', () => {
     expect(__APP_VERSION__).toBe(ROOT_PKG.version);
   });
 
-  it('the label renders in the view bar, at its foot, as V<major>.<minor>', () => {
+  it('the label renders in the view bar, at its foot, as the full V<major>.<minor>.<patch>', () => {
     const nav = APP.slice(APP.indexOf('<nav'), APP.indexOf('</nav>'));
-    const at = nav.indexOf('V{__APP_VERSION__');
-    expect(at, 'no version label in the view bar').toBeGreaterThan(-1);
+    const at = nav.indexOf('V{__APP_VERSION__}');
+    expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
-    expect(`V${ROOT_PKG.version.split('.').slice(0, 2).join('.')}`).toBe('V2.1');
+    expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
+    expect(`V${ROOT_PKG.version}`).toBe('V2.1.1');
   });
 });
