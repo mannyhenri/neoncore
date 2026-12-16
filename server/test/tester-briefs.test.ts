@@ -4,10 +4,10 @@
  * or an issue a single user has faced and why" (2026-12-15).
  *
  * A ROUND is a feature that reached the testers (a preview or build made since it was done). SCOPE:
- *   B1 a round opens → the feature has a brief at once, drafted from its acceptance criteria (the
- *      machine-only ones left out): steps to try, a yes/no outcome question per criterion, an ease
- *      rating and "anything confusing?"; a cartridge is asked to rewrite it in plain words;
- *   B2 the cartridge's brief replaces the draft (strict fields); the owner's edit is never overwritten;
+ *   B1 a round opens → a cartridge is asked to write the brief in plain words, from the criteria and
+ *      the app's own screens; until it has, the feature has a stand-in that copies NOTHING from the
+ *      criteria (they are written for machines);
+ *   B2 the cartridge's brief replaces the stand-in (strict fields); the owner's edit is never overwritten;
  *   B3 the tester's page lists each round: the feature, its version, where to try it, the brief;
  *   B4 answers are checked, kept per tester per round (answering again replaces them); a "No" becomes
  *      a feedback item about that feature — once — and joins the normal loop;
@@ -16,7 +16,11 @@
  *   B7 each issue's reach: one tester or several; for one tester, how many others did the same thing fine;
  *   B8 the classifier says WHY (defect / usage / unclear), seeing the other testers' answers; a
  *      single-tester usage issue is not planned; when a second tester reports it, it is planned;
- *   B9 the routes: only with the tester's own link; the owner edits the brief.
+ *   B9 the routes: only with the tester's own link; the owner edits the brief;
+ *   B10 NOTHING WRITTEN FOR AN ENGINEER REACHES A TESTER ("The current questions on the testing form
+ *      is literally for an engineer", 2026-12-16): while the brief is being written the tester is told
+ *      so and asked nothing; if nobody can write it they get the plain stand-in; and a cartridge's
+ *      brief that talks like a spec is sent back.
  */
 import './helpers/isolated-db.ts';
 import { test, before, after } from 'node:test';
@@ -37,7 +41,7 @@ import { fleetAuth } from '../src/lib/auth.ts';
 import testerRouter, { testerPublicRouter, resetRateLimits, projectView } from '../src/routes/tester.ts';
 import { enableTesting, updateTesterProject, addTester, getTesterProject, createFeedback, getFeedback, listFeedback } from '../src/lib/tester/store.ts';
 import { getGroup } from '../src/lib/tester/groups.ts';
-import { setTesterSender, getTesterRequest, applyClassification, normaliseClassification, classifyPrompt } from '../src/lib/tester/classify.ts';
+import { setTesterSender, getTesterRequest, failTesterRequest, applyClassification, normaliseClassification, classifyPrompt } from '../src/lib/tester/classify.ts';
 import { getBrief, sweepBriefs, submitBrief, setBriefByOwner, roundsForTester, answerRound, roundSummary, groupReach } from '../src/lib/tester/briefs.ts';
 import { createPilotRow } from '../src/lib/goal-pilot.ts';
 import { stopGoalPilotRunner } from '../src/lib/goal-pilot-runner.ts';
@@ -97,6 +101,23 @@ before(async () => {
 });
 after(() => { server?.close(); stopGoalPilotRunner(); });
 
+/** The brief a cartridge writes: what to click and type, and what the person should see. */
+const PLAIN = {
+  intro: 'Search now works the moment the Gallery opens.',
+  steps: ['Open the Gallery.', 'Straight away, type 00002 in the search box.', 'Wait for the pictures to appear.'],
+  questions: [
+    { text: 'Did only the picture named 00002 stay on the screen?', kind: 'yes_no', criterionId: 'AC-1' },
+    { text: 'How easy was this to do? (1 = very hard, 5 = very easy)', kind: 'rating' },
+    { text: 'Was anything confusing or unexpected?', kind: 'text' },
+  ],
+};
+/** A feature in front of the testers with its brief written. */
+function openRound(name?: string, msAgo = 0) {
+  const g = feature(name); const pv = preview(g, msAgo); sweepBriefs();
+  submitBrief(getBrief(g)!.requestId, PLAIN);
+  return { g, pv };
+}
+
 const yesTo = (goalId: string, tester: string, extra: Record<string, unknown> = {}) => {
   const r = roundsForTester(P, T[tester].id).find((x) => x.goalId === goalId)!;
   const answers: Record<string, { value: string; note?: string }> = {};
@@ -104,7 +125,7 @@ const yesTo = (goalId: string, tester: string, extra: Record<string, unknown> = 
   return answerRound(P, T[tester].id, goalId, { deliveryKey: r.deliveryKey, answers: { ...answers, ...extra } });
 };
 
-test('B1 · a round opens → a brief at once from the criteria, and a cartridge asked to write it plainly', () => {
+test('B1 · a round opens → a cartridge is asked to write the brief plainly; the stand-in copies nothing from the criteria', () => {
   const g = feature();
   assert.equal(getBrief(g), null);
   sweepBriefs();
@@ -114,10 +135,12 @@ test('B1 · a round opens → a brief at once from the criteria, and a cartridge
   sweepBriefs();
   const b = getBrief(g)!;
   assert.equal(b.source, 'criteria');
-  assert.equal(b.steps.length, 2, 'the machine-only check (a command) is not a tester step');
-  assert.deepEqual(b.questions.filter((q) => q.kind === 'yes_no').map((q) => q.criterionId), ['AC-1', 'AC-2']);
-  assert.ok(b.questions.some((q) => q.kind === 'rating') && b.questions.some((q) => q.kind === 'text'));
-  assert.ok(!/system shall/i.test(b.steps.join(' ')), 'no spec language in front of testers');
+  assert.deepEqual(b.questions.map((q) => q.kind), ['yes_no', 'rating', 'text']);
+  const words = JSON.stringify([b.intro, b.steps, b.questions.map((q) => q.text)]);
+  for (const c of CRITERIA) for (const bit of [c.text.slice(0, 30), c.text.split(', the system shall ').pop()!.slice(0, 30)]) {
+    assert.ok(!words.includes(bit), `the stand-in copies nothing from ${c.id}: "${bit}"`);
+  }
+  assert.doesNotMatch(words, /shall|AC-\d/);
   assert.ok(b.requestId);
   assert.equal(sent.length, 1);
   assert.match(sent[0].prompt, /test brief request/i);
@@ -152,7 +175,7 @@ test('B2 · the cartridge brief replaces the draft; strict; the owner\'s edit wi
 });
 
 test('B3/B4 · the tester\'s round; answers checked and kept; a "No" becomes feedback once', () => {
-  const g = feature('Checkout: total'); const pv = preview(g); sweepBriefs();
+  const { g, pv } = openRound('Checkout: total');
   const r = roundsForTester(P, T.Ann.id).find((x) => x.goalId === g)!;
   assert.equal(r.feature, 'Checkout: total');
   assert.equal(r.deliveryKey, `preview:${pv}`);
@@ -183,7 +206,7 @@ test('B3/B4 · the tester\'s round; answers checked and kept; a "No" becomes fee
 });
 
 test('B5/B6 · a newer delivery is a new round; the owner sees each round per question', () => {
-  const g = feature('Search: round two'); preview(g, 60_000); sweepBriefs();
+  const { g } = openRound('Search: round two', 60_000);
   const yn = getBrief(g)!.questions.find((q) => q.kind === 'yes_no')!;
   yesTo(g, 'Ann'); yesTo(g, 'Ben', { [yn.id]: { value: 'no', note: 'nothing filtered' } }); yesTo(g, 'Cy', { [yn.id]: { value: 'unsure' } });
   let s = roundSummary(g);
@@ -206,7 +229,7 @@ test('B5/B6 · a newer delivery is a new round; the owner sees each round per qu
 });
 
 test('B7 · reach: one tester or several; for one, how many others did it fine', () => {
-  const g = feature('Export: reach'); preview(g); sweepBriefs();
+  const { g } = openRound('Export: reach');
   const yn = getBrief(g)!.questions.find((q) => q.kind === 'yes_no')!;
   yesTo(g, 'Ann'); yesTo(g, 'Ben'); yesTo(g, 'Cy');
   answerRound(P, T.Dee.id, g, { deliveryKey: roundsForTester(P, T.Dee.id).find((x) => x.goalId === g)!.deliveryKey, answers: { [yn.id]: { value: 'no', note: 'it did nothing' } } });
@@ -229,7 +252,7 @@ test('B8 · the classifier says why; nothing is planned by itself — a second t
   assert.equal(normaliseClassification({ kind: 'bug', title: 't', summary: '', size: 'small', reason: '' }, ctx).value!.cause, 'unclear', 'old answers still accepted');
   assert.match(normaliseClassification({ kind: 'bug', title: 't', size: 'small', cause: 'weather' }, ctx).notes.join(' '), /cause/);
 
-  const g = feature('Tags: usage'); preview(g); sweepBriefs();
+  const { g } = openRound('Tags: usage');
   yesTo(g, 'Ann'); yesTo(g, 'Ben');
   const f = createFeedback(P, T.Cy.id, { note: 'I cannot find where to add a tag', feature: g });
   const prompt = classifyPrompt('req-x', getFeedback(f.id)!, { groups: [], features: [{ id: g, name: 'Tags: usage' }] });
@@ -255,7 +278,7 @@ test('B8 · the classifier says why; nothing is planned by itself — a second t
 
 test('B9 · routes: the tester\'s own link only; the owner edits the brief', async () => {
   resetRateLimits();
-  const g = feature('Routes'); preview(g); sweepBriefs();
+  const { g } = openRound('Routes');
   const r = await fetch(`${base}/api/t/${KEY}/p/${T.Ann.token}/rounds`);
   assert.equal(r.status, 200);
   const round = ((await r.json()) as { rounds: { goalId: string; deliveryKey: string; questions: { id: string; kind: string }[]; link: string }[] }).rounds.find((x) => x.goalId === g)!;
@@ -277,4 +300,55 @@ test('B9 · routes: the tester\'s own link only; the owner edits the brief', asy
   const rewrite = await fetch(`${base}/api/tester/briefs/${g}/rewrite`, { method: 'POST', headers: { Authorization: 'Bearer dev-token' } });
   assert.equal(rewrite.status, 200);
   assert.equal(getBrief(g)!.source, 'criteria', 'back to the draft, and a cartridge asked again');
+});
+
+test('B10 · nothing written for an engineer reaches a tester', async () => {
+  resetRateLimits();
+  const theirs = async (g: string) => ((await (await fetch(`${base}/api/t/${KEY}/p/${T.Ann.token}/rounds`)).json()) as
+    { rounds: { goalId: string; writing: boolean; intro: string; steps: string[]; questions: { text: string }[]; link: string }[] }).rounds.find((x) => x.goalId === g)!;
+  const spec = /shall|AC-\d|Gallery search box before the list has arrived|filter the list and the count/;
+
+  // 1. Being written: the tester is told so, can open it, and is asked nothing yet.
+  const g = feature('Gallery: plain words'); preview(g); sweepBriefs();
+  let r = await theirs(g);
+  assert.equal(r.writing, true);
+  assert.deepEqual([r.steps, r.questions], [[], []], 'no steps and no questions until they are written for a person');
+  assert.match(r.intro, /being written/i);
+  assert.match(r.link, /^https:\/\/pv\.example\.com/, 'they can still open it');
+  assert.throws(() => answerRound(P, T.Ann.id, g, { deliveryKey: roundsForTester(P, T.Ann.id).find((x) => x.goalId === g)!.deliveryKey, answers: {} }), /being written/);
+
+  // 2. A cartridge's brief that talks like a spec is sent back — each of the 5 ways it can.
+  const rid = getBrief(g)!.requestId;
+  const SPEC_TALK: [string, { steps?: string[]; q?: string; intro?: string }][] = [
+    ['the criterion, copied', { q: 'Did the system filter the list and the count by that text?' }],
+    ['a criterion number', { steps: ['Check AC-1 in the Gallery.'] }],
+    ['a file name', { steps: ['Open Gallery.tsx and search.'] }],
+    ['code', { steps: ['Run `npm run sandbox:check`.'] }],
+    ['a command to run', { intro: 'Run npm test first.' }],
+  ];
+  for (const [what, o] of SPEC_TALK) {
+    assert.throws(() => submitBrief(rid, { intro: o.intro ?? PLAIN.intro, steps: o.steps ?? PLAIN.steps, questions: [{ text: o.q ?? PLAIN.questions[0].text, kind: 'yes_no' }] }),
+      /plain words/, `${what} is sent back`);
+  }
+  assert.equal((await theirs(g)).writing, true, 'still being written');
+
+  // 3. Written: the tester gets the cartridge's words.
+  submitBrief(rid, PLAIN);
+  r = await theirs(g);
+  assert.equal(r.writing, false);
+  assert.deepEqual(r.steps, PLAIN.steps);
+  assert.equal(r.questions[0].text, PLAIN.questions[0].text);
+
+  // 4. Nobody could write it: the plain stand-in, with nothing of the criteria in it.
+  const g2 = feature('Gallery: no writer'); preview(g2); sweepBriefs();
+  failTesterRequest(getBrief(g2)!.requestId, 'the cartridge did not answer');
+  r = await theirs(g2);
+  assert.equal(r.writing, false);
+  assert.ok(r.steps.length >= 1 && r.questions.length === 3);
+  assert.doesNotMatch(JSON.stringify(r), spec);
+  assert.match(getBrief(g2)!.error, /did not answer/, 'the owner is told why it is the stand-in');
+
+  // 5. The page says what a round that is being written looks like.
+  const page = await (await fetch(`${base}/api/t/${KEY}/p/${T.Ann.token}`, { headers: { Accept: 'text/html' } })).text();
+  assert.match(page, /rd\.writing/);
 });

@@ -110,6 +110,7 @@ ${open ? `<p><a class="btn" href="${esc(open)}" target="_blank" rel="noopener">O
         top.appendChild(el('strong', '', rd.feature)); top.appendChild(el('span', 'pill', 'Version ' + rd.version)); c.appendChild(top);
         if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
         if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'), a = el('a', 'btn', 'Open it to test'); a.href = rd.link; if (rd.link.indexOf('#') < 0) { a.target = '_blank'; a.rel = 'noopener'; } tr.appendChild(a); c.appendChild(tr); }
+        if (rd.writing) { box.appendChild(c); clearTimeout(loadRounds.again); loadRounds.again = setTimeout(loadRounds, 20000); return; }
         c.appendChild(el('div', 'meta', 'How to test it'));
         var ol = el('ol', 'steps'); rd.steps.forEach(function (st) { ol.appendChild(el('li', '', st)); }); c.appendChild(ol);
         var got = {};

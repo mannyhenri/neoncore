@@ -1,22 +1,26 @@
 /**
  * TESTERS — a project's tester loop (server lib/tester/*).
  *
- *   Setup      turn it on; the one <script> tag the app needs; the app's address and allowed origins;
- *              the cartridge that sorts feedback and plans fixes
- *   Reach      the tunnel that lets testers outside this network in (only /api/t/* goes through),
- *              and the fleet token it insists is not a placeholder
+ * WHAT IS HAPPENING comes first; what is set once is folded away under it.
+ *
  *   Previews   each finished feature, running on THIS Mac (the project's hub) behind a gate, with its
- *              own data; other Macs are linked with the hub code and send their features here
- *   Builds     each finished feature built ON THIS MAC (no CI) for desktop, Android, TestFlight and
- *              phones testers use in their browser (lib/tester/builds.ts, sims.ts)
- *   Testers    a personal link per person: their items and what became of each
+ *              own data: the step its build is on, and once live who is testing it. Its recipe, the
+ *              hub code (other Macs send their features here) and "preview a branch" are folded
+ *   Rounds     how each feature is tested, and how the testers answered per version
  *   Feedback   what came in, grouped; each bug or change group is a feature plan — approve it with
  *              one tap, or say won't fix; questions get an answer; any item can be asked for more
+ *   Testers    a personal link per person, their items, and where they are now
+ *   Builds     each finished feature built ON THIS MAC (no CI) for desktop, Android, TestFlight and
+ *              phones testers use in their browser (lib/tester/builds.ts, sims.ts); settings folded
+ *   Reach      (folded) the tunnel that lets testers outside this network in (only /api/t/* goes
+ *              through), and the fleet token it insists is not a placeholder
+ *   Setup      (folded) the one <script> tag the app needs; the app's address and allowed origins;
+ *              the cartridge that sorts feedback and plans fixes
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Agent, Project } from '../types';
 import { api } from '../lib/api';
-import { testerApi, type TesterRoundView, type QuestionKind, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type ReleaseView, type BuildSettings, type TargetRunView, type PhoneSessionView, type BuildTools } from '../lib/testerApi';
+import { testerApi, type TesterRoundView, type QuestionKind, type TesterView, type TesterGroupView, type TesterItem, type PreviewView, type PreviewStage, type ReleaseView, type BuildSettings, type TargetRunView, type PhoneSessionView, type BuildTools } from '../lib/testerApi';
 import { projectHash } from '../lib/projectSelection';
 import { plannerCandidates } from '../lib/goalPilot';
 import { input, primaryBtn, quietBtn, dangerBtn, errorText } from './pilotStyles';
@@ -33,6 +37,36 @@ const SETTLED = ['fixed', 'shipping', 'to_check'];
 
 function Pill({ status, words }: { status: string; words: string }) {
   return <span className={`text-[11px] px-2 py-0.5 rounded-full border whitespace-nowrap ${STATUS_TONE[status] ?? STATUS_TONE.received}`}>{words}</span>;
+}
+
+/** Something set once: folded away under its name and a word on how it stands. */
+function Fold({ title, hint, warn, open = false, testid, children }: { title: string; hint?: string; warn?: boolean; open?: boolean; testid?: string; children: React.ReactNode }) {
+  const [isOpen, setIsOpen] = useState(open);
+  useEffect(() => { if (open) setIsOpen(true); }, [open]);
+  return (
+    <details className={card} open={isOpen} onToggle={(e) => setIsOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid={testid}>
+      <summary className="cursor-pointer text-[12px] text-gray-400 uppercase tracking-wider">
+        {title}{hint && <span className={`normal-case tracking-normal ml-2 ${warn ? 'text-amber-300' : 'text-gray-500'}`}>{hint}</span>}
+      </summary>
+      <div className="space-y-3 mt-3">{children}</div>
+    </details>
+  );
+}
+
+/** "just now", "5 min ago", "2 h ago", then the date. */
+function ago(iso: string, now = Date.now()): string {
+  const ms = now - Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  if (ms < 60_000) return 'just now';
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min ago`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)} h ago`;
+  return new Date(iso).toLocaleDateString();
+}
+/** How long something has been going: "42s", "3m 05s". */
+function elapsed(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
+  if (!Number.isFinite(s)) return '';
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
 }
 
 function Copy({ text, what = 'Copy' }: { text: string; what?: string }) {
@@ -52,7 +86,9 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
   const load = useCallback(async () => {
     try { setView(await testerApi.view(project.id)); setError(''); } catch (e) { setError(errorText(e)); }
   }, [project.id]);
-  useEffect(() => { void load(); const t = setInterval(() => { void load(); }, 15_000); return () => clearInterval(t); }, [load]);
+  // A build is watched closely; the rest of the time a look every 15 s is enough.
+  const building = !!view?.previews?.some((p) => p.status === 'starting');
+  useEffect(() => { void load(); const t = setInterval(() => { void load(); }, building ? 3_000 : 15_000); return () => clearInterval(t); }, [load, building]);
 
   const act = async (fn: () => Promise<TesterView | unknown>) => {
     setBusy(true); setError('');
@@ -79,13 +115,13 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
         </div>
       ) : (
         <>
-          <Setup view={view} agents={agents} project={project} busy={busy} act={act} />
-          <Reach view={view} busy={busy} act={act} />
           <Previews view={view} busy={busy} act={act} projectId={project.id} />
-          <Builds view={view} busy={busy} act={act} projectId={project.id} />
-          <Testers view={view} busy={busy} act={act} projectId={project.id} />
           <TestRounds view={view} busy={busy} act={act} />
           <Feedback view={view} busy={busy} act={act} project={project} />
+          <Testers view={view} busy={busy} act={act} projectId={project.id} />
+          <Builds view={view} busy={busy} act={act} projectId={project.id} />
+          <Reach view={view} busy={busy} act={act} />
+          <Setup view={view} agents={agents} project={project} busy={busy} act={act} />
         </>
       )}
     </div>
@@ -157,67 +193,7 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
         ? <p className="text-[13px] text-gray-300">Optional — previews already run on this Mac with nothing to install. Turn a platform on and, when a feature finishes, <strong>this Mac</strong> also builds its pushed branch — no CI, nothing billed — as version <code>{version}-tester.N</code>. The version, the app folders and the signing identity are found for you.</p>
         : <p className="text-[13px] text-gray-300">This project is a web app: there is nothing to build and testers have nothing to install — they open its previews in their browser. Optionally, let them try a preview on a phone too:</p>}
 
-      <fieldset className="space-y-2 border-t border-white/[0.06] pt-3">
-        {offer.desktop && <Check text="Desktop app (Tauri)" on={b.desktop.enabled} set={(v) => sec('desktop', { enabled: v })} />}
-        {offer.desktop && b.desktop.enabled && (
-          <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <div className="md:col-span-2"><Check text="Also a Windows installer, cross-compiled here (experimental — needs cargo-xwin, nsis, llvm)" on={b.desktop.windows} set={(v) => sec('desktop', { windows: v })} /></div>
-            <Field id="bd-key" text="Updater signing key — its path on this Mac (optional: lets the app update itself)" value={b.desktop.signingKeyPath} set={(v) => sec('desktop', { signingKeyPath: v })} ph="~/.tauri/testers.key" />
-            <Field id="bd-pub" text="Updater public key (the .pub text)" value={b.desktop.updaterPubkey} set={(v) => sec('desktop', { updaterPubkey: v })} ph="dW50cnVzdGVk…" />
-          </div>
-        )}
-        {offer.android && <Check text="Android (.apk testers download)" on={b.android.enabled} set={(v) => sec('android', { enabled: v })} />}
-        {offer.android && b.android.enabled && (
-          <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <Field id="bd-and-cmd" text="Build command — leave the .apk in $NEONCORE_OUT" value={b.android.command} set={(v) => sec('android', { command: v })} ph="./gradlew assembleRelease -PversionCode=$NEONCORE_BUILD_NUMBER && cp app/build/outputs/apk/release/*.apk $NEONCORE_OUT/" wide />
-          </div>
-        )}
-        {offer.ios && <Check text="iPhone → TestFlight" on={b.ios.enabled} set={(v) => sec('ios', { enabled: v })} />}
-        {offer.ios && b.ios.enabled && (
-          <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <Field id="bd-ios-cmd" text="Build command — leave a signed .ipa in $NEONCORE_OUT" value={b.ios.command} set={(v) => sec('ios', { command: v })} ph="xcodebuild archive … CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && xcodebuild -exportArchive … -exportPath $NEONCORE_OUT" wide />
-            <Field id="bd-ios-link" text="TestFlight public link" value={b.ios.testflightLink} set={(v) => sec('ios', { testflightLink: v })} ph="https://testflight.apple.com/join/…" wide />
-            <Field id="bd-ios-key" text="App Store Connect key id (the .p8 stays in ~/.appstoreconnect/private_keys)" value={b.ios.apiKeyId} set={(v) => sec('ios', { apiKeyId: v })} ph="2X9R4HXF34" />
-            <Field id="bd-ios-iss" text="Issuer id" value={b.ios.apiIssuer} set={(v) => sec('ios', { apiIssuer: v })} ph="69a6de70-…" />
-          </div>
-        )}
-        <Check text="iPhone simulator in the browser" on={b.sims.ios} set={(v) => sec('sims', { ios: v })} />
-        {b.sims.ios && simCommand && (
-          <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <Field id="bd-sim-cmd" text="Simulator build command — leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
-          </div>
-        )}
-        <Check text="Android emulator in the browser" on={b.sims.android} set={(v) => sec('sims', { android: v })} />
-        {b.sims.android && avds.length > 1 && (
-          <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <div><label className={label} htmlFor="bd-avd">Android device</label>
-              <select id="bd-avd" className={input} value={b.sims.androidAvd || avds[0]} onChange={(e) => sec('sims', { androidAvd: e.target.value })}>
-                {avds.map((a) => <option key={a} value={a}>{a}</option>)}
-              </select></div>
-          </div>
-        )}
-        {(b.sims.ios || b.sims.android) && (
-          <p className="pl-6 text-[12px] text-gray-400">Testers get <em>Try on an iPhone / Android</em> on every preview — it opens in the phone's browser on this Mac; nothing to build or install.{builds ? ' A native app runs its newest simulator build or .apk instead.' : ''}</p>
-        )}
-      </fieldset>
-      <div className="flex flex-wrap gap-2 items-center">
-        <button className={primaryBtn} disabled={busy} onClick={save}>Save</button>
-        {tools && (b.sims.ios || b.sims.android) && (
-          <span className="text-[12px] text-gray-400">
-            {b.sims.ios && (tools.ios.ok ? (tools.ios.input ? `iPhone: ready (input via ${tools.ios.input})` : `iPhone: ${tools.ios.why}`) : `iPhone: ${tools.ios.why}`)}
-            {b.sims.ios && b.sims.android && ' · '}
-            {b.sims.android && (tools.android.ok ? 'Android: ready' : `Android: ${tools.android.why}`)}
-          </span>
-        )}
-      </div>
-      {!view.tunnel.running && anything && <p className="text-[12px] text-amber-300">The tunnel is off: testers outside this network cannot download, update or use phones. Turn it on under Reach.</p>}
-
-      {anything && (
-        <div className="flex flex-wrap gap-2 items-end border-t border-white/[0.06] pt-3">
-          <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="bd-branch">Build a pushed branch now</label><input id="bd-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/export-pdf" /></div>
-          <button className={quietBtn} disabled={busy || !branch.trim()} onClick={() => act(async () => { const r = await testerApi.buildNow(projectId, branch.trim()); setBranch(''); setReleases((rs) => [r, ...rs]); return null; })}>Build</button>
-        </div>
-      )}
+      {!view.tunnel.running && anything && <p className="text-[12px] text-amber-300">The tunnel is off: testers outside this network cannot download, update or use phones. Turn it on under Reaching testers.</p>}
 
       {releases.length > 0 && (
         <ul className="space-y-2">
@@ -254,6 +230,70 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
           </ul>
         </div>
       )}
+      <details className="border-t border-white/[0.06] pt-3" data-testid="build-settings">
+        <summary className="text-[12px] text-gray-400 cursor-pointer">Build settings <span className="text-gray-500">— {anything ? 'platforms, phones, build a branch by hand' : 'nothing is on: previews need none of it'}</span></summary>
+        <div className="space-y-4 mt-3">
+        <fieldset className="space-y-2">
+          {offer.desktop && <Check text="Desktop app (Tauri)" on={b.desktop.enabled} set={(v) => sec('desktop', { enabled: v })} />}
+          {offer.desktop && b.desktop.enabled && (
+            <div className="grid gap-3 md:grid-cols-2 pl-6">
+              <div className="md:col-span-2"><Check text="Also a Windows installer, cross-compiled here (experimental — needs cargo-xwin, nsis, llvm)" on={b.desktop.windows} set={(v) => sec('desktop', { windows: v })} /></div>
+              <Field id="bd-key" text="Updater signing key — its path on this Mac (optional: lets the app update itself)" value={b.desktop.signingKeyPath} set={(v) => sec('desktop', { signingKeyPath: v })} ph="~/.tauri/testers.key" />
+              <Field id="bd-pub" text="Updater public key (the .pub text)" value={b.desktop.updaterPubkey} set={(v) => sec('desktop', { updaterPubkey: v })} ph="dW50cnVzdGVk…" />
+            </div>
+          )}
+          {offer.android && <Check text="Android (.apk testers download)" on={b.android.enabled} set={(v) => sec('android', { enabled: v })} />}
+          {offer.android && b.android.enabled && (
+            <div className="grid gap-3 md:grid-cols-2 pl-6">
+              <Field id="bd-and-cmd" text="Build command — leave the .apk in $NEONCORE_OUT" value={b.android.command} set={(v) => sec('android', { command: v })} ph="./gradlew assembleRelease -PversionCode=$NEONCORE_BUILD_NUMBER && cp app/build/outputs/apk/release/*.apk $NEONCORE_OUT/" wide />
+            </div>
+          )}
+          {offer.ios && <Check text="iPhone → TestFlight" on={b.ios.enabled} set={(v) => sec('ios', { enabled: v })} />}
+          {offer.ios && b.ios.enabled && (
+            <div className="grid gap-3 md:grid-cols-2 pl-6">
+              <Field id="bd-ios-cmd" text="Build command — leave a signed .ipa in $NEONCORE_OUT" value={b.ios.command} set={(v) => sec('ios', { command: v })} ph="xcodebuild archive … CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && xcodebuild -exportArchive … -exportPath $NEONCORE_OUT" wide />
+              <Field id="bd-ios-link" text="TestFlight public link" value={b.ios.testflightLink} set={(v) => sec('ios', { testflightLink: v })} ph="https://testflight.apple.com/join/…" wide />
+              <Field id="bd-ios-key" text="App Store Connect key id (the .p8 stays in ~/.appstoreconnect/private_keys)" value={b.ios.apiKeyId} set={(v) => sec('ios', { apiKeyId: v })} ph="2X9R4HXF34" />
+              <Field id="bd-ios-iss" text="Issuer id" value={b.ios.apiIssuer} set={(v) => sec('ios', { apiIssuer: v })} ph="69a6de70-…" />
+            </div>
+          )}
+          <Check text="iPhone simulator in the browser" on={b.sims.ios} set={(v) => sec('sims', { ios: v })} />
+          {b.sims.ios && simCommand && (
+            <div className="grid gap-3 md:grid-cols-2 pl-6">
+              <Field id="bd-sim-cmd" text="Simulator build command — leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
+            </div>
+          )}
+          <Check text="Android emulator in the browser" on={b.sims.android} set={(v) => sec('sims', { android: v })} />
+          {b.sims.android && avds.length > 1 && (
+            <div className="grid gap-3 md:grid-cols-2 pl-6">
+              <div><label className={label} htmlFor="bd-avd">Android device</label>
+                <select id="bd-avd" className={input} value={b.sims.androidAvd || avds[0]} onChange={(e) => sec('sims', { androidAvd: e.target.value })}>
+                  {avds.map((a) => <option key={a} value={a}>{a}</option>)}
+                </select></div>
+            </div>
+          )}
+          {(b.sims.ios || b.sims.android) && (
+            <p className="pl-6 text-[12px] text-gray-400">Testers get <em>Try on an iPhone / Android</em> on every preview — it opens in the phone's browser on this Mac; nothing to build or install.{builds ? ' A native app runs its newest simulator build or .apk instead.' : ''}</p>
+          )}
+        </fieldset>
+        <div className="flex flex-wrap gap-2 items-center">
+          <button className={primaryBtn} disabled={busy} onClick={save}>Save</button>
+          {tools && (b.sims.ios || b.sims.android) && (
+            <span className="text-[12px] text-gray-400">
+              {b.sims.ios && (tools.ios.ok ? (tools.ios.input ? `iPhone: ready (input via ${tools.ios.input})` : `iPhone: ${tools.ios.why}`) : `iPhone: ${tools.ios.why}`)}
+              {b.sims.ios && b.sims.android && ' · '}
+              {b.sims.android && (tools.android.ok ? 'Android: ready' : `Android: ${tools.android.why}`)}
+            </span>
+          )}
+        </div>
+        {anything && (
+          <div className="flex flex-wrap gap-2 items-end border-t border-white/[0.06] pt-3">
+            <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="bd-branch">Build a pushed branch now</label><input id="bd-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/export-pdf" /></div>
+            <button className={quietBtn} disabled={busy || !branch.trim()} onClick={() => act(async () => { const r = await testerApi.buildNow(projectId, branch.trim()); setBranch(''); setReleases((rs) => [r, ...rs]); return null; })}>Build</button>
+          </div>
+        )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -267,8 +307,7 @@ function Setup({ view, agents, project, busy, act }: { view: TesterView; agents:
   const candidates = plannerCandidates(agents, repos);
   const save = () => act(() => testerApi.update(project.id, { appUrl: appUrl.trim(), origins: origins.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean) }));
   return (
-    <div className={`${card} space-y-3`}>
-      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Setup</h4>
+    <Fold title="Setup" hint="the Feedback button's script tag, the app's address, the cartridge that sorts feedback">
       <div>
         <span className={label}>Add this to the app's page (staging or the tester build) — it adds the Feedback button</span>
         <div className="flex gap-2 items-start">
@@ -302,7 +341,7 @@ function Setup({ view, agents, project, busy, act }: { view: TesterView; agents:
           Revoke key
         </button>
       </div>
-    </div>
+    </Fold>
   );
 }
 
@@ -318,8 +357,8 @@ function Reach({ view, busy, act }: { view: TesterView; busy: boolean; act: Act 
     await act(async () => { const out = await testerApi.rotateToken(); setToken(out.token); return null; });
   };
   return (
-    <div className={`${card} space-y-3`}>
-      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Reaching testers</h4>
+    <Fold title="Reaching testers" open={t.tokenIsPlaceholder} warn={!t.running}
+      hint={t.running ? `tunnel on${t.publicUrl ? ` · ${t.publicUrl}` : ''}` : 'tunnel off — links open on this network only'}>
       <p className="text-[13px] text-gray-300">
         Links use <code className="text-gray-100">{view.base}</code>
         {t.running ? ' — through the tunnel, so testers anywhere can open them.' : ' — only reachable on this network. Turn the tunnel on for testers elsewhere.'}
@@ -360,7 +399,7 @@ function Reach({ view, busy, act }: { view: TesterView; busy: boolean; act: Act 
       </div>
       {t.running && t.publicUrl && <p className="text-[13px] text-emerald-200">Live at <code>{t.publicUrl}</code>{t.mode === 'quick' ? ' — it changes when the tunnel restarts; send testers their links again then.' : ''}</p>}
       {t.error && <p className="text-[12px] text-amber-300">{t.error}</p>}
-    </div>
+    </Fold>
   );
 }
 
@@ -386,8 +425,60 @@ function HubLink({ view, projectId, busy, act }: { view: TesterView; projectId: 
 }
 
 const PREVIEW_TONE: Record<string, string> = { live: 'fixed', starting: 'building', failed: 'needs_info', stopped: 'wont_fix' };
+const PREVIEW_STEPS: PreviewStage[] = ['code', 'install', 'seed', 'start', 'address', 'live'];
+/** A step's short name, and what is going on while a build is on it. */
+const STEP_WORDS: Record<PreviewStage, [string, string]> = {
+  code: ['Code', 'Getting the code'], install: ['Install', 'Installing dependencies'], seed: ['Seed data', 'Seeding its data'],
+  start: ['Start', 'Starting the app'], address: ['Address', 'Getting an address'], live: ['Live', 'Live'],
+};
+const STEP_TONE = {
+  done: 'text-emerald-200 border-emerald-400/40', now: 'text-sky-200 border-sky-400/60 bg-sky-400/10 animate-pulse',
+  failed: 'text-amber-200 border-amber-400/60 bg-amber-400/10', todo: 'text-gray-500 border-white/10',
+} as const;
 
-function Previews({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
+/** Where a preview's build is: its steps, the one it is on (or failed at), and the newest lines of its output. */
+function PreviewProgress({ pv, seeded }: { pv: PreviewView; seeded: boolean }) {
+  const steps = PREVIEW_STEPS.filter((s) => s !== 'seed' || seeded || pv.stage === 'seed');
+  const at = pv.stage ? steps.indexOf(pv.stage) : -1;
+  const failed = pv.status === 'failed';
+  const output = pv.log.trim().split('\n').slice(-8).join('\n');
+  return (
+    <div className="mt-2 space-y-2" data-testid="preview-progress">
+      <ol className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        {steps.map((s, i) => {
+          const state = i < at ? 'done' : i > at ? 'todo' : failed ? 'failed' : 'now';
+          return <li key={s} data-step={s} data-state={state} className={`px-2 py-0.5 rounded-full border ${STEP_TONE[state]}`}>{state === 'done' ? '✓ ' : ''}{STEP_WORDS[s][0]}</li>;
+        })}
+      </ol>
+      {failed
+        ? <p className="text-[13px] text-amber-200">{pv.stage ? `Failed at: ${STEP_WORDS[pv.stage][1].toLowerCase()}. ` : ''}{pv.error}</p>
+        : pv.stage && <p className="text-[13px] text-sky-200">{STEP_WORDS[pv.stage][1]}… <span className="text-gray-400">{pv.stageAt ? `${elapsed(pv.stageAt)} on this step · ` : ''}started {ago(pv.createdAt)}</span></p>}
+      {output && <pre className="max-h-40 overflow-auto text-[11px] text-gray-300 bg-black/30 rounded-[8px] p-2 whitespace-pre-wrap" data-testid="preview-output">{output}</pre>}
+    </div>
+  );
+}
+
+/** A live preview: who is in it now, who opened it earlier, who has not, and how many answered its questions. */
+function PreviewTesting({ pv, view }: { pv: PreviewView; view: TesterView }) {
+  const seen = pv.testing ?? [];
+  const now = seen.filter((t) => t.active);
+  const earlier = seen.filter((t) => !t.active);
+  const everyone = (view.testers ?? []).filter((t) => !t.revokedAt);
+  const notYet = everyone.filter((t) => !seen.some((s) => s.testerId === t.id));
+  const round = (view.rounds ?? []).find((r) => r.goalId && r.goalId === pv.featureGoalId)?.rounds.find((rd) => rd.current);
+  return (
+    <div className="mt-2 text-[13px] space-y-0.5" data-testid="preview-testing">
+      {seen.length === 0
+        ? <p className="text-gray-400">Nobody has opened it yet.</p>
+        : <p className={now.length ? 'text-emerald-200' : 'text-gray-300'}><strong>{now.length} testing now</strong>{now.length > 0 && `: ${now.map((t) => t.name).join(', ')}`}</p>}
+      {earlier.length > 0 && <p className="text-[12px] text-gray-400">Opened it earlier: {earlier.map((t) => `${t.name} (${ago(t.lastSeen)})`).join(', ')}</p>}
+      {everyone.length > 0 && notYet.length > 0 && <p className="text-[12px] text-gray-500">Not opened yet: {notYet.map((t) => t.name).join(', ')}</p>}
+      {round && everyone.length > 0 && <p className="text-[12px] text-gray-400">{round.testers} of {everyone.length} answered its questions — see Test rounds below.</p>}
+    </div>
+  );
+}
+
+export function Previews({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
   const r = view.project!.recipe;
   const [cmd, setCmd] = useState(r.command);
   const [setup, setSetup] = useState(r.setup);
@@ -397,94 +488,132 @@ function Previews({ view, busy, act, projectId }: { view: TesterView; busy: bool
   const [branch, setBranch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const previews = view.previews ?? [];
+  const current = previews.filter((p) => p.status !== 'stopped');
+  const stopped = previews.filter((p) => p.status === 'stopped');
+  const count = (s: PreviewView['status']) => current.filter((p) => p.status === s).length;
+  const testingNow = new Set(current.filter((p) => p.status === 'live').flatMap((p) => (p.testing ?? []).filter((t) => t.active).map((t) => t.testerId))).size;
   const save = () => act(() => testerApi.update(projectId, { recipe: { command: cmd.trim(), setup: setup.trim(), dir: dir.trim(), path: landing.trim(), backendUrl: backend.trim() } }));
+
+  const row = (pv: PreviewView) => (
+    <li key={pv.id} className="rounded-[10px] border border-white/[0.06] p-3" data-testid="preview">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
+        <div className="min-w-0">
+          <strong className="text-[14px] text-gray-100">{pv.featureName}</strong>
+          <span className="text-[12px] text-gray-500"> · {pv.branch || pv.commitSha.slice(0, 8)}{pv.commitSha ? ` @ ${pv.commitSha.slice(0, 8)}` : ''} · from {pv.sourceMachine}{pv.status === 'live' && pv.stageAt ? ` · live since ${new Date(pv.stageAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>
+        </div>
+        <Pill status={PREVIEW_TONE[pv.status] ?? 'received'} words={pv.status === 'starting' ? 'building' : pv.status} />
+      </div>
+      {(pv.status === 'starting' || pv.status === 'failed') && <PreviewProgress pv={pv} seeded={!!r.setup} />}
+      {pv.status === 'live' && <PreviewTesting pv={pv} view={view} />}
+      {pv.status === 'live' && pv.error && <p className="text-[12px] text-amber-300 mt-1">{pv.error}</p>}
+      <div className="flex flex-wrap gap-2 mt-2">
+        {pv.status === 'live' && pv.link && <a className={`${quietBtn} inline-flex items-center`} href={pv.link} target="_blank" rel="noreferrer">Open</a>}
+        {pv.status === 'live' && pv.link && <Copy text={pv.link} what="Copy link" />}
+        <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.restartPreview(pv.id, false))}>{pv.status === 'failed' ? 'Try again' : pv.status === 'stopped' ? 'Start again' : 'Restart'}</button>
+        {pv.status === 'live' && <button className={quietBtn} disabled={busy} onClick={() => { if (confirm('Restart with fresh data? What testers did in this preview is wiped.')) void act(() => testerApi.restartPreview(pv.id, true)); }}>Reset data</button>}
+        {pv.status !== 'stopped' && <button className={dangerBtn} disabled={busy} onClick={() => act(() => testerApi.stopPreview(pv.id))}>Stop</button>}
+        {pv.status !== 'starting' && pv.status !== 'failed' && <button className={quietBtn} onClick={() => setOpen(open === pv.id ? null : pv.id)}>{open === pv.id ? 'Hide log' : 'Log'}</button>}
+      </div>
+      {open === pv.id && pv.status !== 'starting' && pv.status !== 'failed' && <pre className="mt-2 max-h-60 overflow-auto text-[11px] text-gray-300 bg-black/30 rounded-[8px] p-2 whitespace-pre-wrap">{pv.log || '(empty)'}</pre>}
+    </li>
+  );
+
   return (
-    <div className={`${card} space-y-3`}>
-      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Previews</h4>
-      <p className="text-[13px] text-gray-300">When a feature finishes, this Mac fetches its pushed branch and runs it with its own fresh data, behind a gate only tester links open. Testers see it on their page as “Try it”. It lasts until the feature is built again, or 7 days.</p>
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="md:col-span-2">
-          <label className={label} htmlFor="pv-cmd">Start command — must listen on <code>$PORT</code>; <code>$NEONCORE_PREVIEW_DATA</code> is its own data folder</label>
-          <input id="pv-cmd" className={input} value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="npm run preview -- --port $PORT" />
-        </div>
-        <div className="md:col-span-2">
-          <label className={label} htmlFor="pv-setup">Seed command (optional, once per build) — fills <code>$NEONCORE_PREVIEW_DATA</code></label>
-          <input id="pv-setup" className={input} value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm ci && npm run seed" />
-        </div>
-        <div><label className={label} htmlFor="pv-dir">Folder in the repo (optional)</label><input id="pv-dir" className={input} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="web" /></div>
-        <div><label className={label} htmlFor="pv-path">Where testers land</label><input id="pv-path" className={input} value={landing} onChange={(e) => setLanding(e.target.value)} placeholder="/" /></div>
-        <div className="md:col-span-2"><label className={label} htmlFor="pv-backend">Hosted backend (optional, given as <code>$BACKEND_URL</code>)</label><input id="pv-backend" className={input} value={backend} onChange={(e) => setBackend(e.target.value)} placeholder="https://api-staging.example.com" /></div>
+    <div className={`${card} space-y-3`} data-testid="previews">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Previews</h4>
+        {current.length > 0 && (
+          <span className="text-[12px] text-gray-300" data-testid="previews-now">
+            {[count('live') && `${count('live')} live`, count('starting') && `${count('starting')} building`, count('failed') && `${count('failed')} failed`, `${testingNow} testing now`].filter(Boolean).join(' · ')}
+          </span>
+        )}
       </div>
-      <button className={quietBtn} disabled={busy} onClick={save}>Save recipe</button>
+      {!view.tunnel.running && current.length > 0 && <p className="text-[12px] text-amber-300">The tunnel is off: these open on this network only. Turn it on under Reaching testers.</p>}
 
-      {view.hubCode && (
-        <div>
-          <span className={label}>Hub code — paste it into Testers on your other Macs so their finished features come here</span>
-          <div className="flex gap-2 items-start">
-            <code className="flex-1 block text-[12px] text-gray-200 bg-black/30 rounded-[10px] px-3 py-2 break-all">{view.hubCode.replace(/#.*/, '#••••••')}</code>
-            <Copy text={view.hubCode} />
+      {current.length === 0
+        ? <p className="text-[13px] text-gray-500">No previews yet. When a feature passes QA, this Mac runs it here with its own fresh data and testers get “Try it” on their page; its build shows up here step by step.</p>
+        : <ul className="space-y-2">{current.map(row)}</ul>}
+
+      {stopped.length > 0 && (
+        <details data-testid="previews-stopped">
+          <summary className="text-[12px] text-gray-400 cursor-pointer">Stopped ({stopped.length})</summary>
+          <ul className="space-y-2 mt-2">{stopped.map(row)}</ul>
+        </details>
+      )}
+
+      <details className="border-t border-white/[0.06] pt-3" open={!r.command} data-testid="preview-settings">
+        <summary className="text-[12px] text-gray-400 cursor-pointer">Preview settings <span className={r.command ? 'text-gray-500' : 'text-amber-300'}>{r.command ? '— how the app is started, the hub code, preview a branch by hand' : '— set the start command: without it no preview can run'}</span></summary>
+        <div className="space-y-3 mt-3">
+          <p className="text-[12px] text-gray-500">A preview is a feature's code in its own folder on this Mac, with its own fresh data, behind a gate only tester links open. It lasts until the feature is built again, or 7 days.</p>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label className={label} htmlFor="pv-cmd">Start command — must listen on <code>$PORT</code>; <code>$NEONCORE_PREVIEW_DATA</code> is its own data folder</label>
+              <input id="pv-cmd" className={input} value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="npm run preview -- --port $PORT" />
+            </div>
+            <div className="md:col-span-2">
+              <label className={label} htmlFor="pv-setup">Seed command (optional, once per build) — fills <code>$NEONCORE_PREVIEW_DATA</code></label>
+              <input id="pv-setup" className={input} value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm run seed" />
+            </div>
+            <div><label className={label} htmlFor="pv-dir">Folder in the repo (optional)</label><input id="pv-dir" className={input} value={dir} onChange={(e) => setDir(e.target.value)} placeholder="web" /></div>
+            <div><label className={label} htmlFor="pv-path">Where testers land</label><input id="pv-path" className={input} value={landing} onChange={(e) => setLanding(e.target.value)} placeholder="/" /></div>
+            <div className="md:col-span-2"><label className={label} htmlFor="pv-backend">Hosted backend (optional, given as <code>$BACKEND_URL</code>)</label><input id="pv-backend" className={input} value={backend} onChange={(e) => setBackend(e.target.value)} placeholder="https://api-staging.example.com" /></div>
           </div>
-          {!view.tunnel.running && <p className="text-[12px] text-gray-500 mt-1">Without the tunnel the code only works from this network.</p>}
+          <button className={quietBtn} disabled={busy} onClick={save}>Save recipe</button>
+
+          {view.hubCode && (
+            <div>
+              <span className={label}>Hub code — paste it into Testers on your other Macs so their finished features come here</span>
+              <div className="flex gap-2 items-start">
+                <code className="flex-1 block text-[12px] text-gray-200 bg-black/30 rounded-[10px] px-3 py-2 break-all">{view.hubCode.replace(/#.*/, '#••••••')}</code>
+                <Copy text={view.hubCode} />
+              </div>
+              {!view.tunnel.running && <p className="text-[12px] text-gray-500 mt-1">Without the tunnel the code only works from this network.</p>}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 items-end">
+            <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="pv-branch">Preview a pushed branch now</label><input id="pv-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/gallery-search" /></div>
+            <button className={quietBtn} disabled={busy || !branch.trim() || !r.command} onClick={() => act(async () => { await testerApi.startPreview(projectId, branch.trim(), ''); setBranch(''); return null; })}>Start preview</button>
+          </div>
         </div>
-      )}
-
-      <div className="flex flex-wrap gap-2 items-end">
-        <div className="flex-1 min-w-[220px]"><label className={label} htmlFor="pv-branch">Preview a pushed branch now</label><input id="pv-branch" className={input} value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/gallery-search" /></div>
-        <button className={quietBtn} disabled={busy || !branch.trim() || !r.command} onClick={() => act(async () => { await testerApi.startPreview(projectId, branch.trim(), ''); setBranch(''); return null; })}>Start preview</button>
-      </div>
-
-      {previews.length === 0 ? <p className="text-[13px] text-gray-500">No previews yet.</p> : (
-        <ul className="space-y-2">
-          {previews.map((pv: PreviewView) => (
-            <li key={pv.id} className="rounded-[10px] border border-white/[0.06] p-3">
-              <div className="flex flex-wrap gap-2 items-center justify-between">
-                <div className="min-w-0">
-                  <strong className="text-[13px] text-gray-100">{pv.featureName}</strong>
-                  <span className="text-[12px] text-gray-500"> · {pv.branch || pv.commitSha.slice(0, 8)}{pv.commitSha ? ` @ ${pv.commitSha.slice(0, 8)}` : ''} · from {pv.sourceMachine}</span>
-                </div>
-                <Pill status={PREVIEW_TONE[pv.status] ?? 'received'} words={pv.status} />
-              </div>
-              {pv.error && <p className="text-[12px] text-amber-300 mt-1">{pv.error}</p>}
-              <div className="flex flex-wrap gap-2 mt-2">
-                {pv.status === 'live' && pv.link && <a className={quietBtn} href={pv.link} target="_blank" rel="noreferrer">Open</a>}
-                {pv.status === 'live' && pv.link && <Copy text={pv.link} what="Copy link" />}
-                <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.restartPreview(pv.id, false))}>Restart</button>
-                <button className={quietBtn} disabled={busy} onClick={() => { if (confirm('Restart with fresh data? What testers did in this preview is wiped.')) void act(() => testerApi.restartPreview(pv.id, true)); }}>Reset data</button>
-                <button className={dangerBtn} disabled={busy} onClick={() => act(() => testerApi.stopPreview(pv.id))}>Stop</button>
-                <button className={quietBtn} onClick={() => setOpen(open === pv.id ? null : pv.id)}>{open === pv.id ? 'Hide log' : 'Log'}</button>
-              </div>
-              {open === pv.id && <pre className="mt-2 max-h-60 overflow-auto text-[11px] text-gray-300 bg-black/30 rounded-[8px] p-2 whitespace-pre-wrap">{pv.log || '(empty)'}</pre>}
-            </li>
-          ))}
-        </ul>
-      )}
+      </details>
     </div>
   );
 }
 
-function Testers({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
+/** Where a tester is: the preview they were last seen in, and whether they are in it now. */
+function whereabouts(view: TesterView, testerId: string): string {
+  const seen = (view.previews ?? []).flatMap((pv) => (pv.testing ?? []).filter((t) => t.testerId === testerId).map((t) => ({ ...t, feature: pv.featureName, live: pv.status === 'live' })))
+    .sort((a, b) => b.lastSeen.localeCompare(a.lastSeen))[0];
+  if (!seen) return 'has not opened a preview';
+  return seen.active && seen.live ? `testing ${seen.feature} now` : `last in ${seen.feature} ${ago(seen.lastSeen)}`;
+}
+
+export function Testers({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
   const [name, setName] = useState('');
   const live = (view.testers ?? []).filter((t) => !t.revokedAt);
   return (
     <div className={`${card} space-y-3`}>
-      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Testers</h4>
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void act(() => testerApi.addTester(projectId, name.trim())).then(() => setName('')); }}>
-        <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Rae at the client" aria-label="Tester name" />
-        <button className={primaryBtn} disabled={busy || !name.trim()} type="submit">Add tester</button>
-      </form>
+      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Testers <span className="normal-case tracking-normal text-gray-500">{live.length > 0 && `${live.length}`}</span></h4>
       {live.length === 0 ? <p className="text-[13px] text-gray-500">No testers yet. Each one gets a personal link: it opens the app as them, and shows them what became of what they sent.</p> : (
         <ul className="space-y-2">
-          {live.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-2">
-              <span className="text-[14px] text-gray-100 min-w-[120px]">{t.name}</span>
-              <span className="text-[12px] text-gray-500">{t.items} item{t.items === 1 ? '' : 's'}</span>
-              <code className="flex-1 min-w-[200px] text-[12px] text-gray-300 break-all">{t.link}</code>
-              <Copy text={t.link} what="Copy link" />
-              <button className={dangerBtn} disabled={busy} onClick={() => { if (confirm(`Revoke ${t.name}'s link? Their page stops working; what they sent stays.`)) void act(() => testerApi.revokeTester(t.id)); }}>Revoke</button>
-            </li>
-          ))}
+          {live.map((t) => {
+            const where = whereabouts(view, t.id);
+            return (
+              <li key={t.id} className="flex flex-wrap items-center gap-2" data-testid="tester">
+                <span className="text-[14px] text-gray-100 min-w-[120px]">{t.name}</span>
+                <span className={`text-[12px] min-w-[200px] flex-1 ${where.endsWith(' now') ? 'text-emerald-200' : 'text-gray-400'}`}> {where} · {t.items} item{t.items === 1 ? '' : 's'}</span>
+                <Copy text={t.link} what="Copy link" />
+                <button className={dangerBtn} disabled={busy} onClick={() => { if (confirm(`Revoke ${t.name}'s link? Their page stops working; what they sent stays.`)) void act(() => testerApi.revokeTester(t.id)); }}>Revoke</button>
+              </li>
+            );
+          })}
         </ul>
       )}
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void act(() => testerApi.addTester(projectId, name.trim())).then(() => setName('')); }}>
+        <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a tester — name, e.g. Rae at the client" aria-label="Tester name" />
+        <button className={quietBtn} disabled={busy || !name.trim()} type="submit">Add tester</button>
+      </form>
     </div>
   );
 }
@@ -544,7 +673,7 @@ export function IssueReach({ g }: { g: TesterGroupView }) {
   );
 }
 
-const SOURCE_WORD = { criteria: 'drafted from the acceptance criteria', cartridge: 'written by the cartridge', owner: 'written by you' } as const;
+const SOURCE_WORD = { criteria: 'general steps — nobody has written them for this feature yet', cartridge: 'written by the cartridge', owner: 'written by you' } as const;
 const KIND_LABEL: Record<QuestionKind, string> = { yes_no: 'yes/no', rating: 'rating', text: 'text' };
 
 /** TEST ROUNDS: each feature that reached the testers — how they test it, what they answer, and how they answered. */
@@ -577,11 +706,12 @@ function Round({ r, busy, act }: { r: TesterRoundView; busy: boolean; act: Act }
     <div className="rounded-[12px] border border-white/[0.08] p-3 space-y-2" data-testid="round">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[14px] text-gray-100 font-semibold flex-1 min-w-[160px]">{r.feature}</span>
-        <span className="text-[12px] text-gray-500">{r.writing ? 'the cartridge is writing it in plain words…' : SOURCE_WORD[r.brief.source]}</span>
+        <span className="text-[12px] text-gray-500">{r.writing ? 'the cartridge is writing the steps, for someone using the app…' : SOURCE_WORD[r.brief.source]}</span>
       </div>
       {r.brief.error && <p className="text-[12px] text-amber-300">{r.brief.error}</p>}
       {!editing ? (
         <>
+          {r.writing && <p className="text-[12px] text-sky-200" data-testid="round-writing">Testers are told the steps are on their way and are asked nothing until they are written. If the cartridge cannot write them, they get these general ones:</p>}
           {r.brief.intro && <p className="text-[13px] text-gray-300">{r.brief.intro}</p>}
           <ol className="list-decimal pl-5 text-[13px] text-gray-300 space-y-0.5">{r.brief.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
           <div className="flex flex-wrap gap-2">

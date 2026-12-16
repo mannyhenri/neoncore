@@ -44,10 +44,15 @@ export const portStart = () => Number(process.env.NEONCORE_PREVIEW_PORT_START) |
 
 export type PreviewStatus = 'starting' | 'live' | 'failed' | 'stopped';
 
+/** The steps of a build, in order. A preview's `stage` is the one it is on — or, failed, the one it failed at. */
+export const PREVIEW_STAGES = ['code', 'install', 'seed', 'start', 'address', 'live'] as const;
+export type PreviewStage = typeof PREVIEW_STAGES[number];
+
 export interface Preview {
   id: string; projectId: string; slug: string; featureName: string; featureGoalId: string; repoPath: string; branch: string;
   commitSha: string; sourceMachine: string; changes: string; worktree: string; dataDir: string; port: number; gatewayPort: number;
   pid: number; status: PreviewStatus; error: string; publicUrl: string; log: string; createdAt: string; updatedAt: string; expiresAt: string;
+  stage: PreviewStage | ''; stageAt: string;
 }
 
 const toPreview = (r: Record<string, unknown>): Preview => ({
@@ -57,6 +62,8 @@ const toPreview = (r: Record<string, unknown>): Preview => ({
   port: Number(r.port) || 0, gatewayPort: Number(r.gateway_port) || 0, pid: Number(r.pid) || 0, status: String(r.status) as PreviewStatus,
   error: String(r.error ?? ''), publicUrl: String(r.public_url ?? ''), log: String(r.log ?? ''), createdAt: String(r.created_at),
   updatedAt: String(r.updated_at), expiresAt: String(r.expires_at),
+  // A preview that went live before stages were recorded is at the last one.
+  stage: (String(r.stage ?? '') || (r.status === 'live' ? 'live' : '')) as PreviewStage | '', stageAt: String(r.stage_at ?? ''),
 });
 
 export function getPreview(id: string): Preview | null {
@@ -69,11 +76,13 @@ export function listPreviews(projectId: string): Preview[] {
 export function livePreviews(projectId: string): Preview[] {
   return listPreviews(projectId).filter((p) => p.status === 'live');
 }
-function setPreview(id: string, fields: Partial<Record<'status' | 'error' | 'public_url' | 'log' | 'commit_sha' | 'worktree' | 'data_dir' | 'port' | 'gateway_port' | 'pid' | 'expires_at', unknown>>): void {
+function setPreview(id: string, fields: Partial<Record<'status' | 'error' | 'public_url' | 'log' | 'commit_sha' | 'worktree' | 'data_dir' | 'port' | 'gateway_port' | 'pid' | 'expires_at' | 'stage' | 'stage_at', unknown>>): void {
   const keys = Object.keys(fields);
   if (!keys.length) return;
   db.prepare(`UPDATE tester_previews SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...Object.values(fields), nowIso(), id);
 }
+
+const atStage = (id: string, stage: PreviewStage) => setPreview(id, { stage, stage_at: nowIso() });
 
 export function previewsRoot(): string {
   const dir = process.env.NEONCORE_PREVIEW_DIR?.trim() || path.join(os.homedir(), '.neoncore', 'previews');
@@ -186,6 +195,7 @@ export async function startPreview(input: PreviewInput): Promise<Preview> {
               VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'starting', ?, ?, ?)`)
     .run(id, input.projectId, slug, featureName, input.featureGoalId ?? '', repoPath, branch, commit, String(input.sourceMachine ?? os.hostname()).slice(0, 80),
       String(input.changes ?? '').slice(0, 2000), base, `${base}.data`, t, t, new Date(Date.now() + PREVIEW_DAYS * 86_400_000).toISOString());
+  atStage(id, 'code');
   const job = build(id, { fresh: true }).catch((err) => {
     setPreview(id, { status: 'failed', error: err instanceof Error ? err.message : String(err) });
     console.warn(`[tester] preview ${slug} failed:`, err instanceof Error ? err.message : err);
@@ -207,6 +217,7 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
   const project = getTesterProject(p.projectId)!;
   const r: Running = { app: null, gate: null, tunnel: null, log: '' };
   running.set(id, r);
+  atStage(id, 'code');
 
   // 1. The code: fetch the branch into the hub's clone, then a detached worktree of its commit.
   let sha = p.commitSha;
@@ -235,6 +246,7 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
   const env = { ...checkEnv(), PORT: String(port), NEONCORE_PREVIEW: '1', NEONCORE_PREVIEW_DATA: p.dataDir, ...(project.recipe.backendUrl ? { BACKEND_URL: project.recipe.backendUrl } : {}) };
 
   // A worktree has only what git tracks: its dependencies, by the lockfile's own install command.
+  atStage(id, 'install');
   try {
     const cmd = installCommand(cwd);
     const ran = await installIfMissing(cwd);
@@ -246,6 +258,7 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
 
   // 3. Seed its data (once per build).
   if (opts.fresh && project.recipe.setup) {
+    atStage(id, 'seed');
     logTo(id, r, `$ ${project.recipe.setup}\n`);
     const out = spawnSync(project.recipe.setup, { cwd, shell: true, env, encoding: 'utf8', timeout: 10 * 60_000 });
     logTo(id, r, `${out.stdout ?? ''}${out.stderr ?? ''}`);
@@ -253,6 +266,7 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
   }
 
   // 4. The app.
+  atStage(id, 'start');
   logTo(id, r, `$ ${project.recipe.command}   (PORT=${port})\n`);
   const app = spawn(project.recipe.command, { cwd, shell: true, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
   r.app = app;
@@ -274,6 +288,7 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
   }
 
   // 5. The gate, and an address.
+  atStage(id, 'address');
   const { createGate } = await import('./preview-gate.js');
   const gatewayPort = await freePort(port + 1, portsInUse());
   const gate = createGate(id);
@@ -282,7 +297,7 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
   setPreview(id, { gateway_port: gatewayPort });
   p = getPreview(id)!;
   const url = await exposeUrl(p, r);
-  setPreview(id, { status: 'live', error: '', public_url: url });
+  setPreview(id, { status: 'live', error: '', public_url: url, stage: 'live', stage_at: nowIso() });
   logTo(id, r, `live at ${url}\n`);
 }
 

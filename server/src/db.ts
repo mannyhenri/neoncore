@@ -2252,6 +2252,20 @@ for (const [col, def] of [
 }
 // A phone can run a web preview in its own browser instead of a native build.
 try { db.exec(`ALTER TABLE tester_sim_sessions ADD COLUMN preview_id TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
+// A preview says which step of its build it is on (lib/tester/previews.ts PREVIEW_STAGES) …
+for (const col of ['stage', 'stage_at'] as const) {
+  try { db.exec(`ALTER TABLE tester_previews ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
+}
+// … and which testers have opened it, and when they were last in it (lib/tester/presence.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tester_preview_visits (
+    preview_id TEXT NOT NULL,
+    tester_id TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    PRIMARY KEY (preview_id, tester_id)
+  );
+`);
 // TEST ROUNDS (lib/tester/briefs.ts): how to test a feature that reached the testers, what they are asked,
 // and their answers per round (a round = one preview or build of the feature).
 db.exec(`

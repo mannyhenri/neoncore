@@ -6,8 +6,11 @@
  *                done (lib/tester/deliveries.ts). A newer delivery is a new round — asked again.
  *   the BRIEF    per feature: a short intro, the steps to try, and the questions — a yes/no per
  *                outcome (one per acceptance criterion a person can see), how easy it was, and what
- *                was confusing. Drafted at once from the criteria (so testers are never left without
- *                one), then rewritten in plain words by the project's cartridge; the owner can edit it,
+ *                was confusing. Written by the project's cartridge in the words of someone USING THE
+ *                APP: where to click, what to type, what they should see. The criteria are written
+ *                for machines, so none of their wording reaches a tester: while the brief is being
+ *                written the tester is told so and asked nothing; if nobody can write it they get a
+ *                plain stand-in; a brief that talks like a spec is sent back. The owner can edit it,
  *                and an edit is never overwritten.
  *   ANSWERS      per tester per round (answering again replaces them). A "No" says what happened and
  *                becomes a feedback item about the feature — once — so it joins the normal loop:
@@ -69,28 +72,23 @@ export function criteriaOf(goalId: string): Crit[] {
   return free.split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean).map((text, i) => ({ id: `AC-${i + 1}`, text, verify: '' }));
 }
 
-/** "When A, the system shall B." → a step a person can do, and the outcome to ask about. */
-function plain(c: Crit): { step: string; outcome: string } {
-  const t = c.text.trim().replace(/\.$/, '');
-  const m = t.match(/^(?:when|if|after|once)\s+(.+?),\s*(?:then\s+)?the (?:system|app|application|page|product) (?:shall|should|must|will)\s+(.+)$/i);
-  if (m) return { step: `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} — check that the app ${m[2]}.`, outcome: `Did the app ${m[2]}?` };
-  const s = t.match(/^the (?:system|app|application|page|product) (?:shall|should|must|will)\s+(.+)$/i);
-  if (s) return { step: `Check that the app ${s[1]}.`, outcome: `Did the app ${s[1]}?` };
-  return { step: `Check: ${t}.`, outcome: `Did this work for you: ${t}?` };
-}
 export const EASE_QUESTION = 'How easy was this to do? (1 = very hard, 5 = very easy)';
 export const CONFUSING_QUESTION = 'Was anything confusing, slow, or not what you expected?';
+/** What a tester reads while the cartridge writes the brief. */
+export const WRITING_NOTE = 'The steps for testing this are being written — they will be here in a few minutes. You can open it and look around meanwhile.';
 
-export function draftFromCriteria(goalId: string): { intro: string; steps: string[]; questions: BriefQuestion[] } {
-  const g = goalOf(goalId);
-  const seen = criteriaOf(goalId).filter((c) => c.verify !== 'command');   // a command is the machine's check, not a person's
-  const parts = seen.map((c) => ({ c, ...plain(c) }));
+/**
+ * The stand-in, for when nobody can write the brief (no cartridge, or it did not answer). It copies
+ * NOTHING from the criteria — "Did the app give the Work agent the skill's instructions with the
+ * question?" is a question for an engineer, not for the person trying the app.
+ */
+export function standInBrief(goalId: string): { intro: string; steps: string[]; questions: BriefQuestion[] } {
+  const name = goalOf(goalId)?.name ?? 'this feature';
   return {
-    intro: `Try the new version of "${g?.name ?? 'this feature'}" and tell us whether it does what it should.`,
-    steps: parts.length ? parts.map((p) => p.step) : ['Use the feature the way you normally would.'],
+    intro: `There is a new version to try: "${name}".`,
+    steps: ['Open it with the button above.', 'Use this part of the app the way you normally would, for a few minutes.', 'Note anything that does not work, or that surprises you.'],
     questions: [
-      ...(parts.length ? parts.map((p) => ({ id: `q-${p.c.id}`, text: p.outcome, kind: 'yes_no' as const, criterionId: p.c.id }))
-        : [{ id: 'q-works', text: 'Did it work the way you expected?', kind: 'yes_no' as const, criterionId: '' }]),
+      { id: 'q-works', text: 'Did everything you tried work the way you expected?', kind: 'yes_no', criterionId: '' },
       { id: 'q-ease', text: EASE_QUESTION, kind: 'rating', criterionId: '' },
       { id: 'q-confusing', text: CONFUSING_QUESTION, kind: 'text', criterionId: '' },
     ],
@@ -111,13 +109,14 @@ export function briefPrompt(requestId: string, goalId: string): string {
     'What the feature is for:',
     (g?.description || '(no description)').slice(0, 1500),
     '',
-    'Its acceptance criteria (written for machines — do not copy their wording):',
+    'Its acceptance criteria (written for machines — a brief that copies their wording is sent back):',
     ...crit.map((c) => `  ${c.id}${c.verify === 'command' ? ' (a machine check — not for testers)' : ''}: ${c.text}`),
     '',
     'Write:',
     '1. intro — one or two sentences: what changed, in the words a user would use.',
     `2. steps — up to ${MAX_STEPS} short steps, in order, that make each outcome happen: where to click, what to type (real example values),`,
-    '   what to look at. No jargon, no code, no file names.',
+    '   what to look at. Every step happens in the app\'s own screens: name the button, menu or box as it is written on the screen',
+    '   (read the code to get those names right). No jargon, no code, no commands, no file names, no criterion numbers.',
     `3. questions — up to ${MAX_QUESTIONS}. Ask about the OUTCOME the person sees, one "yes_no" per criterion a person can check`,
     '   (set criterionId to it), then a "rating" (how easy it was, 1–5) and a "text" (anything confusing or unexpected).',
     '   Each yes/no must be answerable by looking at the screen: "Did only the picture you searched for stay?", not "Did filtering work?".',
@@ -131,6 +130,32 @@ export function briefPrompt(requestId: string, goalId: string): string {
 }
 
 const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+const SPEC_TALK: [RegExp, string][] = [
+  [/\bthe (?:system|application) (?:shall|should|must|will)\b|\bshall\b/i, 'spec wording'],
+  [/\bAC-\d+/i, 'a criterion number'],
+  [/`/, 'code'],
+  [/\b[\w-]+\.(?:tsx?|jsx?|mjs|py|rb|go|rs|json|ya?ml|md|sql|sh|css|html)\b/i, 'a file name'],
+  [/\b(?:npm|npx|yarn|pnpm|git|curl|node|python3?|pip) [a-z-]/, 'a command to run'],
+];
+const wordsOf = (t: string) => t.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+const COPIED_WORDS = 6;
+
+/** Why a brief is not in a tester's words ('' = it is): spec talk, or a run of words copied from a criterion. */
+export function specTalk(b: { intro: string; steps: string[]; questions: { text: string }[] }, criteria: readonly { text: string }[]): string {
+  const lines = [b.intro, ...b.steps, ...b.questions.map((q) => q.text)];
+  for (const line of lines) {
+    for (const [re, what] of SPEC_TALK) if (re.test(line)) return `"${line.slice(0, 80)}" has ${what}`;
+    const flat = ` ${wordsOf(line).join(' ')} `;
+    for (const c of criteria) {
+      const w = wordsOf(c.text);
+      for (let i = 0; i + COPIED_WORDS <= w.length; i++) {
+        if (flat.includes(` ${w.slice(i, i + COPIED_WORDS).join(' ')} `)) return `"${line.slice(0, 80)}" copies a criterion's wording`;
+      }
+    }
+  }
+  return '';
+}
 
 /** A written or edited brief, checked: only the known fields, real kinds, at least one yes/no about the outcome. */
 export function normaliseBrief(raw: unknown, criterionIds: ReadonlySet<string>): { intro: string; steps: string[]; questions: BriefQuestion[] } {
@@ -158,14 +183,14 @@ export function normaliseBrief(raw: unknown, criterionIds: ReadonlySet<string>):
 function requestBrief(goalId: string, projectId: string): void {
   const agentId = plannerFor(projectId);
   if (!agentId) {
-    db.prepare(`UPDATE tester_briefs SET request_id = '', error = ? WHERE goal_id = ?`).run('no cartridge to write it in plain words — testers get the draft from the criteria', goalId);
+    db.prepare(`UPDATE tester_briefs SET request_id = '', error = ? WHERE goal_id = ?`).run('no cartridge to write the steps for this feature — testers get general ones. Write them here, or start a cartridge and press Rewrite.', goalId);
     return;
   }
   const req = queueTesterRequest({ kind: 'brief', goalId, agentId, prompt: (id) => briefPrompt(id, goalId) });
   db.prepare(`UPDATE tester_briefs SET request_id = ?, error = '' WHERE goal_id = ?`).run(req.id, goalId);
 }
 
-/** A brief request failed (classify.ts): say so on the brief; testers keep the draft. */
+/** A brief request failed (classify.ts): say so on the brief; testers get the stand-in. */
 export function briefRequestFailed(requestId: string, error: string): void {
   db.prepare('UPDATE tester_briefs SET error = ? WHERE request_id = ?').run(error, requestId);
 }
@@ -178,9 +203,12 @@ export function submitBrief(requestId: string, raw: unknown): { kept: 'cartridge
   const b = getBrief(req.goalId);
   if (!b) throw new TesterError('this feature has no brief', 404);
   let value: ReturnType<typeof normaliseBrief>;
-  try { value = normaliseBrief(raw, new Set(criteriaOf(req.goalId).map((c) => c.id))); } catch (err) {
+  const crit = criteriaOf(req.goalId);
+  try { value = normaliseBrief(raw, new Set(crit.map((c) => c.id))); } catch (err) {
     throw new TesterError(`brief not accepted: ${err instanceof Error ? err.message : String(err)}`, 422);
   }
+  const spec = specTalk(value, crit);
+  if (spec) throw new TesterError(`brief not accepted: ${spec}. Write it in plain words for a person using the app — what to click, what to type, what they should see — and submit again.`, 422);
   db.prepare(`UPDATE tester_requests SET status = 'ready', result = ?, completed_at = ? WHERE id = ?`).run(JSON.stringify(value), nowIso(), requestId);
   if (b.source === 'owner') return { kept: 'owner' };
   saveBrief(req.goalId, b.projectId, { source: 'cartridge', ...value });
@@ -195,11 +223,11 @@ export function setBriefByOwner(goalId: string, raw: unknown): Brief {
   return getBrief(goalId)!;
 }
 
-/** Start again: the draft from the criteria, and the cartridge asked to write it. */
+/** Start again: the stand-in, and the cartridge asked to write it. */
 export function rewriteBrief(goalId: string): Brief {
   const g = goalOf(goalId);
   if (!g?.project_id) throw new TesterError('feature not found', 404);
-  saveBrief(goalId, g.project_id, { source: 'criteria', ...draftFromCriteria(goalId) });
+  saveBrief(goalId, g.project_id, { source: 'criteria', ...standInBrief(goalId) });
   requestBrief(goalId, g.project_id);
   return getBrief(goalId)!;
 }
@@ -212,7 +240,7 @@ export function sweepBriefs(): string[] {
     for (const goalId of deliveredFeatures(projectId)) {
       if (getBrief(goalId) || !deliveryForGoal(projectId, goalId)) continue;
       try {
-        saveBrief(goalId, projectId, { source: 'criteria', ...draftFromCriteria(goalId) });
+        saveBrief(goalId, projectId, { source: 'criteria', ...standInBrief(goalId) });
         requestBrief(goalId, projectId);
         made.push(goalId);
       } catch (err) { console.warn(`[tester] brief for ${goalId.slice(0, 8)}:`, err instanceof Error ? err.message : err); }
@@ -232,8 +260,12 @@ function deliveredFeatures(projectId: string): string[] {
 export interface Answer { value: string; note: string }
 export interface TesterRound {
   goalId: string; feature: string; version: string; deliveryKey: string; delivery: Delivery;
+  /** The cartridge is still writing the brief: nothing to follow or answer yet. */
+  writing: boolean;
   intro: string; steps: string[]; questions: BriefQuestion[]; answered: boolean; answers: Record<string, Answer>;
 }
+/** The stand-in is in place and the cartridge has not answered yet. */
+export const briefBeingWritten = (b: Brief): boolean => b.source === 'criteria' && !!b.requestId && getTesterRequest(b.requestId)?.status === 'pending';
 const answerRow = (goalId: string, key: string, testerId: string) =>
   db.prepare('SELECT * FROM tester_answers WHERE goal_id = ? AND delivery_key = ? AND tester_id = ?').get(goalId, key, testerId) as Record<string, unknown> | undefined;
 
@@ -244,8 +276,10 @@ export function roundsForTester(projectId: string, testerId: string): TesterRoun
     const b = getBrief(goalId);
     if (!d || !b) continue;
     const row = answerRow(goalId, d.key, testerId);
+    const head = { goalId, feature: goalOf(goalId)?.name ?? '', version: d.version, deliveryKey: d.key, delivery: d };
+    if (briefBeingWritten(b)) { out.push({ ...head, writing: true, intro: WRITING_NOTE, steps: [], questions: [], answered: false, answers: {} }); continue; }
     out.push({
-      goalId, feature: goalOf(goalId)?.name ?? '', version: d.version, deliveryKey: d.key, delivery: d,
+      ...head, writing: false,
       intro: b.intro, steps: b.steps, questions: b.questions, answered: !!row, answers: row ? parse<Record<string, Answer>>(row.answers, {}) : {},
     });
   }
@@ -260,6 +294,7 @@ export function answerRound(projectId: string, testerId: string, goalId: string,
   if (!b || b.projectId !== projectId || !d) throw new TesterError('there is nothing to test for this feature right now', 404);
   const o = (body && typeof body === 'object' ? body : {}) as { deliveryKey?: unknown; answers?: unknown };
   if (o.deliveryKey !== d.key) throw new TesterError('there is a newer version to test — reload the page for this round', 409);
+  if (briefBeingWritten(b)) throw new TesterError('the steps for this are still being written — try again in a few minutes', 409);
   const raw = (o.answers && typeof o.answers === 'object' && !Array.isArray(o.answers) ? o.answers : {}) as Record<string, unknown>;
   const byId = new Map(b.questions.map((q) => [q.id, q]));
   const answers: Record<string, Answer> = {};
@@ -397,6 +432,6 @@ export function roundsView(projectId: string) {
   if (!getTesterProject(projectId)) return [];
   return (db.prepare('SELECT goal_id FROM tester_briefs WHERE project_id = ? ORDER BY updated_at DESC').all(projectId) as { goal_id: string }[]).map(({ goal_id: goalId }) => {
     const b = getBrief(goalId)!;
-    return { feature: goalOf(goalId)?.name ?? '', brief: b, writing: !!b.requestId && getTesterRequest(b.requestId)?.status === 'pending', ...roundSummary(goalId) };
+    return { feature: goalOf(goalId)?.name ?? '', brief: b, writing: briefBeingWritten(b), ...roundSummary(goalId) };
   });
 }

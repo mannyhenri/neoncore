@@ -14,7 +14,8 @@
 import http from 'http';
 import net from 'net';
 import db from '../../db.js';
-import { getTesterProject, type TesterProject } from './store.js';
+import { getTesterProject, testerByToken, type TesterProject } from './store.js';
+import { recordVisit, visitorCookie, visitorOf } from './presence.js';
 import { getPreview, gateToken, gateTokenOk, type Preview } from './previews.js';
 
 let serverPort = Number(process.env.PORT) || 4040;
@@ -22,6 +23,8 @@ export function setPreviewServerPort(port: number): void { serverPort = port; }
 
 export const TESTER_PREFIX = '/__neoncore/t/';
 const cookieName = (p: Preview) => `nc_preview_${p.id.slice(0, 8)}`;
+/** Which tester this browser is (lib/tester/presence.ts) — set when they come in by their own link. */
+const visitorName = (p: Preview) => `nc_visitor_${p.id.slice(0, 8)}`;
 
 function cookiesOf(req: http.IncomingMessage): Map<string, string> {
   const m = new Map<string, string>();
@@ -32,9 +35,10 @@ function cookiesOf(req: http.IncomingMessage): Map<string, string> {
   return m;
 }
 
-/** The request's Cookie header without the gate's own cookie (the app never sees it). */
+/** The request's Cookie header without the gate's own cookies (the app never sees them). */
 function withoutGateCookie(req: http.IncomingMessage, p: Preview): string {
-  return String(req.headers.cookie ?? '').split(';').map((s) => s.trim()).filter((s) => s && !s.startsWith(`${cookieName(p)}=`)).join('; ');
+  return String(req.headers.cookie ?? '').split(';').map((s) => s.trim())
+    .filter((s) => s && !s.startsWith(`${cookieName(p)}=`) && !s.startsWith(`${visitorName(p)}=`)).join('; ');
 }
 
 const isHttps = (req: http.IncomingMessage) => String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
@@ -101,13 +105,20 @@ export function createGate(previewId: string): http.Server {
     if (linkKey !== null) {
       if (linkKey !== project.key) { res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(LOCKED); return; }
       url.searchParams.delete('nc_key');
-      const cookie = `${cookieName(p)}=${gateToken(p.id, project.key)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${isHttps(req) ? '; Secure' : ''}`;
-      res.writeHead(302, { Location: url.pathname + url.search + url.hash, 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+      const attrs = `; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 86400}${isHttps(req) ? '; Secure' : ''}`;
+      const cookies = [`${cookieName(p)}=${gateToken(p.id, project.key)}${attrs}`];
+      // Their own link names them: the owner's screen shows who is in the preview.
+      const tester = testerByToken(p.projectId, url.searchParams.get('nc_tester') ?? '');
+      if (tester) { cookies.push(`${visitorName(p)}=${visitorCookie(p.id, project.key, tester.id)}${attrs}`); recordVisit(p.id, tester.id); }
+      res.writeHead(302, { Location: url.pathname + url.search + url.hash, 'Set-Cookie': cookies, 'Cache-Control': 'no-store' });
       res.end(); return;
     }
-    if (!gateTokenOk(p.id, project, cookiesOf(req).get(cookieName(p)) ?? '')) {
+    const jar = cookiesOf(req);
+    if (!gateTokenOk(p.id, project, jar.get(cookieName(p)) ?? '')) {
       res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(LOCKED); return;
     }
+    const visitor = visitorOf(p.id, project.key, jar.get(visitorName(p)) ?? '');
+    if (visitor) recordVisit(p.id, visitor);
 
     // Through to the app. Ask for plain bytes so HTML can be changed on the way back.
     const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${p.port}`, 'accept-encoding': 'identity' };

@@ -63,7 +63,13 @@ export interface PreviewView {
   id: string; slug: string; featureName: string; featureGoalId: string; branch: string; commitSha: string; sourceMachine: string; changes: string;
   status: 'starting' | 'live' | 'failed' | 'stopped'; error: string; publicUrl: string; link: string; log: string; port: number; gatewayPort: number;
   createdAt: string; updatedAt: string; expiresAt: string;
+  /** The step of its build it is on — or, failed, the one it failed at ('' = from before steps were recorded). */
+  stage: PreviewStage | ''; stageAt: string;
+  /** The testers who opened it by their own link, the most recently seen first. */
+  testing: PreviewTester[];
 }
+export type PreviewStage = 'code' | 'install' | 'seed' | 'start' | 'address' | 'live';
+export interface PreviewTester { testerId: string; name: string; firstSeen: string; lastSeen: string; active: boolean }
 
 export interface BuildSettings {
   baseVersion: string;

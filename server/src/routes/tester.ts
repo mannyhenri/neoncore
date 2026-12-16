@@ -34,6 +34,7 @@ import { checkFix } from '../lib/tester/checks.js';
 import { roundsForTester, answerRound, roundsView, groupReach, setBriefByOwner, rewriteBrief, submitBrief } from '../lib/tester/briefs.js';
 import { getTesterRequest } from '../lib/tester/classify.js';
 import { othersIssues, confirmIssue, confirmationsOf } from '../lib/tester/confirm.js';
+import { testingNow } from '../lib/tester/presence.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode, deliveryOf, deliverPreview } from '../lib/tester/hub.js';
 import { pilotsForGoal } from '../lib/goal-pilot.js';
@@ -204,7 +205,7 @@ testerPublicRouter.get('/:key/p/:token/rounds', (req: KeyedRequest, res) => {
   const token = param(req, 'token');
   res.json({
     rounds: roundsForTester(p.projectId, t.id).map((r) => ({
-      goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.delivery.kind,
+      goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.delivery.kind, writing: r.writing,
       link: deliveryLink(r.delivery, p.projectId, token, personalUrl(p.key, token)),
       intro: r.intro, steps: r.steps, questions: r.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind })), answered: r.answered, answers: r.answers,
     })),
@@ -432,7 +433,7 @@ export function projectView(projectId: string) {
     testers: listTesters(projectId).map((t) => ({ ...t, link: personalUrl(p.key, t.token), items: feedbackOfTester(t.id).length })),
     groups, items: items.map(ownerItem),
     rounds: roundsView(projectId),
-    previews: listPreviews(projectId).map((pv) => ({ ...pv, link: previewLink(pv, p) })),
+    previews: listPreviews(projectId).map((pv) => ({ ...pv, link: previewLink(pv, p), testing: testingNow(pv.id) })),
     hubCode: p.revokedAt ? '' : hubCode(testerBase(), p.key, publishKeyOf(projectId)),
     // What the project's repo holds, so the Builds settings offer only what the project is (null = no repo on this Mac).
     detected: detectedFor(projectId),
