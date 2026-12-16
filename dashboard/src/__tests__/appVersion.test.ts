@@ -29,6 +29,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.1.3');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.1.4');
   });
 });
