@@ -39,6 +39,7 @@ import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
 import { updateFor, latestInstallers, releaseFilePath, listReleases, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
 import { requestBuild } from '../lib/tester/builds.js';
 import { buildsAnything } from '../lib/tester/build-settings.js';
+import { detectBuilds, type Detected } from '../lib/tester/build-detect.js';
 import { startSession, getSession, listSessions, frameOf, sendInput, endSession, simFeedback, simTools, sessionBuild, previewPhones } from '../lib/tester/sims.js';
 import { simPage } from '../lib/tester/sim-page.js';
 
@@ -403,6 +404,11 @@ function hubLinkView(projectId: string) {
   return l ? { hubUrl: l.hubUrl, createdAt: l.createdAt } : null;
 }
 
+function detectedFor(projectId: string): Detected | null {
+  const repo = (db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(projectId) as { primary_repo?: string } | undefined)?.primary_repo ?? '';
+  return repo && fs.existsSync(repo) ? detectBuilds(repo) : null;
+}
+
 export function projectView(projectId: string) {
   const p = getTesterProject(projectId);
   const tunnel = tunnelStatus();
@@ -426,6 +432,8 @@ export function projectView(projectId: string) {
     rounds: roundsView(projectId),
     previews: listPreviews(projectId).map((pv) => ({ ...pv, link: previewLink(pv, p) })),
     hubCode: p.revokedAt ? '' : hubCode(testerBase(), p.key, publishKeyOf(projectId)),
+    // What the project's repo holds, so the Builds settings offer only what the project is (null = no repo on this Mac).
+    detected: detectedFor(projectId),
   };
 }
 

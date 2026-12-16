@@ -97,7 +97,7 @@ type Act = (fn: () => Promise<TesterView | unknown>) => Promise<void>;
 const RELEASE_TONE: Record<ReleaseView['status'], string> = { queued: 'received', building: 'building', ready: 'fixed', failed: 'needs_info' };
 const TARGET_LABEL: Record<TargetRunView['target'], string> = { mac: 'Mac', windows: 'Windows', android: 'Android', ios: 'iPhone → TestFlight', 'ios-sim': 'iPhone simulator' };
 const OFF: BuildSettings = {
-  baseVersion: '0.1.0',
+  baseVersion: '',
   desktop: { enabled: false, appDir: '', mac: 'universal', windows: false, signingKeyPath: '', updaterPubkey: '', appleIdentity: '' },
   android: { enabled: false, command: '', dir: '', packageId: '' },
   ios: { enabled: false, command: '', dir: '', apiKeyId: '', apiIssuer: '', testflightLink: '' },
@@ -115,6 +115,10 @@ function Check({ text, on, set }: { text: string; on: boolean; set: (v: boolean)
  * Stage 3 — tester builds made ON THIS MAC (no CI): desktop (Tauri), Android, iPhone via TestFlight,
  * and phones testers use in their browser. Signing keys stay in files and the keychain here; the
  * settings only name them.
+ *
+ * Only what the hub cannot work out is asked for (server: lib/tester/build-detect.ts finds the
+ * version, the app folders, the signing identity and the Android device), and a platform is offered
+ * only when the project's repo holds that kind of app — so a web app sees two checkboxes.
  */
 export function Builds({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
   const saved = view.project!.builds ?? OFF;
@@ -135,6 +139,13 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
     const t = setInterval(pull, 10_000);
     return () => { live = false; clearInterval(t); };
   }, [projectId]);
+  // What the project's repo holds. Unknown (no repo on this Mac) → offer everything; a platform already on is never hidden.
+  const d = view.detected ?? null;
+  const offer = { desktop: !d || d.tauriDir !== null || saved.desktop.enabled, android: !d || d.androidDir !== null || saved.android.enabled, ios: !d || d.iosDir !== null || saved.ios.enabled };
+  const builds = offer.desktop || offer.android || offer.ios;
+  const simCommand = !d || d.iosDir !== null || !!saved.sims.iosCommand;
+  const avds = tools?.android.avds ?? [];
+  const version = saved.baseVersion || d?.version || '0.1.0';
   const sec = <K extends keyof Omit<BuildSettings, 'baseVersion'>>(k: K, patch: Partial<BuildSettings[K]>) => setB((x) => ({ ...x, [k]: { ...x[k], ...patch } }));
   const save = () => act(() => testerApi.update(projectId, { builds: b }));
   const openPhones = phones.filter((p) => p.status === 'starting' || p.status === 'live');
@@ -142,66 +153,51 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
   return (
     <div className={`${card} space-y-4`} data-testid="builds">
       <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Builds &amp; phones</h4>
-      <p className="text-[13px] text-gray-300">When a feature finishes, <strong>this Mac</strong> builds its pushed branch for every platform turned on below — no CI, nothing billed — as version <code>{saved.baseVersion}-tester.N</code>. Testers install from their page (desktop apps then update themselves), get iPhone builds through TestFlight, or try the app on a phone right in their browser.</p>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Field id="bd-base" text="Base version — keep it below your next public release" value={b.baseVersion} set={(v) => setB({ ...b, baseVersion: v })} ph="1.4.0" />
-      </div>
+      {builds
+        ? <p className="text-[13px] text-gray-300">Optional — previews already run on this Mac with nothing to install. Turn a platform on and, when a feature finishes, <strong>this Mac</strong> also builds its pushed branch — no CI, nothing billed — as version <code>{version}-tester.N</code>. The version, the app folders and the signing identity are found for you.</p>
+        : <p className="text-[13px] text-gray-300">This project is a web app: there is nothing to build and testers have nothing to install — they open its previews in their browser. Optionally, let them try a preview on a phone too:</p>}
 
       <fieldset className="space-y-2 border-t border-white/[0.06] pt-3">
-        <Check text="Desktop app (Tauri)" on={b.desktop.enabled} set={(v) => sec('desktop', { enabled: v })} />
-        {b.desktop.enabled && (
+        {offer.desktop && <Check text="Desktop app (Tauri)" on={b.desktop.enabled} set={(v) => sec('desktop', { enabled: v })} />}
+        {offer.desktop && b.desktop.enabled && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <Field id="bd-dir" text="App folder (holds src-tauri)" value={b.desktop.appDir} set={(v) => sec('desktop', { appDir: v })} ph="apps/desktop" />
-            <div><label className={label} htmlFor="bd-mac">Mac build</label>
-              <select id="bd-mac" className={input} value={b.desktop.mac} onChange={(e) => sec('desktop', { mac: e.target.value as BuildSettings['desktop']['mac'] })}>
-                <option value="universal">Universal (Apple silicon + Intel)</option><option value="apple-silicon">Apple silicon only (faster)</option><option value="">No Mac build</option>
-              </select></div>
             <div className="md:col-span-2"><Check text="Also a Windows installer, cross-compiled here (experimental — needs cargo-xwin, nsis, llvm)" on={b.desktop.windows} set={(v) => sec('desktop', { windows: v })} /></div>
-            <Field id="bd-key" text="Updater signing key — its path on this Mac" value={b.desktop.signingKeyPath} set={(v) => sec('desktop', { signingKeyPath: v })} ph="~/.tauri/testers.key" />
+            <Field id="bd-key" text="Updater signing key — its path on this Mac (optional: lets the app update itself)" value={b.desktop.signingKeyPath} set={(v) => sec('desktop', { signingKeyPath: v })} ph="~/.tauri/testers.key" />
             <Field id="bd-pub" text="Updater public key (the .pub text)" value={b.desktop.updaterPubkey} set={(v) => sec('desktop', { updaterPubkey: v })} ph="dW50cnVzdGVk…" />
-            <Field id="bd-apple" text="Apple signing identity in this Mac's keychain (blank = ad-hoc)" value={b.desktop.appleIdentity} set={(v) => sec('desktop', { appleIdentity: v })} ph="Developer ID Application: Your Name (TEAMID)" wide />
           </div>
         )}
-        <Check text="Android (.apk testers download)" on={b.android.enabled} set={(v) => sec('android', { enabled: v })} />
-        {b.android.enabled && (
+        {offer.android && <Check text="Android (.apk testers download)" on={b.android.enabled} set={(v) => sec('android', { enabled: v })} />}
+        {offer.android && b.android.enabled && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
             <Field id="bd-and-cmd" text="Build command — leave the .apk in $NEONCORE_OUT" value={b.android.command} set={(v) => sec('android', { command: v })} ph="./gradlew assembleRelease -PversionCode=$NEONCORE_BUILD_NUMBER && cp app/build/outputs/apk/release/*.apk $NEONCORE_OUT/" wide />
-            <Field id="bd-and-dir" text="Folder in the repo" value={b.android.dir} set={(v) => sec('android', { dir: v })} ph="android" />
-            <Field id="bd-and-pkg" text="Package id (blank = read from the .apk)" value={b.android.packageId} set={(v) => sec('android', { packageId: v })} ph="com.acme.app" />
           </div>
         )}
-        <Check text="iPhone → TestFlight" on={b.ios.enabled} set={(v) => sec('ios', { enabled: v })} />
-        {b.ios.enabled && (
+        {offer.ios && <Check text="iPhone → TestFlight" on={b.ios.enabled} set={(v) => sec('ios', { enabled: v })} />}
+        {offer.ios && b.ios.enabled && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
             <Field id="bd-ios-cmd" text="Build command — leave a signed .ipa in $NEONCORE_OUT" value={b.ios.command} set={(v) => sec('ios', { command: v })} ph="xcodebuild archive … CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && xcodebuild -exportArchive … -exportPath $NEONCORE_OUT" wide />
-            <Field id="bd-ios-dir" text="Folder in the repo" value={b.ios.dir} set={(v) => sec('ios', { dir: v })} ph="ios" />
-            <Field id="bd-ios-link" text="TestFlight public link" value={b.ios.testflightLink} set={(v) => sec('ios', { testflightLink: v })} ph="https://testflight.apple.com/join/…" />
+            <Field id="bd-ios-link" text="TestFlight public link" value={b.ios.testflightLink} set={(v) => sec('ios', { testflightLink: v })} ph="https://testflight.apple.com/join/…" wide />
             <Field id="bd-ios-key" text="App Store Connect key id (the .p8 stays in ~/.appstoreconnect/private_keys)" value={b.ios.apiKeyId} set={(v) => sec('ios', { apiKeyId: v })} ph="2X9R4HXF34" />
             <Field id="bd-ios-iss" text="Issuer id" value={b.ios.apiIssuer} set={(v) => sec('ios', { apiIssuer: v })} ph="69a6de70-…" />
           </div>
         )}
         <Check text="iPhone simulator in the browser" on={b.sims.ios} set={(v) => sec('sims', { ios: v })} />
-        {b.sims.ios && (
+        {b.sims.ios && simCommand && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <Field id="bd-sim-cmd" text="Simulator build command — native apps only; leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
-            <Field id="bd-sim-dir" text="Folder in the repo" value={b.sims.iosDir} set={(v) => sec('sims', { iosDir: v })} ph="ios" />
-            <Field id="bd-sim-dev" text="Simulator" value={b.sims.iosDevice} set={(v) => sec('sims', { iosDevice: v })} ph="iPhone 16 Pro" />
+            <Field id="bd-sim-cmd" text="Simulator build command — leave the .app in $NEONCORE_OUT" value={b.sims.iosCommand} set={(v) => sec('sims', { iosCommand: v })} ph="xcodebuild -scheme App -sdk iphonesimulator -derivedDataPath build && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/" wide />
           </div>
         )}
         <Check text="Android emulator in the browser" on={b.sims.android} set={(v) => sec('sims', { android: v })} />
-        {b.sims.android && (
+        {b.sims.android && avds.length > 1 && (
           <div className="grid gap-3 md:grid-cols-2 pl-6">
-            <div><label className={label} htmlFor="bd-avd">Android Virtual Device</label>
-              <select id="bd-avd" className={input} value={b.sims.androidAvd} onChange={(e) => sec('sims', { androidAvd: e.target.value })}>
-                <option value="">Choose…</option>{(tools?.android.avds ?? (b.sims.androidAvd ? [b.sims.androidAvd] : [])).map((a) => <option key={a} value={a}>{a}</option>)}
+            <div><label className={label} htmlFor="bd-avd">Android device</label>
+              <select id="bd-avd" className={input} value={b.sims.androidAvd || avds[0]} onChange={(e) => sec('sims', { androidAvd: e.target.value })}>
+                {avds.map((a) => <option key={a} value={a}>{a}</option>)}
               </select></div>
           </div>
         )}
         {(b.sims.ios || b.sims.android) && (
-          <p className="pl-6 text-[12px] text-gray-400">Web app: testers get <em>Try on an iPhone / Android</em> on every preview — it opens in the phone's browser, no build needed. Native app: the phone runs the newest simulator build (iPhone) or .apk (Android).</p>
-        )}
-        {(b.sims.ios || b.sims.android) && (
-          <div className="pl-6 w-48"><Field id="bd-max" text="Phones at once" value={String(b.sims.maxSessions)} set={(v) => sec('sims', { maxSessions: Number(v) || 1 })} /></div>
+          <p className="pl-6 text-[12px] text-gray-400">Testers get <em>Try on an iPhone / Android</em> on every preview — it opens in the phone's browser on this Mac; nothing to build or install.{builds ? ' A native app runs its newest simulator build or .apk instead.' : ''}</p>
         )}
       </fieldset>
       <div className="flex flex-wrap gap-2 items-center">

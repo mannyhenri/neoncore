@@ -256,6 +256,7 @@ When a feature finishes, **the hub Mac builds its pushed branch itself**:
 
 - There is no CI and nothing is billed.
 - Builds run one at a time, in a throwaway checkout, for every platform turned on in **Testers → Builds & phones**.
+- That section offers only what the project's repo holds: a Tauri app (`src-tauri`), an Android app (`gradlew`), an iOS app (`.xcodeproj` / `.xcworkspace`). **A web app is offered nothing to build** — its testers use previews (part 7) and install nothing.
 - Each build is version `<base>-tester.<n>`, and `n` counts up per project, so every build is newer than the last.
 - A feature finished on a linked Mac is built on the hub, from the pushed branch.
 
@@ -267,7 +268,12 @@ Signing never leaves the hub:
 - The App Store Connect key (`.p8`) sits in `~/.appstoreconnect/private_keys/`.
 - NeonCore stores only the names: a path, an identity, a key id.
 
-Set **Base version** first, e.g. `1.4.0`. Keep it **below** your next public release, because a full `1.4.0` counts as newer than every `1.4.0-tester.n`.
+NeonCore works these out itself, so they are not asked for:
+
+- **the version** — the app's own: `src-tauri/tauri.conf.json`, else the `package.json` beside it, else the repo's `package.json`, else `0.1.0`. A full `1.4.0` counts as newer than every `1.4.0-tester.n`, so bump the app's version when you release publicly;
+- **the app folders** — wherever the checkout holds `src-tauri`, `gradlew`, the Xcode project;
+- **the Apple signing identity** — this Mac's *Developer ID Application* certificate, when the keychain has exactly one. Otherwise the app is ad-hoc signed: testers right-click → Open the first time;
+- **the Android package id** (read from the .apk) and **the Android device** (asked only when the hub has more than one).
 
 Every command you give NeonCore runs in the feature's checkout, with these variables set:
 
@@ -303,11 +309,8 @@ Then:
 
 | Setting | Value |
 |---|---|
-| App folder | the folder holding `src-tauri`, e.g. `apps/desktop` |
-| Mac build | *Universal* (Apple silicon + Intel) or *Apple silicon only* (faster) |
 | Updater signing key | `~/.tauri/testers.key` |
 | Updater public key | the text of `~/.tauri/testers.key.pub` |
-| Apple signing identity | `Developer ID Application: Your Name (TEAMID)`. Leave it blank for ad-hoc signing: testers must right-click → Open the first time. |
 | Windows installer | optional, **experimental**. Tauri cross-compiles it on the Mac. Install `brew install nsis llvm`, `cargo install cargo-xwin` and `rustup target add x86_64-pc-windows-msvc`. The installer is unsigned, so Windows shows an "unknown publisher" warning. |
 
 Rust's build cache is kept per project under `~/.neoncore/tester/releases/cache/`, so rebuilds take minutes, not a cold compile.
@@ -319,8 +322,6 @@ In **Android (.apk testers download)**:
 | Setting | Value |
 |---|---|
 | Build command | e.g. `./gradlew assembleRelease -PversionCode=$NEONCORE_BUILD_NUMBER -PversionName=$NEONCORE_VERSION && cp app/build/outputs/apk/release/*.apk $NEONCORE_OUT/`. Use whatever your project builds with (Gradle, `npx tauri android build`, `eas build --local`, `flutter build apk`); the only rule is that the `.apk` ends up in `$NEONCORE_OUT`. |
-| Folder | e.g. `android` |
-| Package id | e.g. `com.acme.app`. Leave it blank to read it from the .apk. |
 
 Testers download the `.apk` from their page and allow installing from that source. Each new build is installed the same way; Android has no silent updates outside the Play Store.
 
@@ -339,7 +340,6 @@ In **iPhone → TestFlight**:
 | Setting | Value |
 |---|---|
 | Build command | it must leave a **signed .ipa** in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -configuration Release -archivePath build/App.xcarchive archive MARKETING_VERSION=$NEONCORE_BASE_VERSION CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && xcodebuild -exportArchive -archivePath build/App.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath $NEONCORE_OUT` (`ExportOptions.plist` with `method` = `app-store-connect`) |
-| Folder | e.g. `ios` |
 | TestFlight public link | `https://testflight.apple.com/join/…` |
 | Key id, Issuer id | from step 1 |
 
@@ -360,7 +360,7 @@ NeonCore uploads the .ipa with `xcrun altool --upload-app`. Testers see **iPhone
 When a platform fails, the others still ship. The release says which one failed and why:
 
 - the branch isn't pushed;
-- no `src-tauri` in the app folder;
+- the branch has no Tauri app;
 - the signing key isn't at the path given;
 - no `.apk` / `.ipa` / `.app` was left in `$NEONCORE_OUT`;
 - the App Store Connect key isn't set.
@@ -386,7 +386,7 @@ From there it follows the same loop as any feedback: it is grouped on that featu
 
 It runs on the hub, so it's free. The limits that come with that:
 
-- **Phones at once** defaults to 2.
+- Two phones at once.
 - A phone nobody touches for 10 minutes is shut down, and any phone after an hour.
 - Restarting NeonCore ends every session and deletes the devices it made (simulators named `nc-sim-…`).
 - Phones work only while the hub is awake.
@@ -396,14 +396,14 @@ It runs on the hub, so it's free. The limits that come with that:
 - Xcode, with an iOS simulator runtime (Xcode → Settings → Components).
 - **For taps and typing:** install **AXe** (`brew install cameroncooke/axe/axe`) or Meta's **idb**. `simctl` can't tap. Without either, the iPhone is *view-only*: testers can look and send feedback, and the panel says so.
 - In **iPhone simulator in the browser**:
-  - **Simulator build command** (native apps only; leave it blank for a web app): it must leave a *simulator* `.app` in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/`. A simulator build needs no signing. It must be built for this Mac's chip; an Intel Mac runs `x86_64` simulator apps.
-  - **Simulator:** e.g. `iPhone 16 Pro`, from `xcrun simctl list devicetypes`. NeonCore uses the newest iOS runtime that runs it.
+  - **Simulator build command** (shown only when the repo holds an iOS app): it must leave a *simulator* `.app` in `$NEONCORE_OUT`, e.g. `xcodebuild -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CURRENT_PROJECT_VERSION=$NEONCORE_BUILD_NUMBER && cp -R build/Build/Products/Debug-iphonesimulator/App.app $NEONCORE_OUT/`. A simulator build needs no signing. It must be built for this Mac's chip; an Intel Mac runs `x86_64` simulator apps.
+  - The simulator is an iPhone 16 Pro, on the newest iOS runtime that runs it.
 
 ### 9.2 Android emulator
 
 - The Android SDK with the emulator, at `~/Library/Android/sdk`, or set `ANDROID_HOME`.
 - One **Android Virtual Device**, made in Android Studio → Device Manager.
-- Turn on **Android emulator in the browser** and pick the AVD. For a web app that is all. For a native app it runs the Android `.apk` from part 8.2, so turn that on too.
+- Turn on **Android emulator in the browser**. With one AVD there is nothing to pick; with several, choose the device. For a web app that is all. For a native app it runs the Android `.apk` from part 8.2, so turn that on too.
 - Chrome's welcome screens are skipped automatically. The phone reaches the preview on this Mac at `10.0.2.2`.
 - Each session starts the AVD *read-only*, so several can run from one AVD and nothing a tester does is kept.
 

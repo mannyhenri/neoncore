@@ -90,6 +90,8 @@ export interface TesterView {
   enabled: boolean; base: string; tunnel: TunnelStatus;
   project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe; builds?: BuildSettings };
   previews?: PreviewView[]; hubCode?: string;
+  /** What the project's repo holds ('' = at its root, null = no such app); null = no repo on this Mac. */
+  detected?: { tauriDir: string | null; androidDir: string | null; iosDir: string | null; version: string } | null;
   /** This Mac is not the hub: where its finished features are sent. */
   hubLink?: { hubUrl: string; createdAt: string } | null;
   snippet?: string; planner?: string;

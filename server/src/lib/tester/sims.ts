@@ -360,11 +360,13 @@ export async function startSession(projectId: string, testerId: string, platform
   if (open.filter((s) => s.projectId === projectId).length >= cap || open.length >= HARD_CAP) {
     throw new TesterError(`all ${cap} test phones are in use — try again in a few minutes`, 429);
   }
+  // No Android Virtual Device chosen → the hub's first: the owner is asked only when there is a choice.
+  const settings: BuildSettings = project.builds.sims.androidAvd ? project.builds : { ...project.builds, sims: { ...project.builds.sims, androidAvd: tools.android.avds[0] ?? '' } };
   const id = randomUUID(); const t = nowIso();
   const port = platform === 'android' ? freeEmulatorPort() : 0;
   db.prepare(`INSERT INTO tester_sim_sessions (id, project_id, tester_id, release_id, preview_id, platform, port, status, last_seen, created_at) VALUES (?,?,?,?,?,?,?, 'starting', ?, ?)`)
     .run(id, projectId, testerId, what.releaseId, what.previewId, platform, port, t, t);
-  const job = driver.start(platform, { sessionId: id, appPath: what.appPath, url: what.url || undefined, settings: project.builds, port }, () => {}).then(async (dev) => {
+  const job = driver.start(platform, { sessionId: id, appPath: what.appPath, url: what.url || undefined, settings, port }, () => {}).then(async (dev) => {
     const now = getSession(id);
     if (!now || now.status !== 'starting') { await driver.stop(platform, dev).catch(() => {}); return; }   // ended while it booted
     setSession(id, { device: dev.device, device_name: dev.name, width: dev.width, height: dev.height, scale: dev.scale, status: 'live', last_seen: nowIso() });
