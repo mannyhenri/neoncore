@@ -50,7 +50,7 @@ function feature(own: string[], intake: Record<string, string> = {}) {
   return { goalId, pilot };
 }
 /** Submit a finished brief with `count` criteria; '' when it was taken, else why it was refused. */
-function submit(pilotId: string, count: number, size = 'large'): string {
+function submit(pilotId: string, count: number, size = 'small'): string {
   const req = createRequestRow(getPilot(pilotId)!, 'scope', 'a');
   db.prepare('UPDATE goal_pilots SET current_request_id = ? WHERE id = ?').run(req.id, pilotId);
   try { submitPlannerResult(req.id, { status: 'complete', size, screen: false, brief: BRIEF, criteria: crit(count) }); return ''; }
@@ -85,7 +85,7 @@ test('OWN: a brief with as many criteria is taken; one more is refused, and says
     const fewer = feature(OWN.slice(0, k));
     if (k > 1) assert.equal(submit(fewer.pilot.id, k - 1), '', `${k - 1} of ${k}`);
     const more = feature(OWN.slice(0, k));
-    const why = submit(more.pilot.id, k + 1);
+    const why = submit(more.pilot.id, k + 1, 'large');
     assert.match(why, new RegExp(`came with ${k} acceptance criteri`), `${k + 1} of ${k}: ${why}`);
     assert.match(why, /ask/i);
     assert.equal(getPilot(more.pilot.id)!.brief, null, 'nothing was recorded');
@@ -95,18 +95,53 @@ test('OWN: a brief with as many criteria is taken; one more is refused, and says
 
 test('OWN: eleven for a feature that came with two — the case that was reported — is refused', () => {
   const f = feature(OWN.slice(0, 2));
-  assert.match(submit(f.pilot.id, 11), /came with 2 acceptance criteria; 11 were sent/);
+  assert.match(submit(f.pilot.id, 11, 'large'), /came with 2 acceptance criteria; 11 were sent/);
 });
 
 test('once the person answered a round of questions, more criteria are their call', () => {
   const f = feature(OWN.slice(0, 2));
   const round = { round: 1, requestId: 'r0', message: '', questions: [{ id: 'tools', text: 'Also pass connections?', kind: 'boolean' }], answers: { tools: { value: 'yes' } }, askedAt: ISO, answeredAt: ISO };
   db.prepare('UPDATE goal_pilots SET rounds = ? WHERE id = ?').run(JSON.stringify([round]), f.pilot.id);
-  assert.equal(submit(f.pilot.id, 5), '');
+  assert.equal(submit(f.pilot.id, 5, 'large'), '');
 });
 
-test('a feature with no criteria of its own is scoped as before: any count its size allows', () => {
-  for (const s of FEATURE_SIZES) assert.equal(submit(feature([]).pilot.id, s.maxCriteria, s.value), '', s.value);
+// REQUESTED (2026-12-16): "yes close the second case too" — a feature with NO criteria of its own was
+// still only held by the size cap, and the planner picked the size.
+test('FEATURE_SIZES: nobody chose a size → the planner may not size above small by itself', () => {
+  const small = FEATURE_SIZES[0];
+  for (const s of FEATURE_SIZES) {
+    const why = submit(feature([]).pilot.id, 1, s.value);
+    if (s.value === small.value) { assert.equal(why, '', s.value); continue; }
+    assert.match(why, new RegExp(`nobody chose a size.*${s.value}`), `${s.value}: ${why}`);
+    assert.match(why, /ask/i, s.value);
+    // The person chose it: taken, up to that size's cap.
+    assert.equal(submit(feature([], { size: s.value }).pilot.id, s.maxCriteria, s.value), '', `person chose ${s.value}`);
+    // The person answered a round of questions: the size is what came out of that.
+    const f = feature([]);
+    const round = { round: 1, requestId: 'r0', message: '', questions: [{ id: 'big', text: 'Is this bigger than a small change?', kind: 'boolean' }], answers: { big: { value: 'yes' } }, askedAt: ISO, answeredAt: ISO };
+    db.prepare('UPDATE goal_pilots SET rounds = ? WHERE id = ?').run(JSON.stringify([round]), f.pilot.id);
+    assert.equal(submit(f.pilot.id, s.maxCriteria, s.value), '', `answered, ${s.value}`);
+  }
+  // No size sent at all is not a way round it (the default is medium).
+  const f = feature([]);
+  const req = createRequestRow(getPilot(f.pilot.id)!, 'scope', 'a');
+  db.prepare('UPDATE goal_pilots SET current_request_id = ? WHERE id = ?').run(req.id, f.pilot.id);
+  assert.throws(() => submitPlannerResult(req.id, { status: 'complete', screen: false, brief: BRIEF, criteria: crit(1) }), /nobody chose a size/);
+});
+
+test('FEATURE_SIZES: a feature\'s own criteria justify the size that holds them, and no bigger', () => {
+  for (let i = 1; i < FEATURE_SIZES.length; i++) {
+    const s = FEATURE_SIZES[i];
+    const own = Array.from({ length: FEATURE_SIZES[i - 1].maxCriteria + 1 }, (_, k) => `AC-${k + 1}: behaviour ${k + 1}`);
+    assert.equal(submit(feature(own).pilot.id, own.length, s.value), '', `${own.length} own → ${s.value}`);
+    const bigger = FEATURE_SIZES[i + 1];
+    if (bigger) assert.match(submit(feature(own).pilot.id, own.length, bigger.value), /nobody chose a size/, `${own.length} own → not ${bigger.value}`);
+  }
+});
+
+test('the scoping prompt says so, unless the person chose the size', () => {
+  assert.match(buildScopePrompt(feature([]).pilot, 'r1'), /above small.*rejected/i);
+  assert.doesNotMatch(buildScopePrompt(feature([], { size: 'large' }).pilot, 'r1'), /above small.*rejected/i);
 });
 
 test('RULES: every scoping prompt carries the scope rules — a proposal is not the work, and no "suite passes" criterion', () => {

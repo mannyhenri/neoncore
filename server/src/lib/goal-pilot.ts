@@ -533,6 +533,29 @@ export const SCOPE_RULES = [
   '- Do not write a criterion that the test suite or the typecheck passes: NeonCore runs the full suite itself after the build.',
 ];
 
+/**
+ * The biggest size the planner may pick BY ITSELF: the smallest one, or the one that holds the
+ * criteria the feature came with. null = no limit — the person chose the size, or answered a round
+ * of questions (what came out of that is their call). A feature with no criteria of its own was
+ * otherwise held only by its size's cap, and the planner chose the size.
+ */
+export function sizeWithoutAsking(pilot: Pick<GoalPilot, 'goalId' | 'rounds' | 'intake'>): string | null {
+  if (featureSize(pilot.intake.size ?? '') || pilot.rounds.some((r) => r.answeredAt)) return null;
+  const own = featureOwnCriteria(pilot.goalId).length;
+  return (FEATURE_SIZES.find((x) => x.maxCriteria >= own) ?? FEATURE_SIZES[FEATURE_SIZES.length - 1]).value;
+}
+
+/** '' when the size is one the planner may pick; else the reason it is given. */
+export function sizedItUp(pilot: Pick<GoalPilot, 'goalId' | 'rounds' | 'intake'>, size: string): string {
+  const most = sizeWithoutAsking(pilot);
+  const rank = (v: string) => FEATURE_SIZES.findIndex((x) => x.value === v);
+  if (!most || rank(size) <= rank(most)) return '';
+  const cap = FEATURE_SIZES[rank(most)].maxCriteria;
+  return `nobody chose a size for this feature, and it was sized ${size}. Without the person, the most it can be is ${most} ` +
+    `(at most ${cap} criteria): send "size": "${most}" and keep to what was asked, with the rest under outOfScope — or, if the work ` +
+    'honestly does not fit, ASK the person (status "questions") whether it is bigger. Do not size it up yourself';
+}
+
 /** '' when the brief keeps to the feature's own criteria; else the reason the planner is given. */
 export function grewTheFeature(pilot: Pick<GoalPilot, 'goalId' | 'rounds'>, sent: number): string {
   const own = featureOwnCriteria(pilot.goalId).length;
@@ -979,6 +1002,8 @@ export function submitPlannerResult(requestId: string, raw: unknown): SubmitOutc
     if (out.value.status === 'complete') {
       const grew = grewTheFeature(pilot, out.value.criteria.length);
       if (grew) throw new PilotError(`submission rejected: ${grew}`, 422);
+      const up = sizedItUp(pilot, out.value.brief.size ?? '');
+      if (up) throw new PilotError(`submission rejected: ${up}`, 422);
     }
     const maxRounds = scopeRoundsOf(pilot);
     if (out.value.status === 'questions' && pilot.rounds.length >= maxRounds) {

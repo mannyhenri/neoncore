@@ -20,7 +20,7 @@ import { skippableStepNames } from './stage-steps.js';
 import {
   BRIEF_FIELDS, INTAKE_QUESTIONS, MAX_QUESTIONS_PER_ROUND, MAX_STAGES,
   answerText, involvementOf, laneOf, scopeRoundsOf, type GoalPilot, type PilotRequest,
-  featureOwnCriteria, SCOPE_RULES,
+  featureOwnCriteria, SCOPE_RULES, sizeWithoutAsking,
 } from './goal-pilot.js';
 import {
   MAX_CRITERIA, MAX_FILES_PER_TEST, defaultVerify, criteriaToWrite, checklistCriteria,
@@ -192,7 +192,10 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
     ...FEATURE_SIZES.map((x) => `- ${x.value}: at most ${x.maxCriteria} — ${x.hint}`),
     ...(featureSize(pilot.intake.size)
       ? [`The person sized this feature ${featureSize(pilot.intake.size)}: at most ${FEATURE_SIZES.find((x) => x.value === featureSize(pilot.intake.size))!.maxCriteria} criteria. Send "size": "${featureSize(pilot.intake.size)}".`]
-      : ['Pick the smallest size that honestly fits and send it as "size".']),
+      : ['Pick the smallest size that honestly fits and send it as "size".',
+        ...(sizeWithoutAsking(pilot)
+          ? [`Nobody chose a size, so a size above ${sizeWithoutAsking(pilot)} is rejected. If the work honestly does not fit, ASK the person whether it is bigger — do not size it up yourself.`]
+          : [])]),
     '',
     'THE SCREEN (`screen`): true when the feature adds or changes a screen people see (a page, a dialog, a form);',
     'false for back-end, tooling or setup work. A medium or large feature with a screen gets a mockup drawn and',
