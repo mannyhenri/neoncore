@@ -6,8 +6,9 @@
  * A target that ISOLATES (qa_targets.isolate, with a start command whose app listens on $PORT and
  * keeps its data in $NEONCORE_QA_DATA — given in the environment) gets a FRESH INSTANCE of the app for every test it touches:
  *
- *   start   the start command, in the target's folder, on a port NeonCore picks ($PORT), with an
- *           empty data folder of its own ($NEONCORE_QA_DATA);
+ *   start   the start command, in the target's folder — or, for a feature's test, the same folder
+ *           of the checkout that holds the feature's branch (checkout.ts) — on a port NeonCore
+ *           picks ($PORT), with an empty data folder of its own ($NEONCORE_QA_DATA);
  *   setup   the TEST's setup command (written with its actions, qa_tests.setup) creates exactly the
  *           data its sentences describe — run once the app answers, with $QA_BASE_URL as well;
  *   use     the runner (a replay) or the cartridge (writing, repairing, exploring) works against it;
@@ -21,8 +22,8 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import { firstFreePort } from '../free-port.js';
 import path from 'path';
-import db from '../../db.js';
 import { checkEnv } from '../repo-access.js';
+import { prepareCheckout, targetFolder, type Checkout } from './checkout.js';
 import { qaDataDir } from './runner.js';
 import { QaError } from './types.js';
 import type { QaTarget } from './store.js';
@@ -34,6 +35,8 @@ export const SETUP_TIMEOUT_MS = 5 * 60_000;
 
 export interface Instance {
   id: string; port: number; url: string; dataDir: string;
+  /** Where the app was started: the target's folder, or the checkout of the feature under test. */
+  checkout: Checkout;
   /** The target as seen by the runner and the prompts: this instance's base URL, allowed. */
   target: QaTarget;
   stop: () => Promise<void>;
@@ -57,12 +60,6 @@ async function answers(url: string): Promise<boolean> {
   try { const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(1500) }); await r.body?.cancel().catch(() => {}); return true; } catch { return false; }
 }
 
-function folderFor(t: QaTarget): string {
-  if (t.startDir) return t.startDir;
-  const p = t.projectId ? db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(t.projectId) as { primary_repo?: string } | undefined : undefined;
-  return String(p?.primary_repo ?? '');
-}
-
 function kill(child: ChildProcess): void {
   if (!child.pid || child.exitCode !== null) return;
   try { process.platform === 'win32' ? child.kill('SIGTERM') : process.kill(-child.pid, 'SIGTERM'); } catch { /* gone */ }
@@ -76,12 +73,17 @@ export function instanceUrl(baseUrl: string, port: number): string {
   return `http://127.0.0.1:${port}${u.pathname.replace(/\/+$/, '')}`;
 }
 
-/** Start a fresh instance and run `setup` against it. Throws a QaError saying what went wrong (with the output). */
-export async function startInstance(t: QaTarget, setup: string): Promise<Instance> {
-  const dir = folderFor(t);
+/**
+ * Start a fresh instance and run `setup` against it — in `at` (the checkout of the feature under
+ * test), else the target's own folder. Throws a QaError saying what went wrong (with the output).
+ */
+export async function startInstance(t: QaTarget, setup: string, at?: Checkout): Promise<Instance> {
+  const checkout = at ?? { dir: targetFolder(t), branch: '' };
+  const dir = checkout.dir;
   let isDir = false;
   try { isDir = fs.statSync(dir).isDirectory(); } catch { /* missing */ }
   if (!isDir) throw new QaError(`QA could not start the app: ${dir || 'no folder'} is not a folder on this machine`);
+  await prepareCheckout(t, checkout);
   const id = randomUUID();
   const port = await freePort();
   const dataDir = path.join(qaDataDir(), 'instances', id);
@@ -124,7 +126,7 @@ export async function startInstance(t: QaTarget, setup: string): Promise<Instanc
 
   const host = `127.0.0.1:${port}`;
   return {
-    id, port, url, dataDir, stop,
+    id, port, url, dataDir, stop, checkout,
     target: { ...t, baseUrl: url, allowHosts: t.allowHosts.includes(host) ? t.allowHosts : [...t.allowHosts, host] },
   };
 }
