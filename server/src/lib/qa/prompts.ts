@@ -11,6 +11,7 @@ import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
 import type { QaTarget, QaTest } from './store.js';
 import type { QaAction } from './types.js';
 import type { Instance } from './instances.js';
+import { checkoutLine } from './checkout.js';
 
 /** The cartridge's own instance of the app (an isolating target): where it is, and that its data is this test's alone. */
 function ownInstance(inst: Instance | null, setup: string | null): string {
@@ -18,6 +19,7 @@ function ownInstance(inst: Instance | null, setup: string | null): string {
   return `
 YOUR OWN INSTANCE OF THE APP — this test's alone, started fresh for you:
   address:      ${inst.url}
+  started from: ${checkoutLine(inst.checkout)}
   data folder:  ${inst.dataDir}   (the app keeps its data here; it ${setup ? 'holds what the test\'s setup below created' : 'started EMPTY'})
   To run a command against it, export: PORT=${inst.port} NEONCORE_QA_DATA=${inst.dataDir} QA_BASE_URL=${inst.url}
   It stops when you submit. Every replay of the test runs on a NEW instance that gets only the test's setup.${setup ? `

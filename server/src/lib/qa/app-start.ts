@@ -13,19 +13,24 @@
  *
  *   the last unfinished run of the target ends ─► the app QA started is stopped (its process group).
  *
+ * A FEATURE'S TEST runs off the feature's branch (checkout.ts): the app is started in the same
+ * folder of the feature's checkout, and an app QA started from another checkout is stopped and
+ * started again there. What QA cannot do, it says instead of testing the wrong code: an app it did
+ * not start is already answering (whose checkout is that?), or another run is using the app.
+ *
  * One app per target: two runs of the same target share it. The command gets the server's
  * environment without NeonCore's own variables (repo-access checkEnv) — never a token.
  */
 import fs from 'fs';
 import { spawn, type ChildProcess } from 'child_process';
-import db from '../../db.js';
 import { checkEnv } from '../repo-access.js';
 import { listRuns, onRunFinished, type QaTarget } from './store.js';
+import { prepareCheckout, targetFolder, type Checkout } from './checkout.js';
 import { QaError } from './types.js';
 
-interface App { child: ChildProcess; output: string; exited: boolean; exitCode: number | null }
+interface App { child: ChildProcess; dir: string; output: string; exited: boolean; exitCode: number | null }
 const apps = new Map<string, App>();
-const starting = new Map<string, Promise<void>>();
+const starting = new Map<string, { dir: string; job: Promise<void> }>();
 const stopping = new Set<Promise<void>>();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -40,24 +45,18 @@ export async function appAnswers(url: string): Promise<boolean> {
   } catch { return false; }
 }
 
-function folderFor(t: QaTarget): string {
-  if (t.startDir) return t.startDir;
-  if (!t.projectId) return '';
-  const p = db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(t.projectId) as { primary_repo?: string } | undefined;
-  return String(p?.primary_repo ?? '');
-}
-
 const failed = (why: string) => new QaError(`QA could not start the app: ${why}`);
 
-async function start(t: QaTarget): Promise<void> {
-  const dir = folderFor(t);
+async function start(t: QaTarget, at: Checkout): Promise<void> {
+  const dir = at.dir;
   if (!dir) throw failed('there is no folder to start the app in — link the target to a project, or give it a folder.');
   let isDir = false;
   try { isDir = fs.statSync(dir).isDirectory(); } catch { /* missing */ }
   if (!isDir) throw failed(`${dir} is not a folder on this machine — the browser runs here, so the app has to as well. Start it yourself, or give the target a folder on this machine.`);
+  await prepareCheckout(t, at);
 
   const child = spawn(t.startCommand, { cwd: dir, shell: true, env: checkEnv(), detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-  const app: App = { child, output: '', exited: false, exitCode: null };
+  const app: App = { child, dir, output: '', exited: false, exitCode: null };
   const keep = (b: Buffer) => { app.output = (app.output + b.toString()).slice(-4000); };
   child.stdout?.on('data', keep);
   child.stderr?.on('data', keep);
@@ -80,18 +79,36 @@ async function start(t: QaTarget): Promise<void> {
 }
 
 /**
- * Make sure the target's app answers before a run drives it. Throws a QaError (the run's error)
- * when QA was asked to start it and could not.
+ * Make sure the target's app answers before a run drives it — started in `at` (the checkout of the
+ * feature under test), else the target's own folder. Throws a QaError (the run's error) when QA
+ * was asked to start it and could not, or cannot have it run from that checkout. `runId` is the
+ * run asking: an app another run is still using is never restarted under it.
  */
-export async function ensureApp(t: QaTarget): Promise<void> {
+export async function ensureApp(t: QaTarget, at?: Checkout, runId = ''): Promise<void> {
   if (!t.startCommand) return;
-  const live = apps.get(t.id);
-  if (live && !live.exited && await appAnswers(t.baseUrl)) return;
+  const want = at ?? { dir: targetFolder(t), branch: '' };
   const pending = starting.get(t.id);
-  if (pending) return pending;
-  if (await appAnswers(t.baseUrl)) return;            // somebody else's app: used, never stopped
-  const job = start(t).finally(() => starting.delete(t.id));
-  starting.set(t.id, job);
+  if (pending) {
+    if (pending.dir === want.dir) return pending.job;
+    await pending.job.catch(() => { /* its own caller's error */ });
+    return ensureApp(t, at, runId);
+  }
+  const live = apps.get(t.id);
+  if (live && !live.exited && await appAnswers(t.baseUrl)) {
+    if (live.dir === want.dir) return;
+    // QA's own app, started from another checkout: this test's code is not in it.
+    if (listRuns(t.id, 50).some((r) => !r.finishedAt && r.id !== runId)) {
+      throw failed(`another QA run of this target is using its app from ${live.dir}, and this test needs it from ${want.dir}${want.branch ? ` (branch ${want.branch})` : ''}. A target that does not isolate runs one checkout at a time — run it again when the other has finished, or let the target give each test its own instance.`);
+    }
+    await stopApp(t.id);
+    for (let i = 0; i < 40 && await appAnswers(t.baseUrl); i++) await sleep(250);   // its port, free again
+  } else if (await appAnswers(t.baseUrl)) {
+    // Somebody else's app: used, never stopped. But nobody can say which checkout it runs from.
+    if (want.branch) throw failed(`something QA did not start is already answering at ${t.baseUrl}, so the app cannot be started from the branch under test (${want.branch}, in ${want.dir}). Stop it and run QA again, or let the target give each test its own instance.`);
+    return;
+  }
+  const job = start(t, want).finally(() => starting.delete(t.id));
+  starting.set(t.id, { dir: want.dir, job });
   return job;
 }
 

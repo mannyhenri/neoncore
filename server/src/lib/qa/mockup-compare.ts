@@ -12,6 +12,7 @@
  * a built page has real data and states a mockup does not, so it never fails QA.
  */
 import { isolates, startInstance, type Instance } from './instances.js';
+import { checkoutForGoal } from './checkout.js';
 import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
@@ -135,11 +136,12 @@ export async function compareWithMockup(goalId: string, runId = ''): Promise<Moc
   const target = targetForProject(projectOf(goalId));
   if (!target) throw new Error('this feature\'s project has no QA target — QA needs to know where the app runs');
   const id = randomUUID();
-  // An isolating target: the page is shot on a fresh instance of its own, not a shared app.
+  // An isolating target: the page is shot on a fresh instance of its own, not a shared app —
+  // started from the checkout that holds the feature's branch (checkout.ts).
   let inst: Instance | null = null;
   let shots: Awaited<ReturnType<Shooter>> = {};
   if (isolates(target)) {
-    try { inst = await startInstance(target, ''); } catch (err) { shots = { error: err instanceof Error ? err.message : String(err) }; }
+    try { inst = await startInstance(target, '', checkoutForGoal(target, goalId)); } catch (err) { shots = { error: err instanceof Error ? err.message : String(err) }; }
   }
   const seen = inst?.target ?? target;
   const url = new URL(m.pagePath || '/', seen.baseUrl).toString();

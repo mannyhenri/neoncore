@@ -15,6 +15,10 @@
  * A target that ISOLATES (instances.ts) gives every replay a fresh instance of the app with the
  * test's own setup data, and the cartridge an instance of its own while it writes, repairs or
  * explores (held until its request ends). A test there needs its setup written as well as its actions.
+ *
+ * A FEATURE'S TEST RUNS OFF THE FEATURE'S BRANCH (checkout.ts): wherever the app is started for it
+ * — a replay, the cartridge writing or repairing it, a shared app — it is started in the checkout
+ * that holds the feature's work, test by test (an epic's run holds several features).
  */
 import path from 'path';
 import db from '../../db.js';
@@ -27,6 +31,7 @@ import { authorPrompt, explorePrompt, repairPrompt } from './prompts.js';
 import { qaRunner, runDir } from './runner.js';
 import { generateFromJourneys } from './recorder.js';
 import { ensureApp } from './app-start.js';
+import { checkoutForTest } from './checkout.js';
 import { submitTargetAnswer, sweepTargetSetups, targetRequestFailed } from './target-setup.js';
 import { QaError, RUN_KINDS, type QaAction, type RunKind, type RunnerResult, type RunnerSpec } from './types.js';
 
@@ -65,7 +70,7 @@ export function startRun(body: { targetId?: unknown; kind?: unknown; testIds?: u
     const out = generateFromJourneys(target.id, Number(body.limit) || 5);
     updateRun(run.id, { status: 'completed', finishedAt: nowIso(), summary: `${out.created.length} test(s) generated from ${out.journeys} journey(s)` });
   } else {
-    void advanceRun(run.id, isolates(target) ? undefined : () => ensureApp(target));
+    void advanceRun(run.id);   // the app is started test by test (step): each from its feature's checkout
   }
   return getRun(run.id)!;
 }
@@ -105,11 +110,17 @@ async function step(runId: string): Promise<void> {
     updateRun(runId, { status: 'running' });
     const test = getTest(next.testId);
     if (!test) { updateResult(next.id, { status: 'failed', error: 'the test was deleted' }); continue; }
+    // A shared app: up, and from this test's checkout, before anything drives it. (It cannot be
+    // started → the run is an error, as it always was.)
+    if (!isolates(target)) {
+      await ensureApp(target, checkoutForTest(target, test.id), runId);
+      if (ended(runId)) return;
+    }
     if (!test.cache || (isolates(target) && test.setup === null)) {
       let inst: Instance | null = null;
       if (isolates(target)) {
         // Its own instance to work on: empty, or with the setup it already has.
-        try { inst = await startInstance(target, test.setup ?? ''); }
+        try { inst = await startInstance(target, test.setup ?? '', checkoutForTest(target, test.id)); }
         catch (err) { if (ended(runId)) return; updateResult(next.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) }); continue; }
         if (ended(runId)) { await inst.stop(); return; }
       }
@@ -136,7 +147,7 @@ async function replay(run: QaRun, target: QaTarget, result: QaResult, sentences:
   if (!isolates(target)) return qaRunner()(specFor(target, sentences, cache), out, abortOf(run.id).signal);
   // A fresh instance with the test's own data, every time: nothing an earlier attempt did carries over.
   let inst: Instance;
-  try { inst = await startInstance(target, getTest(result.testId)?.setup ?? ''); }
+  try { inst = await startInstance(target, getTest(result.testId)?.setup ?? '', checkoutForTest(target, result.testId)); }
   catch (err) { return blockedRun(err instanceof Error ? err.message : String(err)); }
   try { return await qaRunner()(specFor(inst.target, sentences, cache), out, abortOf(run.id).signal); }
   finally { await inst.stop(); }
@@ -169,7 +180,7 @@ async function replayAndJudge(run: QaRun, target: QaTarget, result: QaResult, se
   const test = getTest(result.testId)!;
   let inst: Instance | null = null;
   if (isolates(target)) {
-    try { inst = await startInstance(target, test.setup ?? ''); }
+    try { inst = await startInstance(target, test.setup ?? '', checkoutForTest(target, test.id)); }
     catch (err) { if (ended(run.id)) return; updateResult(result.id, { status: 'failed', evidence: r as unknown as Record<string, unknown>, error: err instanceof Error ? err.message : String(err), failedStep: idx }); return; }
     if (ended(run.id)) { await inst.stop(); return; }
   }

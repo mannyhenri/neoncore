@@ -19,6 +19,7 @@
  * Owner commands get: NEONCORE_VERSION (1.4.0-tester.3), NEONCORE_BASE_VERSION (1.4.0),
  * NEONCORE_BUILD_NUMBER (3, always increasing — Android versionCode, iOS CFBundleVersion), NEONCORE_OUT.
  */
+import { installCommand } from '../qa/checkout.js';
 import { spawn, execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import fs from 'fs';
@@ -183,15 +184,6 @@ async function run(command: string, cwd: string, env: NodeJS.ProcessEnv, out: (s
   out(`$ ${command}\n`);
   const code = await shell(command, { cwd, env, timeoutMs: BUILD_TIMEOUT_MS, onOutput: out });
   if (code !== 0) throw new TesterError(`${what} failed (${code === null ? `stopped after ${BUILD_TIMEOUT_MS / 60_000} min` : `exit ${code}`}) — see its log`);
-}
-
-function installCommand(dir: string): string {
-  const has = (f: string) => fs.existsSync(path.join(dir, f));
-  if (!has('package.json')) return '';
-  if (has('pnpm-lock.yaml')) return 'pnpm install --frozen-lockfile';
-  if (has('yarn.lock')) return 'yarn install --frozen-lockfile';
-  if (has('bun.lockb') || has('bun.lock')) return 'bun install --frozen-lockfile';
-  return has('package-lock.json') ? 'npm ci' : 'npm install';
 }
 
 function walk(dir: string, opts: { into?: (name: string) => boolean } = {}): string[] {
