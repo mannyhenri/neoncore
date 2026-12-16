@@ -15,6 +15,7 @@
  * are the same repo.
  */
 import { execFileSync } from 'child_process';
+import fs from 'fs';
 import os from 'os';
 import { requestBuild } from './builds.js';
 import { buildsAnything } from './build-settings.js';
@@ -65,7 +66,8 @@ export function unlinkHub(projectId: string): void {
 /** What a finished feature is, for a preview. */
 export interface Delivery {
   projectId: string; goalId: string; featureName: string; changes: string;
-  repos: { repoPath: string; branch: string }[];
+  /** `commit`: set for a feature built in the project's own folder — the folder as it stood (see folderCommit). */
+  repos: { repoPath: string; branch: string; commit?: string }[];
 }
 
 export function deliveryOf(pilotId: string): Delivery | null {
@@ -84,9 +86,39 @@ export function deliveryOf(pilotId: string): Delivery | null {
     let branch = '';
     try { branch = require_git(primary, ['rev-parse', '--abbrev-ref', 'HEAD']); } catch { /* not a repo */ }
     if (!branch || branch === 'HEAD') return null;
-    repos.push({ repoPath: primary, branch });
+    let commit = '';
+    try { commit = folderCommit(primary, pilot.goalId); } catch (err) { console.warn(`[tester] snapshot of ${primary}:`, err instanceof Error ? err.message : err); }
+    repos.push({ repoPath: primary, branch, ...(commit ? { commit } : {}) });
   }
   return { projectId: goal.project_id, goalId: pilot.goalId, featureName: goal.name, changes: goal.description.slice(0, 2000), repos };
+}
+
+/**
+ * THE FOLDER AS IT STANDS, as a commit. A feature built in place was tested by QA in that folder —
+ * with whatever is not committed, and whatever is not pushed. origin's branch may hold neither, so
+ * testers get this: HEAD when the folder is clean, else a snapshot of it (tracked edits and new
+ * files; nothing git ignores). The snapshot is made with a scratch index: the folder, its index and
+ * its branch are not touched, and nothing is pushed. A ref keeps it from being collected.
+ */
+export function folderCommit(repo: string, goalId: string): string {
+  const head = require_git(repo, ['rev-parse', 'HEAD']);
+  if (!require_git(repo, ['status', '--porcelain'])) return head;
+  const index = path.join(os.tmpdir(), `neoncore-index-${process.pid}-${Date.now()}`);
+  const env = { ...process.env, GIT_INDEX_FILE: index, GIT_AUTHOR_NAME: 'NeonCore', GIT_AUTHOR_EMAIL: 'neoncore@localhost', GIT_COMMITTER_NAME: 'NeonCore', GIT_COMMITTER_EMAIL: 'neoncore@localhost' };
+  const g = (args: string[]) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    g(['read-tree', 'HEAD']);
+    g(['add', '-A']);
+    const sha = g(['commit-tree', g(['write-tree']), '-p', head, '-m', 'NeonCore: the folder as QA tested it (not committed by its owner)']);
+    g(['update-ref', `refs/neoncore/delivered/${goalId.replace(/[^\w-]/g, '') || 'feature'}`, sha]);
+    return sha;
+  } finally { fs.rmSync(index, { force: true }); }
+}
+
+/** Is `commit` on origin (so another Mac can fetch it)? */
+function onOrigin(repo: string, commit: string): boolean {
+  try { require_git(repo, ['fetch', '--quiet', 'origin']); } catch { /* offline: what we last saw of it */ }
+  try { return !!require_git(repo, ['branch', '-r', '--contains', commit]); } catch { return false; }
 }
 
 function require_git(cwd: string, args: string[]): string {
@@ -107,19 +139,23 @@ export async function deliverPreview(d: Delivery, fetchImpl: typeof fetch = fetc
     // Stage 3: tester builds (desktop, phones, simulators) are made right here, whether or not there is a web preview.
     if (buildsAnything(local.builds)) {
       try {
-        const rel = requestBuild({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes });
+        const rel = requestBuild({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, commit: repo.commit, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes });
         out.push({ where: 'here', ...(rel?.status === 'failed' ? { error: rel.error } : {}) });
       } catch (err) { out.push({ where: 'here', error: err instanceof Error ? err.message : String(err) }); }
       if (!local.recipe.command) return out;
     }
     if (!local.recipe.command) return [{ where: 'none', error: 'no preview command set' }];
     try {
-      await startPreview({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes, sourceMachine: os.hostname() });
+      await startPreview({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, commit: repo.commit, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes, sourceMachine: os.hostname() });
       out.push({ where: 'here' });
     } catch (err) { out.push({ where: 'here', error: err instanceof Error ? err.message : String(err) }); }
     return out;
   }
   if (link) {
+    // The hub fetches from origin: what was built in this folder and never pushed is not there.
+    if (repo.commit && !onOrigin(repo.repoPath, repo.commit)) {
+      return [{ where: 'hub', error: `"${d.featureName}" was built in ${repo.repoPath} and is not pushed — the hub would build the older code. Commit and push ${repo.branch}, then send it again (POST /api/tester/features/<feature id>/send).` }];
+    }
     try {
       const res = await fetchImpl(`${link.hubUrl}/previews`, {
         method: 'POST',

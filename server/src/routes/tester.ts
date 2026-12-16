@@ -35,7 +35,9 @@ import { roundsForTester, answerRound, roundsView, groupReach, setBriefByOwner, 
 import { getTesterRequest } from '../lib/tester/classify.js';
 import { othersIssues, confirmIssue, confirmationsOf } from '../lib/tester/confirm.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
-import { getHubLink, linkHub, unlinkHub, hubCode } from '../lib/tester/hub.js';
+import { getHubLink, linkHub, unlinkHub, hubCode, deliveryOf, deliverPreview } from '../lib/tester/hub.js';
+import { pilotsForGoal } from '../lib/goal-pilot.js';
+import { gateOf } from '../lib/qa/delivery-gate-store.js';
 import { updateFor, latestInstallers, releaseFilePath, listReleases, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
 import { requestBuild } from '../lib/tester/builds.js';
 import { buildsAnything } from '../lib/tester/build-settings.js';
@@ -541,6 +543,21 @@ router.post('/projects/:projectId/previews', asyncRoute(async (req, res) => {
     res.status(202).json(pv);
   } catch (err) { fail(res, err); }
 }));
+/**
+ * Send a built feature to the testers again — its preview failed, or it was built in place and has
+ * only now been pushed for the hub. Never ahead of QA: a feature QA holds stays held.
+ */
+router.post('/features/:goalId/send', asyncRoute(async (req, res) => {
+  const goalId = param(req, 'goalId');
+  const pilot = pilotsForGoal(goalId).find((p) => p.phase === 'completed');
+  if (!pilot) { res.status(409).json({ error: 'that feature is not built yet' }); return; }
+  const gate = gateOf(goalId);
+  if (gate && gate.state !== 'sent') { res.status(409).json({ error: `QA has not passed this feature (${gate.state}) — it goes to testers when it does` }); return; }
+  const d = deliveryOf(pilot.id);
+  if (!d) { res.status(409).json({ error: 'there is no code to send: the feature has no branch and its project has no folder' }); return; }
+  res.status(202).json(await deliverPreview(d));
+}));
+
 router.post('/previews/:id/stop', asyncRoute(async (req, res) => {
   const pv = await stopPreview(param(req, 'id'));
   if (!pv) { res.status(404).json({ error: 'preview not found' }); return; }

@@ -32,6 +32,7 @@ import db from '../../db.js';
 import { checkEnv } from '../repo-access.js';
 import { firstFreePort } from '../free-port.js';
 import { createDetachedWorktree } from '../worktree.js';
+import { installCommand, installIfMissing } from '../qa/checkout.js';
 import { slugify } from '../goal-pilot.js';
 import { getServerBaseUrl } from '../server-url.js';
 import { TesterError, nowIso, getTesterProject, same, type TesterProject } from './store.js';
@@ -232,6 +233,16 @@ async function build(id: string, opts: { fresh: boolean }): Promise<void> {
   setPreview(id, { port });
   const cwd = project.recipe.dir ? path.join(p.worktree, project.recipe.dir) : p.worktree;
   const env = { ...checkEnv(), PORT: String(port), NEONCORE_PREVIEW: '1', NEONCORE_PREVIEW_DATA: p.dataDir, ...(project.recipe.backendUrl ? { BACKEND_URL: project.recipe.backendUrl } : {}) };
+
+  // A worktree has only what git tracks: its dependencies, by the lockfile's own install command.
+  try {
+    const cmd = installCommand(cwd);
+    const ran = await installIfMissing(cwd);
+    if (ran) logTo(id, r, `$ ${cmd}\n`);
+  } catch (err) {
+    logTo(id, r, `${err instanceof Error ? err.message : String(err)}\n`);
+    throw new TesterError('installing the dependencies failed — see the preview\'s log');
+  }
 
   // 3. Seed its data (once per build).
   if (opts.fresh && project.recipe.setup) {

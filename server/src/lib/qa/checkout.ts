@@ -117,21 +117,30 @@ export function setInstallerForTests(fn: Installer | null): void { installer = f
 
 const installing = new Map<string, Promise<void>>();
 /**
- * Make a feature's checkout startable: a folder with a package.json and no node_modules (in it or
- * above it, inside the worktree) gets its dependencies. The target's own folder is the
- * person's: never installed into. One install per folder at a time.
+ * A folder with a package.json and no node_modules (in it or above it, inside its worktree) gets its
+ * dependencies. One install per folder at a time. Returns the command it ran ('' = nothing to do).
  */
-export async function prepareCheckout(t: QaTarget, c: Checkout): Promise<void> {
-  if (!c.branch || real(c.dir) === real(targetFolder(t)) || !fs.existsSync(path.join(c.dir, 'package.json'))) return;
-  for (let d = c.dir; ; d = path.dirname(d)) {
-    if (fs.existsSync(path.join(d, 'node_modules'))) return;
+export async function installIfMissing(dir: string): Promise<string> {
+  if (!fs.existsSync(path.join(dir, 'package.json'))) return '';
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, 'node_modules'))) return '';
     if (fs.existsSync(path.join(d, '.git')) || path.dirname(d) === d) break;   // the worktree's root: no further
   }
-  let job = installing.get(c.dir);
+  let job = installing.get(dir);
   if (!job) {
-    job = installer(c.dir).finally(() => installing.delete(c.dir));
-    installing.set(c.dir, job);
+    job = installer(dir).finally(() => installing.delete(dir));
+    installing.set(dir, job);
   }
-  try { await job; }
+  await job;
+  return installCommand(dir);
+}
+
+/**
+ * Make a feature's checkout startable (installIfMissing). The target's own folder is the
+ * person's: never installed into.
+ */
+export async function prepareCheckout(t: QaTarget, c: Checkout): Promise<void> {
+  if (!c.branch || real(c.dir) === real(targetFolder(t))) return;
+  try { await installIfMissing(c.dir); }
   catch (err) { throw new QaError(`QA could not start the app: installing the dependencies of ${c.branch} failed — ${err instanceof Error ? err.message : String(err)}`); }
 }

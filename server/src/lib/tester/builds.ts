@@ -69,6 +69,8 @@ export function targetsOf(b: BuildSettings): TargetName[] {
 
 export interface BuildInput {
   projectId: string; branch: string;
+  /** The exact commit to build (a feature built in the project's own folder); else the branch's newest. */
+  commit?: string;
   /** The clone on this Mac; else found by remote / repo name (a build sent from another Mac). */
   repoPath?: string; remote?: string; repoName?: string;
   featureName?: string; featureGoalId?: string; changes?: string;
@@ -94,6 +96,9 @@ export function requestBuild(input: BuildInput): Release | null {
   const rel = createRelease(input.projectId, {
     featureName: input.featureName || branch.split('/').pop(), featureGoalId: input.featureGoalId, branch, repoPath, notes: input.changes, targets: targetsOf(p.builds),
   });
+  const commit = String(input.commit ?? '').trim();
+  if (commit && !/^[0-9a-f]{7,40}$/i.test(commit)) throw new TesterError('that is not a commit', 400);
+  if (commit) setRelease(rel.id, { commitSha: commit });
   if (findError) return setRelease(rel.id, { status: 'failed', error: findError });
   const job = queue.then(() => runRelease(rel.id)).catch((err) => {
     setRelease(rel.id, { status: 'failed', error: err instanceof Error ? err.message : String(err) });
@@ -118,7 +123,7 @@ async function runRelease(id: string): Promise<void> {
   // The code: the pushed branch (or the local one, when it was built right here and not pushed yet).
   try { git(rel.repoPath, ['fetch', '--quiet', 'origin', rel.branch]); } catch { /* not pushed, or offline: the local branch */ }
   let sha = '';
-  for (const ref of [`origin/${rel.branch}`, rel.branch]) { try { sha = git(rel.repoPath, ['rev-parse', '--verify', `${ref}^{commit}`]); break; } catch { /* next */ } }
+  for (const ref of rel.commitSha ? [rel.commitSha] : [`origin/${rel.branch}`, rel.branch]) { try { sha = git(rel.repoPath, ['rev-parse', '--verify', `${ref}^{commit}`]); break; } catch { /* next */ } }
   if (!sha) { setRelease(id, { status: 'failed', error: `${rel.branch} is not on this Mac — was it pushed? (git push -u origin ${rel.branch})` }); return; }
   const wt = path.join(releasesRoot(), 'work', id);
   fs.rmSync(wt, { recursive: true, force: true });
