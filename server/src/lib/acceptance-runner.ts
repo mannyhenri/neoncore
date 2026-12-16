@@ -568,8 +568,19 @@ const autoAsked = (c: AcceptanceContract) => c.amendments.some((a) => a.auto && 
 
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
+/**
+ * The draft is no longer waiting for its independent check (locked, sent back, skipped): a check
+ * still pending is dropped. Left pending, it was sent anyway, could record nothing, and its queue
+ * item kept the cartridge "busy" — the build stage behind it waited for good.
+ */
+function dropTestCheck(pilotId: string): void {
+  db.prepare(`UPDATE goal_pilot_requests SET status = 'superseded', completed_at = ? WHERE pilot_id = ? AND kind = 'test-review' AND status = 'pending'`)
+    .run(nowIso(), pilotId);
+}
+
 function lockContract(pilotId: string): void {
   const c = getContract(pilotId)!;
+  dropTestCheck(pilotId);
   const version = c.version + 1;
   const red = c.baseline?.results.filter((r) => !r.passed).length ?? 0;
   const guards = new Set(testCriteria(c).filter((x) => x.guard).map((x) => x.id));
@@ -601,6 +612,7 @@ export function requestTestChanges(pilotId: string, feedback: string, opts: { au
   if (c.status !== 'review') throw new PilotError(`the tests are ${c.status}, not under review`);
   const text = String(feedback ?? '').trim();
   if (text.length < 5) throw new PilotError('say what should change — it is sent to the agent writing the tests', 400);
+  dropTestCheck(pilotId);
   updateContract(c.id, {
     status: 'drafting', feedback: text.slice(0, 2000), requestId: '', approval: null, waitReason: '',
     amendments: [...c.amendments, { at: nowIso(), kind: 'changes-requested', ...(opts.auto ? { auto: true } : {}), criterionIds: criteriaToWrite(c).map((x) => x.id), reason: text.slice(0, 2000), version: c.version }],
@@ -661,6 +673,7 @@ export function unlockCriterion(pilotId: string, criterionId: string, input: { r
 export function waiveTests(pilotId: string): void {
   const c = getContract(pilotId);
   if (!c || c.status === 'locked' || c.status === 'waived') return;
+  dropTestCheck(pilotId);
   const req = c.requestId ? getRequest(c.requestId) : null;
   if (req?.status === 'pending') {
     db.prepare(`UPDATE goal_pilot_requests SET status = 'superseded', completed_at = ? WHERE id = ?`).run(nowIso(), req.id);

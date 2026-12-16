@@ -433,6 +433,33 @@ test('test check: a reviewer that goes quiet hands the decision to the owner', a
   assert.equal(requestsOf(p.pilotId).filter((r) => r.kind === 'test-review').length, 1, 'the review was asked again by itself');
 });
 
+// REQUESTED (2026-12-16): the owner approved the tests while the check still waited in the queue. The
+// check was sent anyway, could record nothing against locked tests, and its queue item kept the
+// cartridge "busy" — Build to green waited on it for good. Every way the draft stops waiting for the
+// check drops the check: approving, asking for changes, skipping the tests.
+test('test check: once the draft is no longer waiting for it, a pending check is dropped — however that happened', async () => {
+  const WAYS: { name: string; act: (p: { pilotId: string }) => Promise<{ status: number; json: any }> }[] = [
+    { name: 'the owner approves', act: (p) => post(`/api/goal-pilots/${p.pilotId}/acceptance/approve`, {}) },
+    { name: 'the owner asks for changes', act: (p) => post(`/api/goal-pilots/${p.pilotId}/acceptance/changes`, { feedback: 'AC-1 must assert the exact total.' }) },
+    { name: 'the owner skips the tests', act: (p) => post(`/api/goal-pilots/${p.pilotId}/stages/${stagesOf(p.pilotId).find((s) => s.kind === 'acceptance')!.id}/skip`, {}) },
+  ];
+  for (const way of WAYS) {
+    const p = await started();
+    cartridge(p.repo, 'codex');
+    await submitTests(p.pilotId, p.repo);
+    const req = reviewRequest(p.pilotId)!;
+    assert.equal(req.status, 'pending', way.name);
+    const r = await way.act(p);
+    assert.ok(r.status < 300, `${way.name}: ${JSON.stringify(r.json)}`);
+    await settleAcceptanceForTests();
+    assert.notEqual(getContract(p.pilotId)!.status, 'review', way.name);
+    assert.equal(requestsOf(p.pilotId).find((x) => x.id === req.id)!.status, 'superseded', `${way.name}: the check is still pending`);
+    // Its verdict, arriving late, records nothing and says so.
+    const late = await submit(req.id, { verdict: 'approve', note: 'Each test asserts the exact value.' });
+    assert.ok(late.status >= 400, way.name);
+  }
+});
+
 // ── build to green ──────────────────────────────────────────────────────────────
 
 test('build to green: the stage is told the criteria and the locked tests, and is one build + suite run', async () => {
