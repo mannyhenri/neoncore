@@ -13,7 +13,10 @@ import { deliveryOf, deliverPreview } from './hub.js';
 import { onFeatureDelivered } from '../goal-pilot-runner.js';
 
 let hooked = false;
-/** A feature finished (its branch pushed): its preview starts here, or on the project's hub. */
+/**
+ * A feature finished (its branch pushed) and its QA passed (lib/qa/delivery-gate.ts holds it until
+ * then): its preview starts here, or on the project's hub.
+ */
 export function hookPreviews(): void {
   if (hooked) return;
   hooked = true;

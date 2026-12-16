@@ -18,9 +18,11 @@ import { evidenceFile, evidenceUrl, runReportHtml } from '../lib/qa/report.js';
 
 import { featureQaReport, runFeatureQa, runEpicQa, startFeatureQa } from '../lib/qa/feature-link.js';
 import { startEpicQa } from '../lib/qa/epic-acceptance.js';
+import { startDeliveryGate } from '../lib/qa/delivery-gate.js';
 import { latestEpicRun, epicQaRunSummary, soloQaRows } from '../lib/qa/epic-qa-store.js';
 
 startFeatureQa();
+startDeliveryGate();   // QA before testers: a built feature reaches them once its QA passed
 const router = Router();
 
 function handle(fn: (req: Request, res: Response) => unknown) {

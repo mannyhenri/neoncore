@@ -35,8 +35,12 @@ function reopen(goalId: string): void {
 /** Send one feature back. `source` names the check ("Epic QA", "Browser QA"). */
 export function sendFeatureBack(goalId: string, source: string, failed: FailedCheck[]): Outcome {
   const goal = db.prepare('SELECT status FROM goals WHERE id = ?').get(goalId) as { status: string } | undefined;
-  if (!goal || goal.status !== 'achieved' || failed.length === 0) return 'skipped';
+  if (!goal || failed.length === 0) return 'skipped';
   const pilot = [...pilotsForGoal(goalId)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  // Built but not marked done yet — QA ran when its pipeline finished, before testers get it
+  // (lib/qa/delivery-gate.ts): fixed the same way, with nothing to reopen. Still being built: not QA's yet.
+  const done = goal.status === 'achieved';
+  if (!done && (!pilot || pilot.phase !== 'completed')) return 'skipped';
   if (!pilot || pilot.phase !== 'completed') { reopen(goalId); return 'reopened'; }
   const sentBefore = (db.prepare("SELECT COUNT(*) AS c FROM goal_pilot_stages WHERE pilot_id = ? AND stage_key LIKE 'qa-fix-%'").get(pilot.id) as { c: number }).c;
   if (sentBefore >= MAX_QA_FIXES) {
@@ -57,8 +61,14 @@ export function sendFeatureBack(goalId: string, source: string, failed: FailedCh
     });
   } catch (err) {
     console.warn(`[qa] sending ${goalId.slice(0, 8)} back failed:`, err instanceof Error ? err.message : err);
+    if (!done) return 'skipped';
     reopen(goalId);
     return 'reopened';
+  }
+  if (!done) {
+    announcePilot(pilot.id, 'qa-sent-back', `sent back to be fixed — ${source} failed`,
+      `${ids.length ? ids.join(', ') : 'A check'} failed, so testers have not got it. A fix stage is running. When it finishes QA checks it again; testers get it once QA passes.`, 'info');
+    return 'sent';
   }
   reopen(goalId);
   // When this fix completes, it is marked done again by itself and merged once QA passes (lib/qa/after-fix.ts).

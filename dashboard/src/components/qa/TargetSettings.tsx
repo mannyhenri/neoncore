@@ -68,7 +68,7 @@ export function TargetSettings({ initial, agents, projects = [], onSave, onCance
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             {t.projectId && !projects.some((p) => p.id === t.projectId) && <option value={t.projectId}>{t.projectId}</option>}
           </select>
-        ), 'Its features are QA\'d against this app when their epic is finished, and QA starts the app in its main repo.')}
+        ), 'Its features are QA\'d against this app when each is built — testers get it once it passes — and again when their epic is finished.')}
         {field('Allowed hosts', <input className={INPUT} value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder="localhost:4061, staging.example.com" />, 'The browser never opens anything else. The base URL\'s host is always included.')}
         {field('Never do (deny-list)', <input className={INPUT} value={deny} onChange={(e) => setDeny(e.target.value)} />, 'Buttons whose name matches are refused unless a run explicitly allows destructive actions.')}
         {field('Cartridge that does the AI work', (

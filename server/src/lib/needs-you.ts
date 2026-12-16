@@ -28,7 +28,8 @@ import { featureTakesDecisions, recommendationOf, effectiveAutonomy } from './au
 import { personAskFrom } from './workflow-loop.js';
 import { openTesterFailures, testerFailedLine } from './tester-failures.js';
 import { epicQaOf } from './project-spec.js';
-import { QA_STILL_FAILS, QA_COULD_NOT_RUN } from './qa/fix-loop-words.js';
+import { QA_STILL_FAILS, QA_COULD_NOT_RUN, NOT_WITH_TESTERS } from './qa/fix-loop-words.js';
+import { gateOf } from './qa/delivery-gate-store.js';
 import { inPlaceOf } from './in-place-ship.js';
 import { testerNeedsYou } from './tester/needs.js';
 
@@ -78,6 +79,7 @@ export const ASKS_AS_ITEMS: Record<string, NeedsYouKind> = {
   'merge-blocked': 'merge-blocked',
   'qa-fix-limit': 'qa-failed',
   'qa-fix-held': 'qa-failed',
+  'qa-gate-held': 'qa-failed',
 };
 
 interface GoalRow { name: string; project_id: string; status: string }
@@ -149,6 +151,9 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
     // THE FIX LOOP gave up (lib/qa/fix-loop.ts): done, but its epic's QA still fails — until it is reopened or the epic passes.
     // Fixed by itself, but QA could not run for it: held, not merged (lib/qa/after-fix.ts).
     if (goal.status === 'achieved' && pilot.attention.startsWith(QA_COULD_NOT_RUN)) out.push(item('qa-failed', pilot.attention));
+    // QA BEFORE TESTERS (lib/qa/delivery-gate.ts): built, but its QA could not run or still fails after the fixes — testers have not got it.
+    // (A feature a person reopened keeps its old note: only one the gate itself holds as failed is listed.)
+    if (goal.status !== 'achieved' && (pilot.attention.startsWith(NOT_WITH_TESTERS) || (pilot.attention.startsWith(QA_STILL_FAILS) && gateOf(pilot.goalId)?.state === 'failed'))) out.push(item('qa-failed', pilot.attention));
     if (goal.status === 'achieved' && pilot.attention.startsWith(QA_STILL_FAILS)) {
       const epic = (db.prepare('SELECT epic_id FROM goals WHERE id = ?').get(pilot.goalId) as { epic_id?: string } | undefined)?.epic_id ?? '';
       if (!epic || epicQaOf(epic) !== 'passed') out.push(item('qa-failed', pilot.attention));

@@ -1,5 +1,6 @@
 /**
- * QA FOLLOWS THE FEATURE — AND RUNS WHEN ITS EPIC IS FINISHED. Nobody enters a test.
+ * QA FOLLOWS THE FEATURE: IT RUNS WHEN THE FEATURE IS BUILT, AND AGAIN WHEN ITS EPIC IS FINISHED.
+ * Nobody enters a test.
  *
  *   1. A feature has acceptance criteria (its Goal Pilot's contract). Those criteria ARE its QA
  *      test: one check sentence per criterion, kept in step with the criteria — written here,
@@ -10,6 +11,9 @@
  *      finished, not 80%, not during: at the end." A feature in no epic is an epic of one: it runs
  *      when that feature is done. It used to run after every finished workflow stage of every
  *      feature, which is QA paid for again and again on half-built work.
+ *      AND ONCE PER FEATURE, when its pipeline finishes, before testers get it — REQUESTED
+ *      (2026-12-16): "I want automated QA to run after each feature, and then once proven working
+ *      the testers have the published update" (lib/qa/delivery-gate.ts starts that run).
  *   3. The first run has the target's cartridge work out the browser actions; later runs replay
  *      them, self-repairing as any QA test does.
  *   4. The QA section reports it per feature and per project: each criterion passed / failed /
@@ -33,6 +37,7 @@ import { sweepEpicQa } from './epic-acceptance.js';
 import { onRunFinished } from './store.js';
 import { sendBackFromBrowserRun } from './fix-loop.js';
 import { sweepAfterFix, backfillFixStates } from './after-fix.js';
+import { gateOf, TESTERS_NOTE } from './delivery-gate-store.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS qa_feature_links (
@@ -232,6 +237,8 @@ export interface FeatureQa {
   runId: string; runAt: string; repaired: boolean; reportUrl: string;
   /** Its epic and how far it is — QA runs when it is finished. Empty id: a feature in no epic. */
   epic: { id: string; name: string; done: number; total: number };
+  /** Where it stands with the testers: they get it once its QA passed (lib/qa/delivery-gate.ts). '' = nothing is held. */
+  testers: string;
 }
 export interface ProjectQa {
   projectId: string; name: string; color: string;
@@ -251,6 +258,7 @@ function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null
     criteria: criteria.map((c) => ({ id: c.id, text: c.text, expect: c.expect ?? '', status: 'not-run' as CriterionQa, error: '', screenshot: '' })),
     passed: 0, total: criteria.length, runId: '', runAt: '', repaired: false, reportUrl: '',
     epic: (({ epicId, name, done, total }) => ({ id: epicId, name, done, total }))(epicProgressOf(goal.id)),
+    testers: ((gate) => (gate ? TESTERS_NOTE[gate.state] : ''))(gateOf(goal.id)),
   };
   if (all.length === 0) return { ...base, state: 'no-criteria', note: 'No acceptance criteria yet — they are written when the feature is scoped.' };
   if (criteria.length === 0) return { ...base, state: 'no-criteria', note: 'Every criterion is checked by a command — nothing a browser can check. NeonCore\'s own test run proves them.' };
@@ -261,8 +269,8 @@ function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null
     const epic = epicProgressOf(goal.id);
     if (!epic.finished) {
       return { ...base, state: 'waiting-for-build', note: epic.epicId
-        ? `Runs when its epic${epic.name ? ` "${epic.name}"` : ''} is finished — ${epic.done} of ${epic.total} features done.`
-        : 'Runs when this feature is done.' };
+        ? `Runs when this feature is built, before testers get it — and again with its epic${epic.name ? ` "${epic.name}"` : ''} (${epic.done} of ${epic.total} features done).`
+        : 'Runs when this feature is built, before testers get it.' };
     }
     return { ...base, state: 'not-run', note: 'Finished before QA was set up for this project — not run yet. Run it by hand.' };
   }
@@ -282,7 +290,7 @@ function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null
   const note = working ? (result?.status === 'authoring' ? 'The target\'s cartridge is working out how to test each criterion in the browser.' : result?.status === 'repairing' ? 'A step changed in the app — the cartridge is repairing it.' : 'Testing in the browser.')
     : state === 'error' ? run.error || 'The run could not finish.'
       : run.status === 'cancelled' ? 'The last run was cancelled before it finished — run it again.'
-      : !current ? 'The criteria changed since the last run — it runs again when its epic is next finished, or run it by hand.'
+      : !current ? 'The criteria changed since the last run — it runs again when the feature is next built or its epic finished, or run it by hand.'
         : state === 'failed' ? (result?.error || `${rows.length - passed} of ${rows.length} criteria did not pass.`) : '';
   return {
     ...base, criteria: rows, passed, state, note, runId: run.id, runAt: run.finishedAt ?? run.createdAt,
@@ -306,6 +314,12 @@ onRunFinished((run) => {
   const said = sendBackFromBrowserRun(features);
   if (said) console.log(`[qa] run ${run.id.slice(0, 8)}: ${said}`);
 });
+
+/** One feature's QA as the report has it (null: nobody started on it and it has nothing to test). */
+export function featureQaOf(goalId: string): FeatureQa | null {
+  const g = goalRow(goalId);
+  return g ? featureReport(g, targetForProject(g.project_id)) : null;
+}
 
 /** QA per project and per feature — what the QA section shows first. */
 export function featureQaReport(): ProjectQa[] {

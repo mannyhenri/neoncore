@@ -21,7 +21,7 @@ export const FEATURE_STATE: Record<QaFeatureState, { label: string; tone: string
   running: { label: 'Testing…', tone: 'border-neon-400/60 text-neon-200 bg-neon-500/10' },
   error: { label: 'Could not run', tone: 'border-ember-400/60 text-ember-300 bg-ember-500/10' },
   'not-run': { label: 'Not run yet', tone: 'border-white/20 text-gray-300 bg-white/[0.04]' },
-  'waiting-for-build': { label: 'Waiting for its epic', tone: 'border-white/20 text-gray-300 bg-white/[0.04]' },
+  'waiting-for-build': { label: 'Waiting for the build', tone: 'border-white/20 text-gray-300 bg-white/[0.04]' },
   'no-criteria': { label: 'No criteria yet', tone: 'border-white/20 text-gray-400 bg-white/[0.03]' },
   'no-target': { label: 'No target', tone: 'border-amber-400/50 text-amber-300 bg-amber-400/10' },
 };
@@ -73,6 +73,7 @@ function FeatureRow({ f, busy, onRun, onRunEpic }: { f: QaFeature; busy: boolean
           {f.note}{f.note && f.runAt ? ' · ' : ''}{f.runAt ? `last run ${when(f.runAt)}${f.repaired ? ' (a step was self-repaired)' : ''}` : ''}
         </p>
       )}
+      {f.testers && <p data-qa-feature-testers className="text-[13px] text-gray-300 mt-1">Testers: {f.testers}</p>}
       {open && f.total > 0 && (
         <ul className="mt-2.5 space-y-2">
           {f.criteria.map((c) => {
@@ -140,13 +141,13 @@ export function FeatureQa({ api = defaultApi, tick = 0, pollMs = 8000, onAddTarg
         <QaArt name="module-runner" className="w-12 h-12 shrink-0" />
         <div>
           <h3 className="font-display text-[20px] font-semibold text-gray-100">Features under test</h3>
-          <p className="text-[13px] text-gray-400">A feature’s acceptance criteria are its test. QA runs by itself when its epic is finished — every feature done — and whenever you run it. Nothing to enter.</p>
+          <p className="text-[13px] text-gray-400">A feature’s acceptance criteria are its test. QA runs by itself when a feature is built — testers get it once it passes — again when its epic is finished, and whenever you run it. Nothing to enter.</p>
         </div>
       </div>
       <ErrorNote error={error} />
       {withFeatures.length === 0 && !error && (
         <p data-qa-features-empty className={`${CARD} text-[14px] text-gray-300`}>
-          No feature is being developed yet. Start one from a project’s Features list: as soon as it has acceptance criteria it appears here, and QA tests it when its epic is finished.
+          No feature is being developed yet. Start one from a project’s Features list: as soon as it has acceptance criteria it appears here, and QA tests it when it is built, before testers get it.
         </p>
       )}
       {withFeatures.map((p) => {

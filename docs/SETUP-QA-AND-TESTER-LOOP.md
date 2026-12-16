@@ -4,7 +4,7 @@ Everything needed to go from a fresh NeonCore to:
 
 - **QA**: every finished feature is checked against its acceptance criteria in a real browser, and every finished epic is re-checked as a whole.
 - **The tester loop**: people outside your network try the app and send feedback from inside it. NeonCore sorts each piece of feedback, and **you decide what it becomes**: a bug fix, a change, a learning issue, or won't fix. Nothing becomes a feature without you.
-- **Previews** (Stage 2): each finished feature runs as its own link that testers can open.
+- **Previews** (Stage 2): each finished feature that passed its QA runs as its own link that testers can open.
 - **Tester builds** (Stage 3): the hub Mac builds each finished feature itself — no CI, nothing billed. Desktop apps install once and update themselves; Android testers download the .apk; iPhone testers get it through TestFlight.
 - **Phones in the browser** (Stage 3B): testers use a real iPhone simulator or Android emulator running on the hub, from their browser, and send feedback from beside it. Web apps open in the phone's browser; native apps run their newest build.
 - **"Fixed — please check"**: a fix is called fixed only after it reaches the testers. Each tester confirms it works, or says it's still broken, which sends it straight back to be fixed.
@@ -91,7 +91,12 @@ A run that went wrong (wrong target, a stuck cartridge, a hanging replay) can be
 
 Nothing to switch on: it follows the roadmap.
 
-- **A feature is done** → its acceptance criteria become a QA test, and it runs once. The feature's QA chip shows the result per criterion, with screenshots. A failure goes to repair first, then to the fix loop.
+- **A feature is built** (its pipeline finishes, its branch is pushed) → its acceptance criteria are its QA test, and it runs at once, off the feature's branch. **Testers get nothing until it passes.**
+  - Passed → the preview and tester builds start (parts 7–8). **QA → Features under test** shows *Testers: QA passed — sent to testers*.
+  - Failed → not sent. A fix stage is added to the feature's pipeline; when it finishes, QA runs again. After 2 fixes that still fail, it stops and you decide.
+  - Could not run (cancelled, the app did not start) → not sent, and you are told. Press **Run** on the feature; it goes out when a run passes.
+  - A project with no QA target, or a feature with no criterion a browser can check, goes to testers at once: there is nothing to prove it with.
+- **An epic is done** → every feature's browser test runs again, together. The feature's QA chip shows the result per criterion, with screenshots. A failure goes to repair first, then to the fix loop.
 - **An epic is done** → every feature's locked tests run together, plus the project's **QA command**. A failed epic run blocks *Passed QA*.
   - Set the QA command under **Project → settings → QA command (optional)**, e.g. `npm run sandbox:check`.
   - An epic can override the command.
@@ -235,7 +240,7 @@ Push feature branches. A branch that exists only on the laptop can't be previewe
 
 How a preview runs:
 
-- When a feature finishes, the hub checks out its branch in a worktree, seeds fresh data and starts it behind a gate.
+- When a feature finishes and its QA has passed (part 2), the hub checks out its branch in a worktree, seeds fresh data and starts it behind a gate.
 - The gate admits only tester links, injects the build tag and the Feedback button, and lets the button reach only this project's `/api/t/<key>`.
 - Testers see **Try it** on their page.
 - A preview lasts until the feature is built again, or 7 days.
@@ -252,7 +257,7 @@ How a preview runs:
 
 ## 8 · Tester builds on the hub (desktop, Android, TestFlight)
 
-When a feature finishes, **the hub Mac builds its pushed branch itself**:
+When a feature finishes and its QA has passed (part 2), **the hub Mac builds its pushed branch itself**:
 
 - There is no CI and nothing is billed.
 - Builds run one at a time, in a throwaway checkout, for every platform turned on in **Testers → Builds & phones**.

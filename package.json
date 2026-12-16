@@ -1,6 +1,6 @@
 {
   "name": "neoncore",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "license": "Apache-2.0",
   "description": "Atari-themed orchestrator for AI agents and canvas workflows",

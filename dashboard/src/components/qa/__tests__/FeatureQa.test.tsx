@@ -118,3 +118,15 @@ describe('QA follows the feature', () => {
     expect(q('[data-qa-feature="g1"]')).not.toBeNull();
   });
 });
+
+describe('QA before testers', () => {
+  it('a feature held for its QA says where it stands with the testers; one that is not held says nothing', async () => {
+    const NOTES = ['Testers get it once QA passes.', 'QA passed — sent to testers.', 'QA failed — not sent to testers.', ''];
+    const api = apiOf(() => [project('p1', NOTES.map((testers, i) => feature(`g${i}`, 'passed', [crit('AC-1', 'passed')], { testers })))]);
+    render(<FeatureQa api={api} />); await shown();
+    NOTES.forEach((testers, i) => {
+      const line = q('[data-qa-feature-testers]', q(`[data-qa-feature="g${i}"]`)!);
+      expect(line?.textContent ?? '', `g${i}`).toBe(testers ? `Testers: ${testers}` : '');
+    });
+  });
+});

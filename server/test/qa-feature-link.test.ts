@@ -135,7 +135,7 @@ test('the criteria ARE the test: one check sentence each, written once, and noth
   const row = feat(p, f.goalId);
   assert.equal(row.state, 'waiting-for-build');
   assert.deepEqual(row.criteria.map((c) => [c.id, c.status]), [['AC-1', 'not-run'], ['AC-2', 'not-run']]);
-  assert.match(row.note, /Runs when this feature is done/);
+  assert.match(row.note, /Runs when this feature is built, before testers get it/);
   assert.throws(() => runFeatureQa(feature(p, 'Empty', { criteria: [] }).goalId), /no acceptance criteria/);
 });
 
@@ -251,7 +251,7 @@ test('an epic runs QA once, at the END — every feature done, never before — 
     markDone(f.goalId);
     if (i < fs3.length - 1) {
       assert.deepEqual(sweepFeatureQa(), [], `${i + 1} of 3 done: the epic is not finished, nothing runs`);
-      assert.match(feat(p, fs3[0].goalId).note, new RegExp(`Runs when its epic "Phase 1: Accounts" is finished — ${i + 1} of 3 features done`));
+      assert.match(feat(p, fs3[0].goalId).note, new RegExp(`again with its epic "Phase 1: Accounts" \\(${i + 1} of 3 features done\\)`));
     }
   }
   assert.deepEqual(sweepFeatureQa().sort(), fs3.map((f) => f.goalId).sort(), 'the epic is finished: all of it runs');

@@ -972,8 +972,20 @@ export function advancePilot(pilotId: string): void {
 type DeliveredListener = (pilotId: string) => void;
 const deliveredListeners: DeliveredListener[] = [];
 export function onFeatureDelivered(fn: DeliveredListener): void { deliveredListeners.push(fn); }
-function featureDelivered(pilotId: string): void {
+/**
+ * QA before testers (lib/qa/delivery-gate.ts): the gate may HOLD a finished feature — it answers
+ * true, and calls releaseDelivery once the feature's QA passed. A hook, as the listeners are.
+ */
+type DeliveryGate = (pilotId: string) => boolean;
+let deliveryGate: DeliveryGate | null = null;
+export function setDeliveryGate(fn: DeliveryGate | null): void { deliveryGate = fn; }
+/** Tell the listeners: the feature is ready for testers. */
+export function releaseDelivery(pilotId: string): void {
   for (const fn of deliveredListeners) { try { fn(pilotId); } catch (err) { console.warn('[goal-pilot] delivered listener:', err); } }
+}
+function featureDelivered(pilotId: string): void {
+  if (deliveryGate?.(pilotId)) return;
+  releaseDelivery(pilotId);
 }
 
 export async function openPrsAndTell(pilotId: string): Promise<void> {
