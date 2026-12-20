@@ -61,8 +61,8 @@ function cartridge(repo: string, type = 'claude'): string {
   io.connect(id);
   return id;
 }
-const ONE_TEST = [{ text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' }];
-const ONE_CHECK = [{ text: 'The settings page explains the export in plain words.', expect: 'A new owner understands it unaided.', verify: 'checklist' }];
+const ONE_TEST = [{ text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true }];
+const ONE_CHECK = [{ text: 'The settings page explains the export in plain words.', expect: 'A new owner understands it unaided.', verify: 'checklist', onScreen: true }];
 
 /** A pilot taken through scope at `size`; a large one's planner proposes `templates`. */
 async function scoped(size: FeatureSize, criteria: unknown[], repo = tmpRepo(), templates = ['CE: Phase 2 — Plan', 'CE: Phase 3 — Implement']) {

@@ -94,7 +94,7 @@ export function CriteriaEditor({ criteria, onChange, meta, defaultVerify, size }
                   )}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {methods.map((m) => (
-                      <button key={m.value} type="button" title={m.hint} onClick={() => set(i, { verify: m.value, ...(m.value === 'command' ? { command: c.command ?? '' } : {}), ...(m.value !== 'test' ? { guard: undefined } : {}) })}
+                      <button key={m.value} type="button" title={m.hint} onClick={() => set(i, { verify: m.value, ...(m.value === 'command' ? { command: c.command ?? '', onScreen: undefined } : {}), ...(m.value !== 'test' ? { guard: undefined } : {}) })}
                         className={`text-[12px] px-2 py-0.5 rounded border ${c.verify === m.value ? 'bg-[rgba(124,108,255,0.2)] border-[#7C6CFF] text-[#E4DFFF]' : 'border-white/10 text-gray-500 hover:text-gray-300'}`}>
                         {m.value === 'test' ? '⚙ ' : m.value === 'command' ? '▶ ' : '☑ '}{m.label}
                       </button>
@@ -105,6 +105,16 @@ export function CriteriaEditor({ criteria, onChange, meta, defaultVerify, size }
                           onChange={(e) => set(i, { guard: e.target.checked || undefined })} />
                         Already works — keep it working
                       </label>
+                    )}
+                    {c.verify !== 'command' && (
+                      <select value={c.onScreen === true ? 'yes' : c.onScreen === false ? 'no' : ''} aria-label={`${criterionId(i)} checkable on screen`}
+                        title="Browser QA checks only what a person can do on a page and then see. Not on screen: proven by the tests or the review, never sent to a browser."
+                        onChange={(e) => set(i, { onScreen: e.target.value === 'yes' ? true : e.target.value === 'no' ? false : undefined })}
+                        className="text-[12px] px-1.5 py-0.5 rounded border border-white/10 bg-transparent text-gray-400 ml-1">
+                        <option value="">On screen? — not said</option>
+                        <option value="yes">On screen — browser QA checks it</option>
+                        <option value="no">Not on screen — no browser check</option>
+                      </select>
                     )}
                     {vague && <span className="text-[12px] text-amber-300/90">A test needs an exact expected result.</span>}
                   </div>

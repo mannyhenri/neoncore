@@ -76,11 +76,45 @@ function connectedIn(repo: string): string {
   return rows.find((r) => r.status !== 'offline')?.id ?? '';
 }
 
-/** Who triages a bug of this Jira project: the cartridge set on the source, else one connected in the project's repo, else in any of the source's repos. */
-export function triageCartridgeOf(source: Pick<TriageSource, 'triageAgentId' | 'repoFor'>, projectKey: string): string {
+/** A Jira label that sends a bug to a repository: the repo's folder name. */
+export interface RepoLabel { label: string; repo: string; project: string }
+
+/** Every label that works — one per repo of every live NeonCore project. */
+export function repoLabels(): RepoLabel[] {
+  const names = new Map(db.prepare(`SELECT id, name FROM projects`).all().map((p) => [(p as { id: string }).id, (p as { name: string }).name]));
+  const seen = new Set<string>();
+  const out: RepoLabel[] = [];
+  for (const c of candidates()) {
+    if (c.name !== path.basename(c.repo) || seen.has(normalizeRepoPath(c.repo))) continue;
+    seen.add(normalizeRepoPath(c.repo));
+    out.push({ label: c.name, repo: c.repo, project: names.get(c.projectId) ?? '' });
+  }
+  return out;
+}
+
+/**
+ * The repositories a bug's Jira labels name. A label is a repo's folder name, or a project's name
+ * (its first repo) — any case or punctuation, with or without `repo:` / `repo-` in front. A label that is
+ * some repo's folder name means that repo only. Every other label says nothing.
+ */
+export function reposOfLabels(labels: readonly string[]): string[] {
+  const all = candidates();
+  const repos = new Map<string, string>();
+  for (const raw of labels) {
+    const label = norm(String(raw).replace(/^\s*repo\s*[:=_-]/i, ''));
+    if (!label) continue;
+    const named = all.filter((c) => norm(c.name) === label);
+    const folders = named.filter((c) => c.name === path.basename(c.repo));
+    for (const c of folders.length ? folders : named) repos.set(normalizeRepoPath(c.repo), c.repo);
+  }
+  return [...repos.values()];
+}
+
+/** Who triages a bug: the cartridge set on the source, else one connected in the bug's repo, else in the Jira project's repo, else in any of the source's repos. */
+export function triageCartridgeOf(source: Pick<TriageSource, 'triageAgentId' | 'repoFor'>, projectKey: string, bugRepo = ''): string {
   if (source.triageAgentId) return source.triageAgentId;
   const own = source.repoFor[projectKey.toUpperCase()];
-  for (const repo of [...(own ? [own] : []), ...Object.values(source.repoFor)]) { const id = connectedIn(repo); if (id) return id; }
+  for (const repo of [...(bugRepo ? [bugRepo] : []), ...(own ? [own] : []), ...Object.values(source.repoFor)]) { const id = connectedIn(repo); if (id) return id; }
   return '';
 }
 
@@ -100,7 +134,7 @@ export async function connectBoard(url: unknown): Promise<BoardConnect> {
     if (repoFor[key]) continue;
     const repo = repoForJiraProject(key, b.boardName);
     if (repo) repoFor[key] = repo;
-    else notes.push(`No repository was matched to Jira project ${key} — none of NeonCore's projects resembles it. Set it in Source settings; until then its bugs are triaged but not fixed.`);
+    else notes.push(`No repository was matched to Jira project ${key} — none of NeonCore's projects resembles it. Label each bug in Jira with its repository's name (${repoLabels().map((l) => l.label).join(', ') || 'no project has a repository yet'}), or set one repository for the whole project in Source settings.`);
   }
 
   const body = { projects: [...(existing?.projects ?? []), ...added], repoFor };
@@ -113,7 +147,7 @@ export async function connectBoard(url: unknown): Promise<BoardConnect> {
   if (!cartridge) {
     notes.push(Object.keys(source.repoFor).length
       ? 'No cartridge is open in its repositories yet — NeonCore uses one as soon as it is; until then bugs wait for a person.'
-      : 'No cartridge can triage until a repository is mapped.');
+      : 'No repository is mapped: each bug goes to the repository its Jira label names, and is triaged by a cartridge open there.');
   }
   return { source, created: !existing, added, notes };
 }

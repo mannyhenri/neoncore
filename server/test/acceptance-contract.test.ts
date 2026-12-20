@@ -89,8 +89,8 @@ function lastPrompt(agentId: string): string {
 }
 
 const TWO_TESTS = [
-  { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' },
-  { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test' },
+  { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true },
+  { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test', onScreen: true },
 ];
 
 /** A pilot through planning, started in `repo` on a live cartridge — stage 0 requested. */
@@ -650,7 +650,7 @@ test('stage 0 waits for its cartridge, and a test writer that goes quiet fails t
 
 test('checklist: the reviewer is independent when it can be, verdicts need evidence, overruling needs a note', async () => {
   const repo = tmpRepo();
-  const criteria = [{ text: 'The guide reads clearly for a new owner.', expect: 'A new owner follows it start to finish unaided.', verify: 'checklist' }];
+  const criteria = [{ text: 'The guide reads clearly for a new owner.', expect: 'A new owner follows it start to finish unaided.', verify: 'checklist', onScreen: true }];
   const { pilotId } = await contractPilot({ repo, criteria, templates: ['Feature Validation'] });
   assert.deepEqual(stagesOf(pilotId).map((s) => s.kind), ['workflow', 'review'], 'no tests → no stage 0');
   const codex = cartridge(repo, { type: 'codex' });
@@ -772,8 +772,8 @@ for (const involvement of ['balanced', 'hands-off', 'hands-on']) for (const b of
 // person) — plus that a guard survives planning → accept → prompts, and that Needs-you says why.
 
 const CHANGE_AND_GUARD = [
-  { text: 'When text is typed before the list arrives, the system shall filter by it once it appears.', expect: 'type "00002" while held → 1 item', verify: 'test' },
-  { text: 'When the box is typed into and emptied before the list arrives, the system shall show every item.', expect: 'type then empty while held → 3 items', verify: 'test', guard: true },
+  { text: 'When text is typed before the list arrives, the system shall filter by it once it appears.', expect: 'type "00002" while held → 1 item', verify: 'test', onScreen: true },
+  { text: 'When the box is typed into and emptied before the list arrives, the system shall show every item.', expect: 'type then empty while held → 3 items', verify: 'test', onScreen: true, guard: true },
 ];
 
 test('guards: kept only on test criteria; the hash of a criterion without one is unchanged; the brief says so', async () => {

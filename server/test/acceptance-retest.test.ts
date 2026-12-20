@@ -52,9 +52,9 @@ function cartridge(repo: string): string {
   return id;
 }
 const CRITERIA = [
-  { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' },
-  { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test' },
-  { text: 'The guide reads clearly for a new owner.', expect: 'A new owner follows it start to finish unaided.', verify: 'checklist' },
+  { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true },
+  { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test', onScreen: true },
+  { text: 'The guide reads clearly for a new owner.', expect: 'A new owner follows it start to finish unaided.', verify: 'checklist', onScreen: true },
 ];
 function writeTest(repo: string, id: string, expected: string) {
   const rel = `acceptance/${id.toLowerCase()}.check.mjs`;

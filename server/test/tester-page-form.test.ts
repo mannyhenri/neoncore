@@ -13,10 +13,17 @@
  *   2 "Ready to try"  gone — a live preview is a card under "What to test", once
  *   3 the build       no "Which build?" — the page sends none (the server works it out)
  *   4 the name        "Feedback/Bug Form"
- *   5 the layout      two columns: what to test + questions left, the form right; the list below both
+ *   5 the layout      two columns: what to test + questions left; the form right, and the list below
+ *                     the form in that same column (2026-12-17: "please put all the feedback and bugs
+ *                     below the right form. And make the component larger to 80-90% of the screen
+ *                     space") — the page takes 88% of a desktop screen, all of a phone's
  *   6 after Send      the form closes and thanks them; "Send another" brings it back, empty
  *   7 everyone's      one list of all feedback: theirs, and the others' with "Me too" and
  *                     "Didn't experience this" — one click each
+ *
+ * 2026-12-19 ("the tester screen gets quickly too busy"): what is under "What to test" became one
+ * row per feature, in groups, each with a feedback box of its own (test/tester-page-rows.test.ts).
+ * All 7 still hold as written; 3 is about THE FORM — it still names no build and no feature.
  */
 import './helpers/isolated-db.ts';
 import { test } from 'node:test';
@@ -87,16 +94,39 @@ test('tester page: the 7 things asked for', async (t) => {
     assert.doesNotMatch(text(), /Send feedback here/);
   });
 
-  await t.test('5 · two columns — what to test left, the form right — and the list below both', () => {
+  await t.test('5 · two columns — what to test left; the form right, with the list below it — on 80–90% of a desktop screen', () => {
     const cols = $('.cols')!;
     assert.equal(cols.children.length, 2);
-    assert.ok(cols.children[0].contains($('#rounds')), 'left: what to test and its questions');
-    assert.match(cols.children[0].textContent!, /Did the skill show up\?/);
-    assert.ok(cols.children[1].contains($('#note')), 'right: the form');
-    assert.ok(!cols.contains($('#feed')), 'the list is not in a column');
-    assert.ok(cols.compareDocumentPosition($('#feed')!) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'the list comes after the columns');
-    assert.match(HTML, /grid-template-columns/);
-    assert.match(HTML, /@media \(max-width:\s*\d+px\)/, 'one column on a phone');
+    const [left, right] = [...cols.children];
+    assert.ok(left.contains($('#rounds')), 'left: what to test and its questions');
+    assert.match(left.textContent!, /Did the skill show up\?/);
+    // THE RIGHT COLUMN, top to bottom: the form (and the thanks that replaces it), then all feedback and bugs.
+    // Set-based: every part of the page that is a form or a list of feedback must be in it, in this order.
+    const FOLLOWING = dom.window.Node.DOCUMENT_POSITION_FOLLOWING;
+    const order = ['#form', '#thanks', '#feed'];
+    for (const sel of order) assert.ok(right.contains($(sel)), `right column holds ${sel}`);
+    for (let i = 1; i < order.length; i++) assert.ok($(order[i - 1])!.compareDocumentPosition($(order[i])!) & FOLLOWING, `${order[i]} comes after ${order[i - 1]}`);
+    const heads = [...right.querySelectorAll('h2')].map((h) => h.textContent);
+    assert.deepEqual(heads, ['Feedback/Bug Form', 'All feedback and bugs'], 'the right column: the form, then the list');
+    assert.deepEqual([...doc.querySelectorAll('h2')].filter((h) => h.textContent === 'All feedback and bugs').length, 1, 'one list, not two');
+    assert.ok(!left.contains($('#feed')), 'the list is not under what to test');
+    assert.equal(doc.querySelectorAll('main > .cols ~ *').length, 0, 'nothing is left below the two columns');
+    assert.equal(right.querySelectorAll('#feed > .card').length, 4, 'every item of feedback is drawn in the right column');
+
+    // THE WIDTH. Every rule that sizes the page's one container (main), and the columns in it.
+    const css = HTML.slice(HTML.indexOf('<style>'), HTML.indexOf('</style>'));
+    const mainRules = [...css.matchAll(/(?:^|[}{\n])\s*main\{([^}]*)\}/g)].map((m) => m[1]);
+    assert.ok(mainRules.length >= 1, 'main is sized');
+    for (const r of mainRules) assert.doesNotMatch(r, /max-width:\s*\d+px/, 'no fixed cap that leaves a desktop screen ~60% used');
+    const vw = mainRules.map((r) => /width:[^;]*?(\d+)vw/.exec(r)).find(Boolean);
+    assert.ok(vw, 'the container is sized from the screen width');
+    assert.ok(Number(vw![1]) >= 80 && Number(vw![1]) <= 90, `80–90% of the screen, got ${vw![1]}vw`);
+    assert.match(mainRules.join(';'), /width:min\(100%,/, 'never wider than a phone screen: full width, the 16px gutter is the padding');
+    assert.match(mainRules.join(';'), /padding:\d+px 16px/, 'the usual gutter');
+    assert.doesNotMatch(css, /position:sticky/, 'a column that holds the whole list scrolls with the page');
+    assert.match(css, /grid-template-columns/);
+    assert.match(css, /@media \(max-width:\s*\d+px\)\{\.cols\{grid-template-columns:minmax\(0,1fr\)\}/, 'one column on a phone');
+    assert.match(css, /\.col,\.stack\{[^}]*min-width:0/, 'columns can shrink: no sideways scroll');
   });
 
   await t.test('6 · Send closes the form and thanks them; "Send another" brings it back', async () => {
@@ -134,4 +164,6 @@ test('tester page: the 7 things asked for', async (t) => {
     const posts = calls.filter((c) => c.method === 'POST' && c.path.startsWith('/issues/')).map((c) => [c.path, c.body!.verdict]);
     assert.deepEqual(posts, [['/issues/grp-1/confirm', 'same'], ['/issues/f%3Afb-2/confirm', 'works']]);
   });
+
+  dom.window.close(); // the page refreshes its list on a timer; left open, the test file never ends
 });

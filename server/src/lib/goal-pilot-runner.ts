@@ -248,6 +248,31 @@ export const PLANNER_SILENT_MS = 3 * 60_000;
 /** The engines whose turn's end is reported (routes/agents.ts turnEnded). */
 export const TURN_END_ENGINES: ReadonlySet<string> = new Set(['claude', 'codex']);
 
+/**
+ * Is this `waiting` cartridge really asking a person something? Every request-silence rule
+ * (`*WentSilent`, here and in qa/, triage/, tester/, design-request) asks it before calling a
+ * cartridge "still at it".
+ *
+ * `waiting` alone is not a question. Claude Code's idle prompt — "Claude is waiting for your
+ * input", a minute after ANY turn ends — sets it too (lib/activity-status.ts), with nothing asked.
+ * Reading that as "asking something" held a QA request whose cartridge had finished without
+ * submitting for an hour, to the hard cap, twice (2026-12-17, gridlight-work: runs e6596c38 and
+ * f358bd3c; test/silence-stale-waiting.test.ts). The queue's rule already (lib/queue-runner.ts
+ * isCartridgeBusy): `waiting` holds a cartridge only when a person owes it an answer — a question
+ * on its row, or a permission still open in the inbox.
+ *
+ * A permission prompt in its own terminal leaves neither, and needs neither: the turn has not
+ * ended, which the turn-end check that follows this one reads. An engine that reports no turn end
+ * has no such check, so for it `waiting` keeps meaning asking.
+ */
+export function waitingOnAPerson(agentId: string | undefined, agent: { status?: string; agent_type?: string } | undefined): boolean {
+  if (!agentId || agent?.status !== 'waiting') return false;
+  if (!TURN_END_ENGINES.has(agent.agent_type || 'claude')) return true;
+  const asked = (db.prepare('SELECT pending_question FROM agents WHERE id = ?').get(agentId) as { pending_question?: string } | undefined)?.pending_question;
+  if ((asked || '').trim()) return true;
+  return !!db.prepare(`SELECT 1 FROM permissions WHERE agent_id = ? AND status = 'pending' LIMIT 1`).get(agentId);
+}
+
 /** Record that `agentId`'s turn ended at `at` — called from turnEnded. */
 export function noteTurnEndedForSilence(agentId: string, at = Date.now()): void {
   db.prepare('UPDATE agents SET turn_ended_at = ? WHERE id = ?').run(new Date(at).toISOString(), agentId);
@@ -271,7 +296,7 @@ export function requestWentSilent(requestId: string, now = Date.now()): boolean 
   if (now - Date.parse(row.dispatched_at) < PLANNER_SILENT_MS) return false;
   const agent = db.prepare('SELECT status, agent_type, turn_ended_at FROM agents WHERE id = ?').get(row.agent_id) as
     { status?: string; agent_type?: string; turn_ended_at?: string } | undefined;
-  if (agent?.status === 'working' || agent?.status === 'waiting') return false;   // still at it, or asking something
+  if (agent?.status === 'working' || waitingOnAPerson(row.agent_id, agent)) return false;   // still at it, or asking something
   if (agent && agent.status !== 'offline' && TURN_END_ENGINES.has(agent.agent_type || 'claude')) {
     const ended = Date.parse(agent.turn_ended_at || '');
     if (!(ended >= Date.parse(row.dispatched_at))) return false;   // its turn has not ended since — mid-tool, not finished

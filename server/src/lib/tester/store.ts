@@ -61,6 +61,8 @@ export interface TesterProject {
   publishKey: string;
   /** Stage 3 — what the hub builds for testers: desktop, phones, simulators (lib/tester/build-settings.ts). */
   builds: BuildSettings;
+  /** Keep "the app today" running for testers: a preview of the main branch that does not expire (previews.ts ensureStanding). */
+  standing: boolean;
 }
 
 function toProject(r: Record<string, unknown>): TesterProject {
@@ -74,6 +76,7 @@ function toProject(r: Record<string, unknown>): TesterProject {
     },
     publishKey: String(r.publish_key ?? ''),
     builds: readBuildSettings(r.build_settings, { kind: r.desktop_kind, baseVersion: r.desktop_base_version, appDir: r.desktop_app_dir }),
+    standing: Number(r.preview_standing) === 1,
   };
 }
 
@@ -144,7 +147,7 @@ export function enableTesting(projectId: string): TesterProject {
   return getTesterProject(projectId)!;
 }
 
-export function updateTesterProject(projectId: string, patch: { origins?: unknown; appUrl?: unknown; plannerAgentId?: unknown; recipe?: unknown; builds?: unknown }): TesterProject {
+export function updateTesterProject(projectId: string, patch: { origins?: unknown; appUrl?: unknown; plannerAgentId?: unknown; recipe?: unknown; builds?: unknown; standing?: unknown }): TesterProject {
   const have = getTesterProject(projectId);
   if (!have) throw new TesterError('testing is not turned on for this project', 404);
   const sets: string[] = []; const vals: unknown[] = [];
@@ -160,6 +163,7 @@ export function updateTesterProject(projectId: string, patch: { origins?: unknow
     sets.push('app_url = ?'); vals.push(u);
   }
   if (patch.plannerAgentId !== undefined) { sets.push('planner_agent_id = ?'); vals.push(String(patch.plannerAgentId ?? '').trim()); }
+  if (patch.standing !== undefined) { sets.push('preview_standing = ?'); vals.push(patch.standing === true ? 1 : 0); }
   if (patch.recipe !== undefined) {
     if (!patch.recipe || typeof patch.recipe !== 'object') throw new TesterError('recipe must be an object');
     const r = patch.recipe as Record<string, unknown>;

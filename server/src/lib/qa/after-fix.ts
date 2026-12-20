@@ -49,7 +49,8 @@ export function qaVerdict(goalId: string): 'passed' | 'failed' | 'error' | 'pend
   const link = db.prepare('SELECT last_run_id, epic_ran_for FROM qa_feature_links WHERE goal_id = ?').get(goalId) as { last_run_id: string; epic_ran_for: string } | undefined;
   if (link?.last_run_id && link.epic_ran_for === ep.finishedAt) {
     const run = getRun(link.last_run_id);
-    if (run) results.push(run.status === 'passed' ? 'passed' : run.status === 'failed' ? 'failed' : run.status === 'cancelled' ? 'error' : 'running');
+    // 'completed': the run found nothing a browser can check — no verdict either way.
+    if (run && run.status !== 'completed') results.push(run.status === 'passed' ? 'passed' : run.status === 'failed' ? 'failed' : run.status === 'cancelled' ? 'error' : 'running');
   }
   if (results.includes('failed')) return 'failed';
   if (results.includes('running') || results.includes('waiting')) return 'pending';

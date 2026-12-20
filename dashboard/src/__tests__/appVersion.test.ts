@@ -7,15 +7,16 @@ import { dirname, resolve } from 'node:path';
  * "Add a version in the bottom-left menu as V2.0 … and update the package.json too" (2026-11-18).
  * The label is DERIVED from the root package.json at build time, so the two cannot disagree.
  * "Please make sure we see the full version on the app" (2026-12-16): V<major>.<minor>.<patch>.
+ * 2.2.0 (2026-12-19): the Agents scene can be drawn in 3D (src/world/three/).
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
 const APP = readFileSync(resolve(HERE, '../App.tsx'), 'utf8');
 
 describe('the release label', () => {
-  it('the app, dashboard and server packages are on 2.1', () => {
+  it('the app, dashboard and server packages are on 2.2', () => {
     for (const p of ['../../../package.json', '../../package.json', '../../../server/package.json']) {
-      expect(JSON.parse(readFileSync(resolve(HERE, p), 'utf8')).version, p).toMatch(/^2\.1\./);
+      expect(JSON.parse(readFileSync(resolve(HERE, p), 'utf8')).version, p).toMatch(/^2\.2\./);
     }
   });
 
@@ -29,6 +30,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.1.4');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.2.0');
   });
 });

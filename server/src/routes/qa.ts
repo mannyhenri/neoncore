@@ -16,9 +16,9 @@ import { askForTargets, listSetups } from '../lib/qa/target-setup.js';
 import { addEvents, coverageOf, recorderKeyMatches, recorderKeyOf, recorderScript, startSession } from '../lib/qa/recorder.js';
 import { evidenceFile, evidenceUrl, runReportHtml } from '../lib/qa/report.js';
 
-import { featureQaReport, runFeatureQa, runEpicQa, startFeatureQa } from '../lib/qa/feature-link.js';
+import { featureQaOf, featureQaReport, markOnScreen, runFeatureQa, runEpicQa, startFeatureQa } from '../lib/qa/feature-link.js';
 import { startEpicQa } from '../lib/qa/epic-acceptance.js';
-import { startDeliveryGate } from '../lib/qa/delivery-gate.js';
+import { settleGate, startDeliveryGate } from '../lib/qa/delivery-gate.js';
 import { latestEpicRun, epicQaRunSummary, soloQaRows } from '../lib/qa/epic-qa-store.js';
 
 startFeatureQa();
@@ -110,6 +110,15 @@ router.post('/requests/:id/submit', handle((req) => {
 // QA follows the feature (lib/qa/feature-link.ts): a feature's criteria are its test, run by itself; the report per project.
 router.get('/features', handle(() => featureQaReport()));
 router.post('/features/:goalId/run', handle((req) => runFeatureQa(id(req, 'goalId'))));
+// What a browser can check, said after scoping: { marks: { "AC-1": true, "AC-2": false, "AC-3": null } }.
+// A feature left with nothing for a browser is not held from its testers any longer.
+router.put('/features/:goalId/on-screen', handle((req) => {
+  const goalId = id(req, 'goalId');
+  const row = markOnScreen(goalId, (req.body?.marks ?? null) as Record<string, boolean | null>);
+  if (row.state !== 'no-criteria') return row;
+  settleGate(goalId);
+  return featureQaOf(goalId);
+}));
 // The whole epic of this feature, now — whenever the person decides (it also runs by itself when the epic is finished).
 router.post('/features/:goalId/run-epic', handle((req) => runEpicQa(id(req, 'goalId'))));
 

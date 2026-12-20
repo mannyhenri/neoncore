@@ -8,6 +8,10 @@
  *
  * What QA cannot work out by itself is said in place: a project with no target (where its app
  * runs), a feature with no criteria yet, a feature nothing has been built for yet.
+ *
+ * A browser checks only what a person can do on a page and then see. Each criterion says whether
+ * it is that (marked when the feature was scoped; it can be said or changed here); one that is not
+ * is listed as "not a browser check" with the reason — not run, not counted, never a failure.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { qaApi as defaultApi, type QaApi } from '../../lib/qaApi';
@@ -30,6 +34,7 @@ const CRITERION: Record<QaCriterionStatus, { mark: string; tone: string; word: s
   failed: { mark: '✕', tone: 'text-ember-300', word: 'failed' },
   running: { mark: '…', tone: 'text-neon-300', word: 'being tested' },
   'not-run': { mark: '·', tone: 'text-gray-500', word: 'not run' },
+  'not-browser': { mark: '–', tone: 'text-gray-500', word: 'not a browser check' },
 };
 /** A feature can be run by hand once it has a test and is not already running. */
 const RUNNABLE: ReadonlySet<QaFeatureState> = new Set(['passed', 'failed', 'error', 'not-run', 'waiting-for-build']);
@@ -45,16 +50,26 @@ function Bar({ passed, total, failed = 0, label }: { passed: number; total: numb
   );
 }
 
-function FeatureRow({ f, busy, onRun, onRunEpic }: { f: QaFeature; busy: boolean; onRun: () => void; onRunEpic: () => void }) {
-  const state = FEATURE_STATE[f.state];
+const MARK = 'rounded border px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50';
+const MARK_ON = 'border-neon-400/60 text-neon-200 bg-neon-500/10';
+const MARK_OFF = 'border-white/10 text-gray-500 hover:text-gray-300';
+
+function FeatureRow({ f, busy, onRun, onRunEpic, onMark }: {
+  f: QaFeature; busy: boolean; onRun: () => void; onRunEpic: () => void;
+  /** Say whether a criterion can be checked on a page; null un-says it. */
+  onMark: (criterionId: string, onScreen: boolean | null) => void;
+}) {
+  // Criteria, and none of them something a page can show: that is not "no criteria yet".
+  const state = f.state === 'no-criteria' && f.criteria.length > 0 ? { ...FEATURE_STATE[f.state], label: 'Nothing a browser can check' } : FEATURE_STATE[f.state];
+  const listed = f.criteria.length > 0;
   const failed = f.criteria.filter((c) => c.status === 'failed').length;
   // Open by default where there is something to look at: a failure, or a run in progress.
   const [open, setOpen] = useState(f.state === 'failed' || f.state === 'running');
   return (
     <li data-qa-feature={f.goalId} data-state={f.state} className="rounded-[12px] border border-white/[0.08] bg-white/[0.02] p-3">
       <div className="flex items-center gap-3 flex-wrap">
-        <button onClick={() => setOpen((v) => !v)} aria-expanded={open} disabled={f.total === 0} className="text-left min-w-0 flex-1 disabled:cursor-default">
-          <span className="block text-[15px] font-semibold text-gray-100 truncate">{f.total > 0 && <span className="text-gray-500 mr-1.5">{open ? '▾' : '▸'}</span>}{f.name}</span>
+        <button onClick={() => setOpen((v) => !v)} aria-expanded={open} disabled={!listed} className="text-left min-w-0 flex-1 disabled:cursor-default">
+          <span className="block text-[15px] font-semibold text-gray-100 truncate">{listed && <span className="text-gray-500 mr-1.5">{open ? '▾' : '▸'}</span>}{f.name}</span>
         </button>
         <span data-qa-feature-state className={`rounded-full border px-2.5 py-0.5 text-[12px] font-semibold whitespace-nowrap ${state.tone}`}>{state.label}</span>
         {f.total > 0 && <span data-qa-feature-count className="font-display text-[16px] font-bold text-gray-100 whitespace-nowrap">{f.passed}/{f.total}</span>}
@@ -74,7 +89,7 @@ function FeatureRow({ f, busy, onRun, onRunEpic }: { f: QaFeature; busy: boolean
         </p>
       )}
       {f.testers && <p data-qa-feature-testers className="text-[13px] text-gray-300 mt-1">Testers: {f.testers}</p>}
-      {open && f.total > 0 && (
+      {open && listed && (
         <ul className="mt-2.5 space-y-2">
           {f.criteria.map((c) => {
             const s = CRITERION[c.status];
@@ -84,7 +99,18 @@ function FeatureRow({ f, busy, onRun, onRunEpic }: { f: QaFeature; busy: boolean
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] text-gray-200"><span className="font-mono text-gray-400 mr-1.5">{c.id}</span>{c.text}</span>
                   {c.expect && <span className="block text-[12px] text-gray-500">Expected: {c.expect}</span>}
-                  {c.error && <span className="block text-[12px] text-ember-300">{c.error}</span>}
+                  {c.error && (c.status === 'not-browser'
+                    ? <span data-qa-criterion-note className="block text-[12px] text-gray-400">Not a browser check — {c.error}</span>
+                    : <span className="block text-[12px] text-ember-300">{c.error}</span>)}
+                  <span className="flex items-center gap-1.5 mt-1">
+                    {([true, false] as const).map((v) => (
+                      <button key={String(v)} type="button" data-qa-on-screen={String(v)} aria-pressed={c.onScreen === v} disabled={busy || f.state === 'running'}
+                        title={v ? 'A person can do it on a page and see the result — browser QA checks it' : 'Proven below the screen (a request, a stub, an internal event) — browser QA does not run it'}
+                        onClick={() => onMark(c.id, c.onScreen === v ? null : v)} className={`${MARK} ${c.onScreen === v ? MARK_ON : MARK_OFF}`}>
+                        {v ? 'On screen' : 'Not on screen'}
+                      </button>
+                    ))}
+                  </span>
                 </span>
                 {c.screenshot && (
                   <a data-qa-shot href={c.screenshot} target="_blank" rel="noreferrer" title={`Screenshot of ${c.id} — open full size`} className="shrink-0">
@@ -132,6 +158,14 @@ export function FeatureQa({ api = defaultApi, tick = 0, pollMs = 8000, onAddTarg
     if (refused) setError(refused);
     setBusy('');
   };
+  const mark = async (goalId: string, criterionId: string, onScreen: boolean | null) => {
+    setBusy(goalId); setError(null);
+    let refused: string | null = null;
+    try { await api.markOnScreen(goalId, { [criterionId]: onScreen }); } catch (e) { refused = (e as Error).message; }
+    await load();
+    if (refused) setError(refused);
+    setBusy('');
+  };
 
   if (projects === undefined) return null;
   const withFeatures = projects.filter((p) => p.features.length > 0);
@@ -141,7 +175,7 @@ export function FeatureQa({ api = defaultApi, tick = 0, pollMs = 8000, onAddTarg
         <QaArt name="module-runner" className="w-12 h-12 shrink-0" />
         <div>
           <h3 className="font-display text-[20px] font-semibold text-gray-100">Features under test</h3>
-          <p className="text-[13px] text-gray-400">A feature’s acceptance criteria are its test. QA runs by itself when a feature is built — testers get it once it passes — again when its epic is finished, and whenever you run it. Nothing to enter.</p>
+          <p className="text-[13px] text-gray-400">A feature’s acceptance criteria are its test. QA runs by itself when a feature is built — testers get it once it passes — again when its epic is finished, and whenever you run it. A browser checks only what a person can do on a page and see; the rest is listed as not a browser check.</p>
         </div>
       </div>
       <ErrorNote error={error} />
@@ -169,7 +203,7 @@ export function FeatureQa({ api = defaultApi, tick = 0, pollMs = 8000, onAddTarg
             </div>
             <div className="mt-2.5"><Bar passed={p.passed} failed={failed} total={p.total} label={`${p.name}: ${p.passed} of ${p.total} criteria passing`} /></div>
             <ul className="mt-3 space-y-2">
-              {p.features.map((f) => <FeatureRow key={`${f.goalId}:${f.state}`} f={f} busy={busy !== ''} onRun={() => void run(f.goalId)} onRunEpic={() => void run(f.goalId, true)} />)}
+              {p.features.map((f) => <FeatureRow key={`${f.goalId}:${f.state}`} f={f} busy={busy !== ''} onRun={() => void run(f.goalId)} onRunEpic={() => void run(f.goalId, true)} onMark={(id, v) => void mark(f.goalId, id, v)} />)}
             </ul>
           </div>
         );

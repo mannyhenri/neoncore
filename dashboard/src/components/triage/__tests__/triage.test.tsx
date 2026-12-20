@@ -1,11 +1,11 @@
 /**
  * THE TRIAGE SECTION — set-based over its registries (docs/plans/bug-triage.md):
  *   every tab (TRIAGE_TABS) renders a loading state, an empty state and a populated state;
- *   every board column (the contract's stages, then the resting columns) renders, and every issue
- *   lands in exactly one column for every state it can be in;
+ *   the board's six columns render, and every issue lands in exactly one of them for every stage
+ *   and state it can be in;
  *   every art slot (TRIAGE_ART) falls back to its Night Glass stand-in when the image is missing;
  *   the source form takes the Jira login as ENV NAMES only — never a token or value field;
- *   the pause switch PUTs /api/triage/settings; Retry / Hand over / Reopen POST their endpoints.
+ *   the pause switch PUTs /api/triage/settings; Retry / Hand over / Reopen / Close / Approve & merge POST their endpoints.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
@@ -14,7 +14,7 @@ vi.mock('../../../hooks/useSocket', () => ({ useSocket: () => ({ connected: true
 
 import { TriagePage, TRIAGE_TABS, type TriageTabKey } from '../TriagePage';
 import { TRIAGE_ART, TRIAGE_ART_NAMES, TriageArt } from '../art';
-import { TRIAGE_STAGES, TRIAGE_REST_COLUMNS, TRIAGE_COLUMN_KEYS, columnFor } from '../stages';
+import { TRIAGE_STAGES, TRIAGE_BOARD_COLUMNS, TRIAGE_COLUMN_KEYS, columnFor } from '../stages';
 import { SourceSettings, blankSource } from '../SourceSettings';
 import { triageApi, type TriageApi } from '../../../lib/triageApi';
 import { TRIAGE_ISSUE_STATES, type TriageIssue, type TriageIssueDetail, type TriageMetrics, type TriageSource, type TriageStage } from '../types';
@@ -29,7 +29,7 @@ const SOURCE: TriageSource = {
 };
 const ISSUE: TriageIssue = {
   id: 'i1', sourceId: 's1', jiraKey: 'DEMO-1', jiraUrl: 'http://localhost:4071/browse/DEMO-1', summary: 'Total is wrong on the invoice',
-  reporter: 'Ana', stage: 'reproduce', state: 'working', outcome: 'plausible', labels: ['ai-triaged'], prUrl: '',
+  reporter: 'Ana', stage: 'reproduce', state: 'working', outcome: 'plausible', labels: ['ai-triaged'], project: 'Demo Shop', repo: '/tmp/demo', prUrl: '',
   reportedAt: '2026-11-21T10:00:00Z', updatedAt: '2026-11-21T10:05:00Z', firstResponseAt: '2026-11-21T10:01:00Z', agentMinutes: 0.42, dispatches: 3,
 };
 const DETAIL: TriageIssueDetail = {
@@ -110,30 +110,49 @@ describe('every Triage tab', () => {
 });
 
 describe('the board', () => {
-  const STAGES: readonly TriageStage[] = ['intake', 'triage', 'code_check', 'reproduce', 'fix', 'pull_request', 'follow_up'];
+  // SIX COLUMNS (the owner, 2026-12-17: "way too many columns … everything in between is overkill").
+  // SCOPE — every stage (8) × every state (11) = 88 cases; each lands in exactly one of the six.
+  const STAGES: readonly TriageStage[] = ['intake', 'triage', 'code_check', 'reproduce', 'fix', 'pull_request', 'follow_up', 'done'];
+  const SIX = ['triage', 'reproduce', 'in_progress', 'follow_up', 'ready_to_approve', 'resolved'];
 
-  it('has a column for every stage of the contract, in order, then the resting columns', () => {
-    expect(TRIAGE_STAGES.map((s) => s.key)).toEqual(STAGES);
-    expect(TRIAGE_COLUMN_KEYS).toEqual([...STAGES, ...TRIAGE_REST_COLUMNS.map((c) => c.key)]);
+  it('has exactly the six columns, in the owner\'s order, with his words', () => {
+    expect(TRIAGE_COLUMN_KEYS).toEqual(SIX);
+    expect(TRIAGE_BOARD_COLUMNS.map((c) => c.label)).toEqual(['Triage', 'Reproduce', 'In progress', 'Follow up', 'Ready to approve', 'Fixed / released']);
   });
 
-  it('renders every column', async () => {
+  it('renders the six columns and no other, and the project each bug belongs to on its card', async () => {
     const { container } = await openTab(fakeApi(true), 'board');
-    await waitFor(() => expect(container.querySelector('[data-triage-board]')).not.toBeNull());
-    for (const key of TRIAGE_COLUMN_KEYS) expect(container.querySelector(`[data-triage-column="${key}"]`), key).not.toBeNull();
+    await waitFor(() => expect(container.querySelector('[data-triage-issue="i1"]')).not.toBeNull());
+    expect([...container.querySelectorAll('[data-triage-column]')].map((c) => c.getAttribute('data-triage-column'))).toEqual(SIX);
+    expect(container.querySelector('[data-triage-issue="i1"] [data-triage-project]')!.textContent).toBe('Demo Shop');
   });
 
-  for (const stage of [...STAGES, 'done' as const]) {
+  it('the scope is 88 cases', () => expect(STAGES.length * TRIAGE_ISSUE_STATES.length).toBe(88));
+
+  /** The owner's rule, written out independently of columnFor. */
+  const expected = (stage: TriageStage, state: string): string => {
+    if (state === 'fixed' || state === 'released' || state === 'closed' || stage === 'done') return 'resolved';   // closed by the owner: finished too
+    if (state === 'waiting_review') return 'ready_to_approve';                                  // ready for his approval
+    if (['handed_over', 'error', 'labelled', 'waiting_reporter'].includes(state)) return 'follow_up';   // a person must act
+    if (['intake', 'triage', 'code_check'].includes(stage)) return 'triage';
+    if (stage === 'reproduce') return 'reproduce';
+    return 'in_progress';                                                                        // fix, pull request, a review round
+  };
+  for (const stage of STAGES) {
     for (const state of TRIAGE_ISSUE_STATES) {
-      it(`a ${state} issue at ${stage} lands in exactly one known column`, () => {
-        const col = columnFor({ stage, state });
-        expect(TRIAGE_COLUMN_KEYS).toContain(col);
-        if (state === 'waiting_reporter' || state === 'labelled' || state === 'handed_over') expect(col).toBe(state);
-        else if (state === 'fixed' || state === 'released' || stage === 'done') expect(col).toBe('resolved');
-        else expect(col).toBe(stage);
+      it(`a ${state} issue at ${stage} lands in ${expected(stage, state)}`, () => {
+        expect(columnFor({ stage, state })).toBe(expected(stage, state));
       });
     }
   }
+
+  it('Follow up holds only what a person must act on; Ready to approve only what waits for approval', () => {
+    for (const stage of STAGES) for (const state of TRIAGE_ISSUE_STATES) {
+      const col = columnFor({ stage, state });
+      if (col === 'ready_to_approve') expect(state).toBe('waiting_review');
+      if (col === 'follow_up') expect(['handed_over', 'error', 'labelled', 'waiting_reporter']).toContain(state);
+    }
+  });
 });
 
 describe('every art slot', () => {
@@ -381,14 +400,14 @@ describe('connecting a Jira board is pasting its link', () => {
 });
 
 /** A fetch that answers the section's reads, and records every call. */
-function fakeFetch() {
+function fakeFetch(detail: Record<string, unknown> = { state: 'labelled' }) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     const method = (init as RequestInit | undefined)?.method ?? 'GET';
     const body = url.endsWith('/sources') ? [SOURCE]
       : url.includes('/settings') ? (method === 'PUT' ? { paused: true, dailyDispatchCap: 100 } : { paused: false, dailyDispatchCap: 100 })
       : url.includes('/issues?') ? [ISSUE]
-      : /\/issues\/i1$/.test(url) ? { ...DETAIL, state: 'labelled' }
+      : /\/issues\/i1$/.test(url) ? { ...DETAIL, ...detail }
       : url.includes('/metrics') ? METRICS
       : { ok: true };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -411,8 +430,8 @@ describe('the pause switch', () => {
   });
 });
 
-describe('Retry / Hand over / Reopen', () => {
-  for (const [action, path] of [['Retry', '/api/triage/issues/i1/retry'], ['Hand over', '/api/triage/issues/i1/handover'], ['Reopen', '/api/triage/issues/i1/reopen']] as const) {
+describe('Retry / Hand over / Reopen / Close', () => {
+  for (const [action, path] of [['Retry', '/api/triage/issues/i1/retry'], ['Hand over', '/api/triage/issues/i1/handover'], ['Reopen', '/api/triage/issues/i1/reopen'], ['Close', '/api/triage/issues/i1/close']] as const) {
     it(`${action} posts ${path}`, async () => {
       const fetchMock = fakeFetch();
       await openTab(triageApi, 'issue');
@@ -424,6 +443,38 @@ describe('Retry / Hand over / Reopen', () => {
         expect(call, `no ${path}`).toBeTruthy();
         expect((call![1] as RequestInit).method).toBe('POST');
       });
+    });
+  }
+});
+
+describe('Approve & merge — the owner approves a fix in NeonCore', () => {
+  const PR = 'https://github.com/acme/demo/pull/7';
+  it('a fix waiting for review with a pull request: the button posts /api/triage/issues/i1/approve', async () => {
+    const fetchMock = fakeFetch({ stage: 'follow_up', state: 'waiting_review', prUrl: PR });
+    await openTab(triageApi, 'issue');
+    const btn = await screen.findByRole('button', { name: 'Approve & merge' });
+    await waitFor(() => expect(btn.hasAttribute('disabled')).toBe(false));
+    await act(async () => { fireEvent.click(btn); });
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/triage/issues/i1/approve');
+      expect(call, 'no /api/triage/issues/i1/approve').toBeTruthy();
+      expect((call![1] as RequestInit).method).toBe('POST');
+    });
+  });
+  // Every other case: nothing to approve, so no button.
+  const NOT: [string, Record<string, unknown>][] = [
+    ['waiting for review with no pull request', { stage: 'follow_up', state: 'waiting_review', prUrl: '' }],
+    ['still being fixed', { stage: 'fix', state: 'working', prUrl: '' }],
+    ['already merged', { stage: 'follow_up', state: 'fixed', prUrl: PR }],
+    ['handed over', { stage: 'fix', state: 'handed_over', prUrl: PR }],
+    ['labelled', { state: 'labelled' }],
+  ];
+  for (const [name, detail] of NOT) {
+    it(`${name}: no Approve button`, async () => {
+      fakeFetch(detail);
+      await openTab(triageApi, 'issue');
+      await screen.findByRole('button', { name: 'Retry' });
+      expect(screen.queryByRole('button', { name: 'Approve & merge' })).toBeNull();
     });
   }
 });
@@ -448,6 +499,8 @@ describe('the server\'s own shapes (server/src/lib/triage) are read correctly', 
     const { normIssue, normSettings, normMetrics } = await import('../../../lib/triageApi');
     const i = normIssue({ id: '1', sourceId: 's', issueKey: 'DEMO-1', reporterName: 'Ana', jiraCreatedAt: '2026-11-21T09:00:00Z', firstCommentAt: '2026-11-21T09:01:00Z', agentMinutes: 12, dispatches: 2, jiraUrl: 'http://jira/browse/DEMO-1', stage: 'fix', state: 'working' } as never);
     expect([i.jiraKey, i.reporter, i.reportedAt, i.firstResponseAt, i.agentMinutes, i.jiraUrl]).toEqual(['DEMO-1', 'Ana', '2026-11-21T09:00:00Z', '2026-11-21T09:01:00Z', 12, 'http://jira/browse/DEMO-1']);
+    expect([i.project, i.repo]).toEqual(['', '']);
+    expect(normIssue({ project: 'Gridlight AI', repo: '/code/gridlight' } as never)).toMatchObject({ project: 'Gridlight AI', repo: '/code/gridlight' });
     expect(normSettings({ paused: true, dailyDispatchCap: 100, dispatchesToday: 7 } as never)).toEqual({ paused: true, dailyDispatchCap: 100, dispatchesToday: 7 });
     const m = normMetrics({ issues: 4, triagedWithoutHumans: 0.75, minutesToFirstResponse: 2, minutesToRelease: 180, agentMinutesPerIssue: 9, mergedWithoutRework: null, falseNotABug: 0 } as never);
     expect([m.triagedNoHuman, m.firstResponseMinutes, m.fixReleasedHours, m.agentMinutesPerIssue]).toEqual([0.75, 2, 3, 9]);

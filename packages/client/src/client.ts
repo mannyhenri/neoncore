@@ -778,7 +778,7 @@ export function createClient(config: ClientConfig = {}) {
   /** THE ONLY path from the planner's proposal to the goal. */
   acceptGoalPilotPlan: (id: string, data: {
     brief: Partial<import('./types').PilotBrief>; stages: Partial<import('./types').PilotProposedStage>[];
-    criteria?: { text: string; expect: string; verify: import('./types').VerifyMethod }[];
+    criteria?: { text: string; expect: string; verify: import('./types').VerifyMethod; onScreen?: boolean }[];
   }) =>
     request<import('./types').GoalPilot>(`/goal-pilots/${id}/accept-plan`, { method: 'POST', body: JSON.stringify(data) }),
   /** One tap: accept the plan as proposed and start it in the feature's (or its project's) repos. */

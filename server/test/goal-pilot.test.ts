@@ -137,7 +137,7 @@ const BRIEF = {
  * workflows plus the independent review at the end — no stage 0. The test-criterion contract (stage 0,
  * locked tests, checks after every stage) has its own suite: acceptance-contract.test.ts.
  */
-const CRITERIA = [{ text: 'When an owner saves an expense, the system shall list it under its month.', expect: 'Saving 12.50 dated 2024-03-05 → it is listed under March 2024.', verify: 'checklist' }];
+const CRITERIA = [{ text: 'When an owner saves an expense, the system shall list it under its month.', expect: 'Saving 12.50 dated 2024-03-05 → it is listed under March 2024.', verify: 'checklist', onScreen: true }];
 const COMPLETE = { status: 'complete', brief: BRIEF, criteria: CRITERIA };
 
 /** Finish the independent review stage: the reviewer's verdict, then the person's confirmation. */

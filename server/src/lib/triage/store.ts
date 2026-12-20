@@ -110,7 +110,7 @@ export function markPolled(id: string, at: string, serviceAccountId?: string): v
 
 function toIssue(r: Record<string, unknown>): TriageIssue {
   return {
-    id: String(r.id), sourceId: String(r.source_id), origin: r.origin === 'qa' ? 'qa' : 'jira', issueKey: String(r.issue_key),
+    id: String(r.id), sourceId: String(r.source_id), origin: r.origin === 'qa' ? 'qa' : r.origin === 'email' ? 'email' : 'jira', issueKey: String(r.issue_key),
     projectKey: String(r.project_key ?? ''), summary: String(r.summary ?? ''), description: String(r.description ?? ''),
     reporterId: String(r.reporter_id ?? ''), reporterName: String(r.reporter_name ?? ''), jiraCreatedAt: (r.jira_created_at as string | null) ?? null,
     stage: String(r.stage) as Stage, state: String(r.state) as IssueState, outcome: String(r.outcome ?? ''),
@@ -140,7 +140,7 @@ export function listIssues(filter: { sourceId?: string; state?: string } = {}): 
 }
 
 export function createIssue(input: {
-  sourceId: string; origin?: 'jira' | 'qa'; issueKey: string; projectKey: string; summary: string; description: string;
+  sourceId: string; origin?: 'jira' | 'qa' | 'email'; issueKey: string; projectKey: string; summary: string; description: string;
   reporterId: string; reporterName: string; jiraCreatedAt?: string | null;
 }): TriageIssue {
   const id = randomUUID(); const now = nowIso();

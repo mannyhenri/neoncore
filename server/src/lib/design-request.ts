@@ -23,7 +23,7 @@ import path from 'path';
 import db from '../db.js';
 import { sendCommandToAgent, noChannel } from './send-command.js';
 import { isCartridgeBusy } from './queue-runner.js';
-import { PLANNER_SILENT_MS, TURN_END_ENGINES } from './goal-pilot-runner.js';
+import { PLANNER_SILENT_MS, TURN_END_ENGINES, waitingOnAPerson } from './goal-pilot-runner.js';
 import { getServerBaseUrl, AUTH_CURL_HEADER } from './server-url.js';
 import { getDesignSystem, appendRound, DesignSystemError, LIMITS } from './design-system.js';
 
@@ -287,7 +287,7 @@ export function designRequestWentSilent(req: DesignRequest, now = Date.now()): b
   const agent = db.prepare('SELECT status, agent_type, turn_ended_at FROM agents WHERE id = ?').get(req.agentId) as
     { status?: string; agent_type?: string; turn_ended_at?: string } | undefined;
   // background: its turn paused on its own running work — not silent (lib/background-tasks.ts).
-  if (agent?.status === 'working' || agent?.status === 'waiting' || agent?.status === 'background') return false;
+  if (agent?.status === 'working' || waitingOnAPerson(req.agentId, agent) || agent?.status === 'background') return false;
   if (agent && agent.status !== 'offline' && TURN_END_ENGINES.has(agent.agent_type || 'claude')) {
     const ended = Date.parse(agent.turn_ended_at || '');
     if (!(ended >= Date.parse(req.dispatchedAt))) return false;

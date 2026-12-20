@@ -1,6 +1,6 @@
 {
   "name": "@neoncore/server",
-  "version": "2.1.4",
+  "version": "2.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -15,6 +15,9 @@
     "better-sqlite3": "^11.7.0",
     "cors": "^2.8.5",
     "express": "^4.21.0",
+    "imapflow": "^2.15.0",
+    "mailparser": "^3.15.5",
+    "nodemailer": "^10.6.7",
     "socket.io": "^4.8.0",
     "uuid": "^14.0.0"
   },
@@ -22,7 +25,9 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
+    "@types/mailparser": "^3.9.0",
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   }

@@ -11,14 +11,16 @@ import {
   createSource, deleteSource, getIssue, getSettings, getSource, listIssues, listSources, eventsOf, updateSettings, updateSource,
 } from '../lib/triage/store.js';
 import {
-  fromQaFinding, handleWebhook, manualHandOver, markReleased, pollSource, reopenIssue, retryIssue, submitTriageResult, verifyWebhook,
+  approveIssue, closeIssue, fromQaFinding, handleWebhook, manualHandOver, markReleased, pollSource, reopenIssue, retryIssue, submitTriageResult, verifyWebhook,
 } from '../lib/triage/engine.js';
 import { dispatchedToday, requestsOf } from '../lib/triage/dispatch.js';
 import { triageMetrics } from '../lib/triage/metrics.js';
 import { lookupBoard } from '../lib/triage/board.js';
-import { connectBoard } from '../lib/triage/connect.js';
+import { connectBoard, repoLabels } from '../lib/triage/connect.js';
+import { projectForRepo } from '../lib/triage/backlog.js';
 import { asyncRoute } from '../lib/async-route.js';
 
+import { mailStatus, pollMailbox } from '../lib/mail/intake.js';
 const router = Router();
 
 function handle(fn: (req: Request, res: Response) => unknown) {
@@ -44,8 +46,15 @@ router.post('/sources/from-board', handle((req) => connectBoard(req.body?.url)))
 router.get('/sources/:id', handle((req) => { const s = getSource(id(req)); if (!s) throw new TriageError('source not found', 404); return s; }));
 router.put('/sources/:id', handle((req) => updateSource(id(req), req.body ?? {})));
 router.delete('/sources/:id', handle((req) => { deleteSource(id(req)); return { ok: true }; }));
-router.post('/sources/:id/poll', handle((req) => pollSource(id(req))));
+// the mailbox's source has no Jira to ask: "check now" visits the mailbox
+const checkMailbox = () => pollMailbox().then((v) => {
+  if (v.error) throw new TriageError(v.error, 502);
+  return { seen: v.seen, new: v.bugs };
+});
+router.post('/sources/:id/poll', handle((req) => (id(req) === mailStatus().sourceId ? checkMailbox() : pollSource(id(req)))));
 // a pasted Jira board link → the site and projects that fill the source form
+/** The Jira labels that send a bug to a repository (one per repo of every live project). */
+router.get('/repo-labels', handle(() => repoLabels()));
 router.post('/board-lookup', handle((req) => lookupBoard(req.body?.url, req.body?.authEnv)));
 
 // issues
@@ -57,8 +66,11 @@ router.get('/issues/:id', handle((req) => {
 }));
 router.post('/issues/:id/retry', handle((req) => retryIssue(id(req))));
 router.post('/issues/:id/handover', handle((req) => manualHandOver(id(req), String(req.body?.reason ?? ''))));
+router.post('/issues/:id/close', handle((req) => closeIssue(id(req), String(req.body?.reason ?? ''))));
 router.post('/issues/:id/reopen', handle((req) => reopenIssue(id(req))));
 router.post('/issues/:id/released', handle((req) => markReleased(id(req))));
+/** The owner approves the fix: the pull request is merged and the bug's branch deleted. */
+router.post('/issues/:id/approve', handle((req) => approveIssue(id(req))));
 
 // switches, metrics
 router.get('/settings', handle(() => ({ ...getSettings(), dispatchesToday: dispatchedToday() })));
@@ -94,8 +106,16 @@ export async function triageWebhook(req: Request, res: Response): Promise<void> 
   }
 }
 
-/** The issue's page in Jira, for a client to link to ('' for an issue that did not come from Jira). */
-function withJiraUrl<T extends { sourceId: string; issueKey: string; origin: string }>(issue: T): T & { jiraUrl: string } {
+/**
+ * An issue as a client reads it: its page in Jira ('' for an issue that did not come from Jira), and
+ * the NeonCore project and repository it belongs to ('' until a label or a mapping says).
+ */
+function withJiraUrl<T extends { sourceId: string; issueKey: string; origin: string; repoPath: string; findings: Record<string, unknown> }>(issue: T): T & { jiraUrl: string; project: string; repo: string } {
   const base = issue.origin === 'jira' ? getSource(issue.sourceId)?.jiraBaseUrl ?? '' : '';
-  return { ...issue, jiraUrl: base ? `${base.replace(/\/+$/, '')}/browse/${encodeURIComponent(issue.issueKey)}` : '' };
+  const route = (issue.findings.route ?? {}) as { repo?: string; project?: string };
+  const repo = String(route.repo ?? issue.repoPath ?? '');
+  return {
+    ...issue, repo, project: String(route.project ?? (repo ? projectForRepo(repo)?.name ?? '' : '')),
+    jiraUrl: base ? `${base.replace(/\/+$/, '')}/browse/${encodeURIComponent(issue.issueKey)}` : '',
+  };
 }

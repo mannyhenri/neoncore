@@ -1,7 +1,7 @@
 /**
  * ASKING A CARTRIDGE — triage, code-check, reproduce and fix requests. Mirrors lib/qa/dispatch.ts
- * and the Goal Pilot: a busy cartridge is not typed into (the request waits, `queued`), a worktree
- * cartridge that has not registered yet is waited for, and a request fails when its cartridge
+ * and the Goal Pilot: a busy cartridge is not typed into (the request waits, `queued`), the
+ * repository's cartridge is looked up when the request can go, and a request fails when its cartridge
  * finished without submitting — the SAME turn-end rule as requestWentSilent — or ran past budget.
  * Nothing is sent while the pause switch is on or the daily cap is reached.
  */
@@ -10,9 +10,9 @@ import db from '../../db.js';
 import { sendCommandToAgent, noChannel } from '../send-command.js';
 import { isCartridgeBusy } from '../queue-runner.js';
 import { cartridgeExists } from '../cartridge-exists.js';
-import { PLANNER_SILENT_MS, TURN_END_ENGINES } from '../goal-pilot-runner.js';
+import { PLANNER_SILENT_MS, TURN_END_ENGINES, waitingOnAPerson } from '../goal-pilot-runner.js';
 import { getSettings, nowIso } from './store.js';
-import type { AgentStage } from './types.js';
+import { AGENT_STAGES, type AgentStage } from './types.js';
 import { sandbox } from './sandbox.js';
 
 export interface TriageRequest {
@@ -84,7 +84,7 @@ export function dispatchBlocked(): string | null {
 
 /**
  * Create and send (or queue) a request: to `agentId`, or to the cartridge that registers for
- * `resolvePath` (a worktree just launched). It is queued while the cartridge is busy, not yet
+ * `resolvePath` (the bug's repository folder). It is queued while the cartridge is busy, not yet
  * registered, or dispatch is blocked (paused / daily cap).
  */
 export function dispatchRequest(input: { issueId: string; stage: AgentStage; agentId?: string; resolvePath?: string; resolveType?: string; prompt: (requestId: string) => string }): TriageRequest {
@@ -114,7 +114,7 @@ function tryDeliver(id: string): boolean {
   let agentId = req.agentId;
   if (!agentId && req.resolvePath) {
     agentId = sandbox().agentFor(req.resolvePath, req.resolveType) ?? '';
-    if (!agentId) return false;   // the worktree's cartridge has not registered yet
+    if (!agentId) return false;   // no cartridge is open in the repository folder (yet)
     db.prepare('UPDATE triage_requests SET agent_id = ? WHERE id = ?').run(agentId, id);
   }
   if (!agentId || !cartridgeExists(agentId)) { failRequest(id, 'no cartridge for this request — set the triage cartridge in the source settings'); return false; }
@@ -134,7 +134,7 @@ export function triageRequestWentSilent(req: TriageRequest, now = Date.now()): b
   const agent = db.prepare('SELECT status, agent_type, turn_ended_at FROM agents WHERE id = ?').get(req.agentId) as
     { status?: string; agent_type?: string; turn_ended_at?: string } | undefined;
   // background: its turn paused on its own running work — not silent (lib/background-tasks.ts).
-  if (agent?.status === 'working' || agent?.status === 'waiting' || agent?.status === 'background') return false;
+  if (agent?.status === 'working' || waitingOnAPerson(req.agentId, agent) || agent?.status === 'background') return false;
   if (agent && agent.status !== 'offline' && TURN_END_ENGINES.has(agent.agent_type || 'claude')) {
     const ended = Date.parse(agent.turn_ended_at || '');
     if (!(ended >= Date.parse(req.dispatchedAt))) return false;
@@ -144,16 +144,19 @@ export function triageRequestWentSilent(req: TriageRequest, now = Date.now()): b
   return true;
 }
 
-/** How long a worktree cartridge may take to register before its request fails. */
+/** How long a request waits for a cartridge to be open in the repository folder before it fails. */
 export const LAUNCH_WAIT_MS = 10 * 60_000;
 
-/** One pass: deliver what may go; fail silent, never-launched or over-budget requests. */
+/** One pass: deliver what may go; fail silent, cartridge-less or over-budget requests. */
 export function sweepTriageRequests(now = Date.now(), budgetMinutesOf: (req: TriageRequest) => number = () => 90): void {
-  const pending = (db.prepare(`SELECT * FROM triage_requests WHERE status = 'pending'`).all() as Record<string, unknown>[]).map(toRequest);
+  // The bug furthest along goes first: a cartridge takes one request at a time, and a bug at its
+  // fix must not wait behind every bug still to be triaged. Then the oldest.
+  const pending = (db.prepare(`SELECT * FROM triage_requests WHERE status = 'pending' ORDER BY created_at, rowid`).all() as Record<string, unknown>[]).map(toRequest)
+    .sort((x, y) => AGENT_STAGES.indexOf(y.stage) - AGENT_STAGES.indexOf(x.stage));
   for (const req of pending) {
     if (req.queued) {
       if (!tryDeliver(req.id) && req.resolvePath && !req.agentId && now - Date.parse(req.createdAt) > LAUNCH_WAIT_MS && !dispatchBlocked()) {
-        failRequest(req.id, 'the issue\'s cartridge never came online in its worktree');
+        failRequest(req.id, 'no cartridge came online in the repository folder');
       }
       continue;
     }

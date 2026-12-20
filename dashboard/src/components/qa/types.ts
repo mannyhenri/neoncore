@@ -59,11 +59,13 @@ export type QaTestSource = 'manual' | 'explorer' | 'recorder' | 'feature';
 export const QA_TEST_SOURCES: readonly QaTestSource[] = ['manual', 'explorer', 'recorder', 'feature'];
 
 /** QA per feature (server lib/qa/feature-link.ts): a feature's criteria are its test, run by itself. */
-export type QaCriterionStatus = 'passed' | 'failed' | 'running' | 'not-run';
+// 'not-browser': nothing a page can show — marked so when scoped, or found so by the QA cartridge. Not run, not counted.
+export type QaCriterionStatus = 'passed' | 'failed' | 'running' | 'not-run' | 'not-browser';
 export type QaFeatureState = 'no-target' | 'no-criteria' | 'waiting-for-build' | 'not-run' | 'running' | 'passed' | 'failed' | 'error';
 export interface QaFeature {
   goalId: string; name: string; phase: string; state: QaFeatureState; note: string;
-  criteria: { id: string; text: string; expect: string; status: QaCriterionStatus; error: string; screenshot: string }[];
+  /** `onScreen`: what the contract says (null: nobody has said). For 'not-browser', `error` is the reason. `total` counts only what a browser checks. */
+  criteria: { id: string; text: string; expect: string; status: QaCriterionStatus; error: string; screenshot: string; onScreen: boolean | null }[];
   passed: number; total: number; runId: string; runAt: string; repaired: boolean; reportUrl: string;
   /** Its epic and how far it is; QA runs again by itself when it is finished. Empty id: in no epic. */
   epic?: { id: string; name: string; done: number; total: number };
@@ -107,7 +109,7 @@ export interface QaRun {
   goal?: string;
 }
 
-export interface QaStep { index: number; sentence: string; status: 'passed' | 'failed' | 'skipped'; error?: string; screenshot?: string }
+export interface QaStep { index: number; sentence: string; status: 'passed' | 'failed' | 'skipped'; error?: string; screenshot?: string; /** Why no page can do it: not run, not a failure. */ notBrowser?: string }
 
 export interface QaEvidence {
   screenshots: string[];

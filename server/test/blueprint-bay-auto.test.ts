@@ -59,8 +59,8 @@ function cartridge(repo: string, type = 'claude'): string {
   io.connect(id);
   return id;
 }
-const ONE_TEST = [{ text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' }];
-const ONE_CHECK = [{ text: 'The settings page explains the export in plain words.', expect: 'A new owner understands it unaided.', verify: 'checklist' }];
+const ONE_TEST = [{ text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true }];
+const ONE_CHECK = [{ text: 'The settings page explains the export in plain words.', expect: 'A new owner understands it unaided.', verify: 'checklist', onScreen: true }];
 
 
 const sent: { agent: string; prompt: string }[] = [];
@@ -72,7 +72,7 @@ async function scope(size: FeatureSize, screen: unknown) {
   const c = await post('/api/goal-pilots', { intake: { goal: `Invoices ${++n}`, context: 'c', workType: 'feature', done: 'd', size, involvement: 'hands-on' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
-  const result: Record<string, unknown> = { status: 'complete', size, brief: { summary: 'Export invoices.' }, criteria: [{ text: 'When an owner exports, the system shall download a CSV.', expect: 'export → csv', verify: 'checklist' }] };
+  const result: Record<string, unknown> = { status: 'complete', size, brief: { summary: 'Export invoices.' }, criteria: [{ text: 'When an owner exports, the system shall download a CSV.', expect: 'export → csv', verify: 'checklist', onScreen: true }] };
   if (screen !== undefined) result.screen = screen;
   const s = await post(`/api/goal-pilots/requests/${getPilot(pilotId)!.currentRequestId}/submit`, { result });
   assert.equal(s.status, 200, JSON.stringify(s.json));
@@ -80,7 +80,7 @@ async function scope(size: FeatureSize, screen: unknown) {
 }
 
 test('the scope says whether there is a screen; the planner is asked for it', () => {
-  const crit = [{ text: 'When x, the system shall y.', expect: 'x → y', verify: 'checklist' }];
+  const crit = [{ text: 'When x, the system shall y.', expect: 'x → y', verify: 'checklist', onScreen: true }];
   assert.equal(normalizeScopeResult({ status: 'complete', screen: true, brief: { summary: 's' }, criteria: crit }).value?.status === 'complete'
     && (normalizeScopeResult({ status: 'complete', screen: true, brief: { summary: 's' }, criteria: crit }).value as { brief: { screen?: boolean } }).brief.screen, true);
   const none = normalizeScopeResult({ status: 'complete', brief: { summary: 's' }, criteria: crit });

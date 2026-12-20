@@ -176,11 +176,17 @@ test('building the same feature again replaces its preview and starts its data f
   fs.appendFileSync(path.join(LAPTOP_CLONE, 'server.js'), '// v2\n');
   git(LAPTOP_CLONE, 'commit', '-q', '-am', 'v2'); git(LAPTOP_CLONE, 'push', '-q', 'origin', 'feature/gallery-search');
   await deliverPreview({ projectId: LAPTOP_PROJECT, goalId: 'g-laptop', featureName: 'Gallery search', changes: 'v2', repos: [{ repoPath: LAPTOP_CLONE, branch: 'feature/gallery-search' }] });
+  // While the new build is under way the one testers have stays up (tester-preview-keeps-serving.test.ts) …
+  const during = listPreviews(HUB_PROJECT);
+  assert.deepEqual(during.map((p) => p.status).sort(), ['live', 'starting']);
+  assert.equal(getPreview(previewId)!.status, 'live');
+  const next = during.find((p) => p.id !== previewId)!;
+  await previewSettled(next.id);
+  // … and is replaced the moment the new one is live.
   const live = listPreviews(HUB_PROJECT);
   assert.equal(live.length, 1, 'one preview per feature');
-  assert.notEqual(live[0].id, previewId);
+  assert.equal(live[0].id, next.id);
   assert.equal(getPreview(previewId)!.status, 'stopped');
-  await previewSettled(live[0].id);
   const now2 = getPreview(live[0].id)!;
   assert.equal(now2.status, 'live', now2.error);
   assert.equal(now2.commitSha, git(LAPTOP_CLONE, 'rev-parse', 'HEAD'));
@@ -212,7 +218,7 @@ test('stop removes the app, its worktree and its data; expiry stops it too', asy
   assert.equal(getPreview(id)!.status, 'stopped');
 });
 
-test('a preview that is not running (a NeonCore restart) comes back at the sweep, data kept', async () => {
+test('a preview whose app is gone after a NeonCore restart comes back at the sweep, data kept', async () => {
   const hub = getTesterProject(HUB_PROJECT)!;
   const res = await fetch(`${base}/api/t/${hub.key}/previews`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NeonCore-Publish': publishKeyOf(HUB_PROJECT) },
     body: JSON.stringify({ repoName: 'app', branch: 'feature/gallery-search', featureName: 'Restart me' }) });
@@ -220,7 +226,7 @@ test('a preview that is not running (a NeonCore restart) comes back at the sweep
   await previewSettled(id);
   const pv = getPreview(id)!;
   fs.writeFileSync(path.join(pv.dataDir, 'tester-made'), 'x');
-  stopAllPreviewProcesses();                           // what a restart leaves: rows say live, nothing runs
+  stopAllPreviewProcesses();                           // the app died with the Mac: rows say live, nothing runs
   await new Promise((r) => setTimeout(r, 500));
   await sweepPreviews();
   await previewSettled(id);

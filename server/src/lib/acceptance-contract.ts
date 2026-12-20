@@ -106,6 +106,14 @@ export interface Criterion {
    * test must PASS before any work (every other test must fail then). Absent for a change.
    */
   guard?: boolean;
+  /**
+   * Whether a person can see it happen in the app: true = its `expect` says what someone does on a
+   * page and what they then see, so browser QA can check it; false = it is proven below the screen
+   * (a request body, a stub, an internal event) and browser QA never gets it. Absent = nobody said
+   * (a contract from before the marking): browser QA is sent it once and remembers the cartridge's
+   * answer (lib/qa/feature-link.ts). Never on a "command" criterion. Not part of the contract hash.
+   */
+  onScreen?: boolean;
 }
 
 export const MAX_CRITERIA = 12;
@@ -128,11 +136,26 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
  * `expect` — the person is told to add it). Ids are always re-assigned by position: a planner's own
  * numbering is not trusted to be unique or gap-free.
  */
+/** What was said about the screen: true, false, or nothing (undefined). */
+export function onScreenOf(v: unknown): boolean | undefined {
+  return v === true || v === 'true' ? true : v === false || v === 'false' ? false : undefined;
+}
+
+/**
+ * '' when every criterion marked on screen says what is seen; else the reason. A browser acts on
+ * a page and reads it: "on screen" with no Expected leaves it nothing to look for.
+ */
+export function onScreenError(criteria: Criterion[]): string {
+  const blind = criteria.filter((c) => c.onScreen === true && !c.expect);
+  if (blind.length === 0) return '';
+  return `${blind.map((c) => c.id).join(', ')} ${blind.length === 1 ? 'is' : 'are'} marked on screen but ${blind.length === 1 ? 'says' : 'say'} nothing about what a person does on the page and then sees — write that as the expected result, or mark ${blind.length === 1 ? 'it' : 'them'} not on screen ("onScreen": false)`;
+}
+
 export function normalizeCriteria(
   raw: unknown, opts: { fallback?: string; workType?: string } = {}, notes: string[] = [],
 ): Criterion[] {
   const def = defaultVerify(opts.workType);
-  let items: { text: string; expect: string; verify: VerifyMethod; command?: string; guard?: boolean }[] = [];
+  let items: { text: string; expect: string; verify: VerifyMethod; command?: string; guard?: boolean; onScreen?: boolean }[] = [];
   if (Array.isArray(raw) && raw.length) {
     raw.forEach((r, i) => {
       if (typeof r === 'string') { if (r.trim()) items.push({ text: oneLine(r.replace(/^[-*•]\s*/, '')), expect: '', verify: def }); return; }
@@ -149,7 +172,8 @@ export function normalizeCriteria(
         notes.push(`criterion ${i + 1}: verify "command" came with no command — used ${verify}`);
       }
       const guard = verify === 'test' && (o.guard === true || o.guard === 'true');
-      items.push({ text, expect: oneLine(str(o.expect) || str(o.expected)), verify, ...(verify === 'command' ? { command } : {}), ...(guard ? { guard: true } : {}) });
+      const seen = verify === 'command' ? undefined : onScreenOf(o.onScreen);
+      items.push({ text, expect: oneLine(str(o.expect) || str(o.expected)), verify, ...(verify === 'command' ? { command } : {}), ...(guard ? { guard: true } : {}), ...(seen === undefined ? {} : { onScreen: seen }) });
     });
   } else if (opts.fallback) {
     items = opts.fallback.split('\n').map((l) => oneLine(l.replace(/^[-*•]\s*/, '').replace(/^AC-\d+:\s*/i, ''))).filter(Boolean)
@@ -189,6 +213,8 @@ export function acceptedCriteria(raw: unknown, workType?: string): { criteria: C
   if (vague.length) {
     return { criteria, error: `${vague.map((c) => c.id).join(', ')} ${vague.length === 1 ? 'is' : 'are'} checked by a test but say${vague.length === 1 ? 's' : ''} nothing about the expected result — write exactly what it should produce, or make it a checklist item` };
   }
+  const blind = onScreenError(criteria);
+  if (blind) return { criteria, error: blind };
   return { criteria, error: '' };
 }
 
@@ -199,6 +225,8 @@ export function criteriaText(criteria: Criterion[]): string {
 
 export function criteriaHash(criteria: Criterion[]): string {
   // A guard is part of the contract; a criterion without one hashes exactly as before guards existed.
+  // `onScreen` is NOT: it says who checks a criterion, not what the criterion is — marking a locked
+  // contract's criteria must not unlock it.
   return sha(JSON.stringify(criteria.map((c) => [c.id, c.text, c.expect, c.verify, ...(c.command ? [c.command] : []), ...(c.guard ? ['guard'] : [])])));
 }
 

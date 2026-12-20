@@ -1,9 +1,10 @@
 /**
  * THE TRIAGE SECTION (docs/plans/bug-triage.md). Every new Jira bug, worked the way a careful
  * developer would — checked, reproduced, fixed, opened as a PR for review — with the reporter kept
- * informed. The agent proposes, people approve: nothing here merges or deploys.
- *   Board     every issue in its column: the seven stages, then where it rests
- *   Issue     one issue's whole audit trail, with Retry / Hand over / Reopen
+ * informed. The agent proposes, people approve: a fix is merged only when you approve it here
+ * (Approve & merge), and nothing here deploys.
+ *   Board     every issue in its column: six, from Triage to Fixed / released
+ *   Issue     one issue's whole audit trail, with Approve & merge / Retry / Hand over / Reopen / Close
  *   Messages  every comment sent to a reporter
  *   Metrics   the scope's measures of success
  *
@@ -26,7 +27,7 @@ import { BTN_GHOST, CARD, ErrorNote, INPUT, Loading } from './ui';
 
 /** The tab registry, in order. Tests iterate it. */
 export const TRIAGE_TABS = [
-  { key: 'board', label: 'Board', art: 'stage-triage', hint: 'Every issue, by stage' },
+  { key: 'board', label: 'Board', art: 'stage-triage', hint: 'Every issue, by where it stands' },
   { key: 'issue', label: 'Issue', art: 'stage-code-check', hint: 'One issue, end to end' },
   { key: 'messages', label: 'Messages', art: 'stage-follow-up', hint: 'What each reporter was told' },
   { key: 'metrics', label: 'Metrics', art: 'stage-pr', hint: 'Measures of success' },
@@ -121,10 +122,10 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
             {sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         )}
-        {source && <span className="font-mono text-[12px] text-gray-400">{source.jiraBaseUrl} · {source.projects.join(', ')}</span>}
+        {source && <span className="font-mono text-[12px] text-gray-400">{source.jiraBaseUrl ? `${source.jiraBaseUrl} · ${source.projects.join(', ')}` : 'bugs sent by email — set up in Settings → Email'}</span>}
         <span className="flex-1" />
-        {source && <button className={BTN_GHOST} disabled={busy} onClick={() => act(async () => { await api.pollSource(source.id); await loadIssues(); })}>Check Jira now</button>}
-        {source && <button className={BTN_GHOST} onClick={() => setEditing('edit')}>Source settings</button>}
+        {source && <button className={BTN_GHOST} disabled={busy} onClick={() => act(async () => { await api.pollSource(source.id); await loadIssues(); })}>{source.jiraBaseUrl ? 'Check Jira now' : 'Check the mailbox now'}</button>}
+        {source && source.jiraBaseUrl && <button className={BTN_GHOST} onClick={() => setEditing('edit')}>Source settings</button>}
         <button className={BTN_GHOST} onClick={() => setEditing('new')}>+ New source</button>
       </div>
       <ErrorNote error={error} />
@@ -199,6 +200,8 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
           onRetry={issueAction(api.retry)}
           onHandover={issueAction(api.handover)}
           onReopen={issueAction(api.reopen)}
+          onClose={issueAction(api.close)}
+          onApprove={issueAction(api.approve)}
         />
       )}
       {tab === 'messages' && <MessagesTab issues={issues} loadDetail={loadDetail} refreshKey={refreshKey} />}

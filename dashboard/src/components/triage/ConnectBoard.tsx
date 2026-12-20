@@ -37,7 +37,7 @@ export function ConnectBoard({ onConnect, onCancel }: {
         {onCancel && <button className={BTN_GHOST} onClick={onCancel}>Cancel</button>}
       </div>
       <div className="text-[12px] text-gray-500">
-        Open the board in Jira and copy its address. NeonCore reads its projects, finds the repository each one's code lives in, and starts watching for bugs. The agent proposes and people approve — it never merges or deploys.
+        Open the board in Jira and copy its address. NeonCore reads its projects, finds the repository each one's code lives in, and starts watching for bugs. The agent proposes and people approve — a fix is merged only when you approve it, and nothing is deployed.
       </div>
       {error && <div data-triage-connect-error role="alert" className="text-[13px] text-amber-200">{error}</div>}
     </div>

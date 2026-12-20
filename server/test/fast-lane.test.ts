@@ -97,8 +97,8 @@ function project(repo: string): string {
 }
 
 const CRITERIA = [
-  { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' },
-  { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test' },
+  { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true },
+  { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test', onScreen: true },
 ];
 const EXPECTED: Record<string, string> = { 'AC-1': 'the list shows 12.50', 'AC-2': 'March total 19.75' };
 

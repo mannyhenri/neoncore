@@ -302,8 +302,8 @@ async function underReview() {
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;
   const criteria = [
-    { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' },
-    { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test' },
+    { text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true },
+    { text: 'When expenses exist in March, the system shall total them.', expect: '12.50 + 7.25 in March → March total 19.75', verify: 'test', onScreen: true },
   ];
   for (const result of [{ status: 'complete', brief: { summary: 'Expenses next to income.' }, criteria }, { stages: [{ template: 'Feature Validation', title: 'Build and test it' }] }]) {
     const r = await post(`/api/goal-pilots/requests/${rid()}/submit`, { result });

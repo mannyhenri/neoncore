@@ -519,6 +519,11 @@ export interface PilotCriterion {
   command?: string;
   /** verify "test" only: describes what already works — its test must PASS before any work. */
   guard?: boolean;
+  /**
+   * Can a person check it on a page? Said when the feature is scoped; browser QA takes only these.
+   * false: proven below the screen, never sent to a browser. Absent: nobody has said.
+   */
+  onScreen?: boolean;
 }
 
 export interface ContractTestFile { path: string; sha256: string; bytes: number; content: string }

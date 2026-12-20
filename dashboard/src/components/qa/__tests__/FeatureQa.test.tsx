@@ -8,7 +8,7 @@ import { FeatureQa, FEATURE_STATE } from '../FeatureQa';
 import type { QaApi } from '../../../lib/qaApi';
 import type { QaCriterionStatus, QaFeature, QaFeatureState, QaProjectFeatures } from '../types';
 
-const crit = (id: string, status: QaCriterionStatus, over: Partial<QaFeature['criteria'][number]> = {}) => ({ id, text: `Criterion ${id}`, expect: `What ${id} expects`, status, error: '', screenshot: '', ...over });
+const crit = (id: string, status: QaCriterionStatus, over: Partial<QaFeature['criteria'][number]> = {}) => ({ id, text: `Criterion ${id}`, expect: `What ${id} expects`, status, error: '', screenshot: '', onScreen: null, ...over });
 const feature = (goalId: string, state: QaFeatureState, criteria: QaFeature['criteria'], over: Partial<QaFeature> = {}): QaFeature => ({
   goalId, name: `Feature ${goalId}`, phase: 'running', state, note: '', criteria, passed: criteria.filter((c) => c.status === 'passed').length, total: criteria.length,
   runId: '', runAt: '', repaired: false, reportUrl: '', ...over,
@@ -17,7 +17,7 @@ const project = (projectId: string, features: QaFeature[], target: QaProjectFeat
   projectId, name: `Project ${projectId}`, color: '#4af', target, features,
   passed: features.reduce((n, f) => n + f.passed, 0), total: features.reduce((n, f) => n + f.total, 0), featuresPassing: features.filter((f) => f.state === 'passed').length,
 });
-const apiOf = (projects: () => QaProjectFeatures[], runFeature = vi.fn(() => Promise.resolve({}))) => ({ features: vi.fn(() => Promise.resolve(projects())), runFeature } as unknown as QaApi & { features: ReturnType<typeof vi.fn>; runFeature: ReturnType<typeof vi.fn> });
+const apiOf = (projects: () => QaProjectFeatures[], runFeature = vi.fn(() => Promise.resolve({})), markOnScreen = vi.fn(() => Promise.resolve({}))) => ({ features: vi.fn(() => Promise.resolve(projects())), runFeature, markOnScreen } as unknown as QaApi & { features: ReturnType<typeof vi.fn>; runFeature: ReturnType<typeof vi.fn>; markOnScreen: ReturnType<typeof vi.fn> });
 const q = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel);
 const all = (sel: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(sel)];
 const shown = () => waitFor(() => expect(q('[data-qa-features]')).not.toBeNull());
@@ -128,5 +128,78 @@ describe('QA before testers', () => {
       const line = q('[data-qa-feature-testers]', q(`[data-qa-feature="g${i}"]`)!);
       expect(line?.textContent ?? '', `g${i}`).toBe(testers ? `Testers: ${testers}` : '');
     });
+  });
+});
+
+describe('what a browser can check', () => {
+  const WHY = 'It is proven by what the request body carries — no page shows it.';
+  const mixed = () => feature('g1', 'passed', [
+    crit('AC-1', 'not-browser', { onScreen: false, error: 'Marked not on screen — browser QA does not run it.' }),
+    crit('AC-2', 'passed', { onScreen: true }),
+    crit('AC-3', 'not-browser', { onScreen: null, error: WHY }),
+  ], { passed: 1, total: 1, runId: 'r1' });
+
+  it('a criterion that is not a browser check says so with its reason, is not shown as a failure, and is not counted', async () => {
+    const api = apiOf(() => [project('p1', [mixed()])]);
+    render(<FeatureQa api={api} />); await shown();
+    const row = q('[data-qa-feature="g1"]')!;
+    expect(q('[data-qa-feature-count]', row)!.textContent).toBe('1/1');
+    fireEvent.click(q('button[aria-expanded]', row)!);
+    expect(all('[data-qa-criterion]', row).map((li) => [li.getAttribute('data-qa-criterion'), li.getAttribute('data-status'), q('[aria-label]', li)!.getAttribute('aria-label')])).toEqual([
+      ['AC-1', 'not-browser', 'not a browser check'], ['AC-2', 'passed', 'passed'], ['AC-3', 'not-browser', 'not a browser check'],
+    ]);
+    const why = q('[data-qa-criterion-note]', q('[data-qa-criterion="AC-3"]', row)!)!;
+    expect(why.textContent).toBe(`Not a browser check — ${WHY}`);
+    expect(why.className).not.toMatch(/ember|red/);
+    expect(q('[data-qa-criterion-note]', q('[data-qa-criterion="AC-2"]', row)!)).toBeNull();
+  });
+
+  it('a feature with criteria but nothing for a browser says that — not "No criteria yet" — and its criteria can still be opened', async () => {
+    const none = feature('g1', 'no-criteria', [crit('AC-1', 'not-browser', { onScreen: false, error: WHY })], { passed: 0, total: 0 });
+    const empty = feature('g2', 'no-criteria', [], {});
+    const api = apiOf(() => [project('p1', [none, empty])]);
+    render(<FeatureQa api={api} />); await shown();
+    const row = q('[data-qa-feature="g1"]')!;
+    expect(q('[data-qa-feature-state]', row)!.textContent).toBe('Nothing a browser can check');
+    expect(q('[data-qa-feature-state]', q('[data-qa-feature="g2"]')!)!.textContent).toBe('No criteria yet');
+    expect(q('[data-qa-feature-count]', row)).toBeNull();
+    expect(q('[data-qa-bar]', row)).toBeNull();
+    fireEvent.click(q('button[aria-expanded]', row)!);
+    expect(all('[data-qa-criterion]', row).length).toBe(1);
+    expect(q<HTMLButtonElement>('button[aria-expanded]', q('[data-qa-feature="g2"]')!)!.disabled).toBe(true);
+  });
+
+  it('each criterion shows whether it is marked on screen — yes, no, unsaid — and either mark can be set from here', async () => {
+    const api = apiOf(() => [project('p1', [mixed()])]);
+    render(<FeatureQa api={api} />); await shown();
+    const row = q('[data-qa-feature="g1"]')!;
+    fireEvent.click(q('button[aria-expanded]', row)!);
+    const marks = (id: string) => all('[data-qa-on-screen]', q(`[data-qa-criterion="${id}"]`, row)!).map((b) => `${b.getAttribute('data-qa-on-screen')}:${b.getAttribute('aria-pressed')}`);
+    expect(marks('AC-1')).toEqual(['true:false', 'false:true']);
+    expect(marks('AC-2')).toEqual(['true:true', 'false:false']);
+    expect(marks('AC-3')).toEqual(['true:false', 'false:false']);
+
+    const calls = api.features.mock.calls.length;
+    fireEvent.click(q('[data-qa-on-screen="false"]', q('[data-qa-criterion="AC-3"]', row)!)!);
+    await waitFor(() => expect(api.markOnScreen).toHaveBeenCalledWith('g1', { 'AC-3': false }));
+    await waitFor(() => expect(api.features.mock.calls.length).toBe(calls + 1));
+    fireEvent.click(q('[data-qa-on-screen="true"]', q('[data-qa-criterion="AC-1"]', q('[data-qa-feature="g1"]')!)!)!);
+    await waitFor(() => expect(api.markOnScreen).toHaveBeenLastCalledWith('g1', { 'AC-1': true }));
+    // Pressing the mark it already has un-says it.
+    await waitFor(() => expect(q<HTMLButtonElement>('[data-qa-on-screen="true"]', q('[data-qa-criterion="AC-2"]')!)!.disabled).toBe(false));
+    fireEvent.click(q('[data-qa-on-screen="true"]', q('[data-qa-criterion="AC-2"]')!)!);
+    await waitFor(() => expect(api.markOnScreen).toHaveBeenLastCalledWith('g1', { 'AC-2': null }));
+  });
+
+  it('a mark that is refused is said; while the feature is being tested the marks cannot be changed', async () => {
+    const api = apiOf(() => [project('p1', [mixed(), feature('g2', 'running', [crit('AC-1', 'running', { onScreen: true })], { runId: 'r2' })])],
+      undefined, vi.fn(() => Promise.reject(new Error('AC-3: not found in this feature'))));
+    render(<FeatureQa api={api} pollMs={100000} />); await shown();
+    const row = q('[data-qa-feature="g1"]')!;
+    fireEvent.click(q('button[aria-expanded]', row)!);
+    fireEvent.click(q('[data-qa-on-screen="true"]', q('[data-qa-criterion="AC-3"]', row)!)!);
+    await waitFor(() => expect(document.body.textContent).toContain('AC-3: not found in this feature'));
+    expect(all('[data-qa-on-screen]', q('[data-qa-feature="g2"]')!).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    expect(all('[data-qa-on-screen]', q('[data-qa-feature="g2"]')!).length).toBe(2);
   });
 });

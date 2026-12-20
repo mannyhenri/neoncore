@@ -44,7 +44,8 @@ const ISO = new Date().toISOString();
 let n = 0;
 
 /** History that outlives its project: the row stays and only stops naming it. Everything else goes. */
-const KEPT_WITHOUT_PROJECT = ['workflows', 'tasks', 'goal_pilot_stages', 'goals'];
+// mail_messages: correspondence with people outside — the message (and the bug it became, which lives by repository) outlasts the project.
+const KEPT_WITHOUT_PROJECT = ['workflows', 'tasks', 'goal_pilot_stages', 'goals', 'mail_messages'];
 
 interface Col { name: string; type: string; notnull: number; dflt_value: string | null; pk: number }
 

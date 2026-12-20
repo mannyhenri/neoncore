@@ -1,7 +1,15 @@
 /**
  * TESTERS — a project's tester loop (server lib/tester/*).
  *
- * WHAT IS HAPPENING comes first; what is set once is folded away under it.
+ * FOUR TABS (2026-12-19: one page of seven sections "gets quickly too busy"):
+ *   Features in testing   what is running (the standing app first), each feature's round, builds made
+ *   Feedback              what came in, and your decisions
+ *   Testers               who, their links, where they are
+ *   Setup                 everything set once: the start recipe and "Use the app", build settings,
+ *                         the tunnel, the script tag
+ * Previews and Builds take `part` ('list' | 'settings') to draw one half; without it, both.
+ *
+ * The sections:
  *
  *   Previews   each finished feature, running on THIS Mac (the project's hub) behind a gate, with its
  *              own data: the step its build is on, and once live who is testing it. Its recipe, the
@@ -78,10 +86,19 @@ function Copy({ text, what = 'Copy' }: { text: string; what?: string }) {
   );
 }
 
+type TabKey = 'features' | 'feedback' | 'testers' | 'setup';
+const TABS: { key: TabKey; label: string; hint: string }[] = [
+  { key: 'features', label: 'Features in testing', hint: 'What is running for testers, how each feature is tested, and how they answered' },
+  { key: 'feedback', label: 'Feedback', hint: 'What testers sent, grouped — and what waits for your decision' },
+  { key: 'testers', label: 'Testers', hint: 'Each person, their link, and where they are now' },
+  { key: 'setup', label: 'Setup', hint: 'Set once: how the app is started, "Use the app", builds, the tunnel, the script tag' },
+];
+
 export function TestersTab({ project, agents }: { project: Project; agents: Agent[] }) {
   const [view, setView] = useState<TesterView | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<TabKey | null>(null);
 
   const load = useCallback(async () => {
     try { setView(await testerApi.view(project.id)); setError(''); } catch (e) { setError(errorText(e)); }
@@ -97,6 +114,10 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
   };
 
   if (!view) return <div className={card}><p className="text-[13px] text-gray-400">{error || 'Loading…'}</p></div>;
+  // Nothing can run without the start command: a project that has none opens on Setup.
+  const shown: TabKey = tab ?? (view.project?.recipe.command ? 'features' : 'setup');
+  const undecided = (view.groups ?? []).filter((g) => (g.kind === 'bug' || g.kind === 'change') && g.status === 'open' && !g.pilotId).length;
+  const badge: Record<TabKey, number> = { features: (view.previews ?? []).filter((p) => p.status === 'live' && !p.standing).length, feedback: undecided, testers: (view.testers ?? []).filter((t) => !t.revokedAt).length, setup: 0 };
 
   return (
     <div className="space-y-5" data-testid="testers-tab">
@@ -115,13 +136,33 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
         </div>
       ) : (
         <>
-          <Previews view={view} busy={busy} act={act} projectId={project.id} />
-          <TestRounds view={view} busy={busy} act={act} />
-          <Feedback view={view} busy={busy} act={act} project={project} />
-          <Testers view={view} busy={busy} act={act} projectId={project.id} />
-          <Builds view={view} busy={busy} act={act} projectId={project.id} />
-          <Reach view={view} busy={busy} act={act} />
-          <Setup view={view} agents={agents} project={project} busy={busy} act={act} />
+          <div role="tablist" aria-label="Testers views" className="flex items-center gap-1 p-1 rounded-xl bg-gl-surface/70 border border-white/[0.08] overflow-x-auto w-fit max-w-full">
+            {TABS.map((t) => (
+              <button key={t.key} role="tab" aria-selected={shown === t.key} title={t.hint} onClick={() => setTab(t.key)} data-testid={`testers-tab-${t.key}`}
+                className={`h-9 px-4 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors ${shown === t.key ? 'bg-neon-500/20 text-neon-50 shadow-[inset_0_0_0_1px_rgba(90,174,255,0.6)]' : 'text-gray-400 hover:text-gray-200'}`}>
+                {t.label}
+                {badge[t.key] ? <span className={`ml-1.5 rounded-full px-1.5 text-[11px] ${t.key === 'feedback' ? 'bg-ember-500 text-ink' : 'bg-neon-500 text-ink'}`}>{badge[t.key]}</span> : null}
+              </button>
+            ))}
+          </div>
+          {shown === 'features' && (
+            <>
+              {!view.project.recipe.command && <p className="text-[13px] text-amber-300">No start command yet: nothing can run for testers. Set it under <button type="button" className="underline" onClick={() => setTab('setup')}>Setup</button>.</p>}
+              <Previews view={view} busy={busy} act={act} projectId={project.id} part="list" />
+              <TestRounds view={view} busy={busy} act={act} />
+              <Builds view={view} busy={busy} act={act} projectId={project.id} part="list" />
+            </>
+          )}
+          {shown === 'feedback' && <Feedback view={view} busy={busy} act={act} project={project} />}
+          {shown === 'testers' && <Testers view={view} busy={busy} act={act} projectId={project.id} />}
+          {shown === 'setup' && (
+            <>
+              <Previews view={view} busy={busy} act={act} projectId={project.id} part="settings" />
+              <Builds view={view} busy={busy} act={act} projectId={project.id} part="settings" />
+              <Reach view={view} busy={busy} act={act} />
+              <Setup view={view} agents={agents} project={project} busy={busy} act={act} />
+            </>
+          )}
         </>
       )}
     </div>
@@ -129,6 +170,8 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
 }
 
 type Act = (fn: () => Promise<TesterView | unknown>) => Promise<void>;
+/** Previews and Builds: only what is happening ('list'), or only what is set once ('settings'). */
+type Part = 'list' | 'settings';
 
 const RELEASE_TONE: Record<ReleaseView['status'], string> = { queued: 'received', building: 'building', ready: 'fixed', failed: 'needs_info' };
 const TARGET_LABEL: Record<TargetRunView['target'], string> = { mac: 'Mac', windows: 'Windows', android: 'Android', ios: 'iPhone → TestFlight', 'ios-sim': 'iPhone simulator' };
@@ -156,7 +199,7 @@ function Check({ text, on, set }: { text: string; on: boolean; set: (v: boolean)
  * version, the app folders, the signing identity and the Android device), and a platform is offered
  * only when the project's repo holds that kind of app — so a web app sees two checkboxes.
  */
-export function Builds({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
+export function Builds({ view, busy, act, projectId, part }: { view: TesterView; busy: boolean; act: Act; projectId: string; part?: Part }) {
   const saved = view.project!.builds ?? OFF;
   const [b, setB] = useState<BuildSettings>(saved);
   const [branch, setBranch] = useState('');
@@ -186,16 +229,18 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
   const save = () => act(() => testerApi.update(projectId, { builds: b }));
   const openPhones = phones.filter((p) => p.status === 'starting' || p.status === 'live');
 
+  // Among what is happening, builds are listed only when there are some: the rest is settings.
+  if (part === 'list' && !releases.length && !openPhones.length) return null;
   return (
     <div className={`${card} space-y-4`} data-testid="builds">
       <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Builds &amp; phones</h4>
-      {builds
+      {part === 'list' ? null : builds
         ? <p className="text-[13px] text-gray-300">Optional — previews already run on this Mac with nothing to install. Turn a platform on and, when a feature finishes, <strong>this Mac</strong> also builds its pushed branch — no CI, nothing billed — as version <code>{version}-tester.N</code>. The version, the app folders and the signing identity are found for you.</p>
         : <p className="text-[13px] text-gray-300">This project is a web app: there is nothing to build and testers have nothing to install — they open its previews in their browser. Optionally, let them try a preview on a phone too:</p>}
 
-      {!view.tunnel.running && anything && <p className="text-[12px] text-amber-300">The tunnel is off: testers outside this network cannot download, update or use phones. Turn it on under Reaching testers.</p>}
+      {!view.tunnel.running && anything && <p className="text-[12px] text-amber-300">The tunnel is off: testers outside this network cannot download, update or use phones. Turn it on under Setup → Reaching testers.</p>}
 
-      {releases.length > 0 && (
+      {part !== 'settings' && releases.length > 0 && (
         <ul className="space-y-2">
           {releases.map((r) => (
             <li key={r.id} className="rounded-[10px] border border-white/[0.06] p-3">
@@ -217,7 +262,7 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
         </ul>
       )}
 
-      {openPhones.length > 0 && (
+      {part !== 'settings' && openPhones.length > 0 && (
         <div>
           <span className={label}>Phones in use</span>
           <ul className="space-y-1">
@@ -230,7 +275,7 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
           </ul>
         </div>
       )}
-      <details className="border-t border-white/[0.06] pt-3" data-testid="build-settings">
+      {part !== 'list' && <details className={part ? '' : 'border-t border-white/[0.06] pt-3'} open={part === 'settings' && anything ? true : undefined} data-testid="build-settings">
         <summary className="text-[12px] text-gray-400 cursor-pointer">Build settings <span className="text-gray-500">— {anything ? 'platforms, phones, build a branch by hand' : 'nothing is on: previews need none of it'}</span></summary>
         <div className="space-y-4 mt-3">
         <fieldset className="space-y-2">
@@ -293,7 +338,7 @@ export function Builds({ view, busy, act, projectId }: { view: TesterView; busy:
           </div>
         )}
         </div>
-      </details>
+      </details>}
     </div>
   );
 }
@@ -307,7 +352,7 @@ function Setup({ view, agents, project, busy, act }: { view: TesterView; agents:
   const candidates = plannerCandidates(agents, repos);
   const save = () => act(() => testerApi.update(project.id, { appUrl: appUrl.trim(), origins: origins.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean) }));
   return (
-    <Fold title="Setup" hint="the Feedback button's script tag, the app's address, the cartridge that sorts feedback">
+    <Fold title="Feedback button" testid="setup" hint="the Feedback button's script tag, the app's address, the cartridge that sorts feedback">
       <div>
         <span className={label}>Add this to the app's page (staging or the tester build) — it adds the Feedback button</span>
         <div className="flex gap-2 items-start">
@@ -357,7 +402,7 @@ function Reach({ view, busy, act }: { view: TesterView; busy: boolean; act: Act 
     await act(async () => { const out = await testerApi.rotateToken(); setToken(out.token); return null; });
   };
   return (
-    <Fold title="Reaching testers" open={t.tokenIsPlaceholder} warn={!t.running}
+    <Fold title="Reaching testers" testid="reach-settings" open={t.tokenIsPlaceholder} warn={!t.running}
       hint={t.running ? `tunnel on${t.publicUrl ? ` · ${t.publicUrl}` : ''}` : 'tunnel off — links open on this network only'}>
       <p className="text-[13px] text-gray-300">
         Links use <code className="text-gray-100">{view.base}</code>
@@ -478,7 +523,7 @@ function PreviewTesting({ pv, view }: { pv: PreviewView; view: TesterView }) {
   );
 }
 
-export function Previews({ view, busy, act, projectId }: { view: TesterView; busy: boolean; act: Act; projectId: string }) {
+export function Previews({ view, busy, act, projectId, part }: { view: TesterView; busy: boolean; act: Act; projectId: string; part?: Part }) {
   const r = view.project!.recipe;
   const [cmd, setCmd] = useState(r.command);
   const [setup, setSetup] = useState(r.setup);
@@ -487,7 +532,8 @@ export function Previews({ view, busy, act, projectId }: { view: TesterView; bus
   const [backend, setBackend] = useState(r.backendUrl);
   const [branch, setBranch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const previews = view.previews ?? [];
+  // The standing app ("Use the app") leads: it is the one that is always there.
+  const previews = [...(view.previews ?? [])].sort((a, b) => Number(!!b.standing) - Number(!!a.standing));
   const current = previews.filter((p) => p.status !== 'stopped');
   const stopped = previews.filter((p) => p.status === 'stopped');
   const count = (s: PreviewView['status']) => current.filter((p) => p.status === s).length;
@@ -499,6 +545,7 @@ export function Previews({ view, busy, act, projectId }: { view: TesterView; bus
       <div className="flex flex-wrap gap-2 items-center justify-between">
         <div className="min-w-0">
           <strong className="text-[14px] text-gray-100">{pv.featureName}</strong>
+          {pv.standing && <span className="ml-2 rounded-full border border-neon-500/50 px-2 py-0.5 text-[11px] text-neon-50">Use the app</span>}
           <span className="text-[12px] text-gray-500"> · {pv.branch || pv.commitSha.slice(0, 8)}{pv.commitSha ? ` @ ${pv.commitSha.slice(0, 8)}` : ''} · from {pv.sourceMachine}{pv.status === 'live' && pv.stageAt ? ` · live since ${new Date(pv.stageAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}</span>
         </div>
         <Pill status={PREVIEW_TONE[pv.status] ?? 'received'} words={pv.status === 'starting' ? 'building' : pv.status} />
@@ -519,16 +566,17 @@ export function Previews({ view, busy, act, projectId }: { view: TesterView; bus
   );
 
   return (
-    <div className={`${card} space-y-3`} data-testid="previews">
+    <div className={`${card} space-y-3`} data-testid={part === 'settings' ? 'previews-setup' : 'previews'}>
+      {part === 'settings' ? <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">How the app is started</h4> : <>
       <div className="flex flex-wrap items-baseline gap-2">
-        <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Previews</h4>
+        <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">{part ? 'Running for testers' : 'Previews'}</h4>
         {current.length > 0 && (
           <span className="text-[12px] text-gray-300" data-testid="previews-now">
             {[count('live') && `${count('live')} live`, count('starting') && `${count('starting')} building`, count('failed') && `${count('failed')} failed`, `${testingNow} testing now`].filter(Boolean).join(' · ')}
           </span>
         )}
       </div>
-      {!view.tunnel.running && current.length > 0 && <p className="text-[12px] text-amber-300">The tunnel is off: these open on this network only. Turn it on under Reaching testers.</p>}
+      {!view.tunnel.running && current.length > 0 && <p className="text-[12px] text-amber-300">The tunnel is off: these open on this network only. Turn it on under Setup → Reaching testers.</p>}
 
       {current.length === 0
         ? <p className="text-[13px] text-gray-500">No previews yet. When a feature passes QA, this Mac runs it here with its own fresh data and testers get “Try it” on their page; its build shows up here step by step.</p>
@@ -540,8 +588,9 @@ export function Previews({ view, busy, act, projectId }: { view: TesterView; bus
           <ul className="space-y-2 mt-2">{stopped.map(row)}</ul>
         </details>
       )}
+      </>}
 
-      <details className="border-t border-white/[0.06] pt-3" open={!r.command} data-testid="preview-settings">
+      {part !== 'list' && <details className={part ? '' : 'border-t border-white/[0.06] pt-3'} open={part === 'settings' || !r.command} data-testid="preview-settings">
         <summary className="text-[12px] text-gray-400 cursor-pointer">Preview settings <span className={r.command ? 'text-gray-500' : 'text-amber-300'}>{r.command ? '— how the app is started, the hub code, preview a branch by hand' : '— set the start command: without it no preview can run'}</span></summary>
         <div className="space-y-3 mt-3">
           <p className="text-[12px] text-gray-500">A preview is a feature's code in its own folder on this Mac, with its own fresh data, behind a gate only tester links open. It lasts until the feature is built again, or 7 days.</p>
@@ -560,6 +609,11 @@ export function Previews({ view, busy, act, projectId }: { view: TesterView; bus
           </div>
           <button className={quietBtn} disabled={busy} onClick={save}>Save recipe</button>
 
+          <div className="rounded-[10px] border border-white/[0.06] p-3 space-y-1" data-testid="standing-switch">
+            <Check text="Use the app — keep the app as it is today running for testers" on={!!view.project!.standing} set={(on) => { void act(() => testerApi.update(projectId, { standing: on })); }} />
+            <p className="text-[12px] text-gray-500">The main branch, started with the recipe above and rebuilt when a feature lands. It is on top of every tester's page as “Use the app”, at an address that does not change, and it does not expire. All testers share its data.</p>
+          </div>
+
           {view.hubCode && (
             <div>
               <span className={label}>Hub code — paste it into Testers on your other Macs so their finished features come here</span>
@@ -576,7 +630,7 @@ export function Previews({ view, busy, act, projectId }: { view: TesterView; bus
             <button className={quietBtn} disabled={busy || !branch.trim() || !r.command} onClick={() => act(async () => { await testerApi.startPreview(projectId, branch.trim(), ''); setBranch(''); return null; })}>Start preview</button>
           </div>
         </div>
-      </details>
+      </details>}
     </div>
   );
 }
@@ -593,7 +647,7 @@ export function Testers({ view, busy, act, projectId }: { view: TesterView; busy
   const [name, setName] = useState('');
   const live = (view.testers ?? []).filter((t) => !t.revokedAt);
   return (
-    <div className={`${card} space-y-3`}>
+    <div className={`${card} space-y-3`} data-testid="testers">
       <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Testers <span className="normal-case tracking-normal text-gray-500">{live.length > 0 && `${live.length}`}</span></h4>
       {live.length === 0 ? <p className="text-[13px] text-gray-500">No testers yet. Each one gets a personal link: it opens the app as them, and shows them what became of what they sent.</p> : (
         <ul className="space-y-2">
@@ -629,7 +683,7 @@ export function Feedback({ view, busy, act, project }: { view: TesterView; busy:
     .sort((a, b) => Number(undecided(b)) - Number(undecided(a)) || (b.reach?.testers ?? 0) - (a.reach?.testers ?? 0));
   const done = groups.filter((g) => ['fixed', 'wont_fix', 'answered'].includes(g.statusNow));
   return (
-    <div className={`${card} space-y-3`}>
+    <div className={`${card} space-y-3`} data-testid="feedback">
       <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Feedback</h4>
       {items.length === 0 && <p className="text-[13px] text-gray-500">Nothing yet. Feedback appears here as it arrives; a cartridge sorts it, and each bug or change waits for your decision in Needs-you.</p>}
       {ungrouped.length > 0 && (

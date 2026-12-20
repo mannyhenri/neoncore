@@ -81,14 +81,15 @@ ${inst ? `${ownInstance(inst, test.setup)}
 FIRST, THE TEST'S DATA. Write "setup": ONE self-contained shell command (python3 -c / node -e / curl calls joined with &&; no new files — it must work on any machine with the repo as it is) run from the app's folder once the app answers, with PORT, NEONCORE_QA_DATA and QA_BASE_URL set. It must create EXACTLY the data the sentences' "Expected" describes (files, records, dates) in this instance — through the app's API or its data folder — and nothing else. It runs before every replay on a fresh, empty instance, so it must work from empty. Run it on your instance now and check the data is there before you work out the actions. "" if the test needs no data.
 ${test.cache ? `\nThe test already has actions — keep them if they pass on this data:\n${JSON.stringify(test.cache)}\n` : ''}
 ` : ''}For each sentence, find the concrete actions that do exactly what it says — look at the real pages with the runner, try your actions with \`act\`, and only submit actions you have seen work. Do not add checks the sentence does not ask for, and do not weaken one it does.
+If a sentence CANNOT be done in a browser at all (it needs something no page offers — what a request body carries, what a stub receives, an internal event, a failure injected into the code, a service this instance does not have), do not work around it, do not submit a weaker check, and do not stop without answering: give that sentence an EMPTY action list and name it in "notBrowser" with its number and the reason. The other sentences still run and count; the ones you name are shown to the person as "not a browser check" with your reason, and that is not a failure. Name a sentence only when no page can do it — one that is merely hard, or fails because the app is wrong, gets its real actions. If no sentence at all can be done in a browser, name every one of them.
 
 ${ACTION_FORMAT}
 
 ${guardrails(t)}
 
 ${submitHow(requestId, inst
-    ? '{ "setup": "<command>", "cache": [[actions for sentence 1], [actions for sentence 2], …] }  (one list per sentence, same order)'
-    : '{ "cache": [[actions for sentence 1], [actions for sentence 2], …] }  (one list per sentence, same order)')}`;
+    ? '{ "setup": "<command>", "cache": [[actions for sentence 1], [actions for sentence 2], …], "notBrowser": [ { "sentence": <number>, "reason": "<why no page can do it>" } ] }  (one list per sentence, same order; "notBrowser" only when a sentence cannot be done in a browser — its list is then [])'
+    : '{ "cache": [[actions for sentence 1], [actions for sentence 2], …], "notBrowser": [ { "sentence": <number>, "reason": "<why no page can do it>" } ] }  (one list per sentence, same order; "notBrowser" only when a sentence cannot be done in a browser — its list is then [])')}`;
 }
 
 export function repairPrompt(requestId: string, t: QaTarget, test: QaTest, sentenceIndex: number, before: QaAction[], error: string, inst: Instance | null = null): string {

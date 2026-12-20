@@ -1,10 +1,10 @@
 /**
- * THE BOARD: every issue in the one column it sits in (stages.ts columnFor) — the seven stages for
- * what is still moving, then waiting on the reporter, labelled, handed over, fixed/released.
+ * THE BOARD: every issue in the one column it sits in (stages.ts columnFor) — Triage, Reproduce,
+ * In progress, Follow up (a person must act), Ready to approve, Fixed / released.
  */
 import { useMemo, useState } from 'react';
 import { TriageArt } from './art';
-import { TRIAGE_REST_COLUMNS, TRIAGE_STAGES, columnFor, type TriageColumnKey } from './stages';
+import { TRIAGE_BOARD_COLUMNS, columnFor, type TriageColumnKey } from './stages';
 import type { TriageIssue } from './types';
 import { CARD, Empty, Loading, StatePill, since, agentMin } from './ui';
 
@@ -20,6 +20,7 @@ export function IssueCard({ issue, onOpen }: { issue: TriageIssue; onOpen: (id: 
         <span className="text-[11px] text-gray-500" title={issue.reportedAt}>{since(issue.reportedAt)}</span>
       </div>
       <div className="text-[13px] text-gray-100 line-clamp-2">{issue.summary || '(no summary)'}</div>
+      <div data-triage-project className={`text-[11px] truncate ${issue.project ? 'text-neon-200' : 'text-gray-500'}`} title={issue.repo}>{issue.project || 'No project yet'}</div>
       <div className="flex items-center gap-2 flex-wrap">
         <StatePill state={issue.state} />
         {issue.reporter && <span className="text-[11px] text-gray-400 truncate max-w-[120px]">{issue.reporter}</span>}
@@ -52,10 +53,10 @@ export function BoardTab({ issues, onOpen }: { issues: TriageIssue[] | undefined
     );
   }
 
-  const column = (key: TriageColumnKey, label: string, hint: string, art?: (typeof TRIAGE_STAGES)[number]['art']) => {
+  const column = (key: TriageColumnKey, label: string, hint: string, art?: (typeof TRIAGE_BOARD_COLUMNS)[number]['art']) => {
     const list = byColumn.get(key) ?? [];
     return (
-      <section key={key} data-triage-column={key} className={`${CARD} p-3 w-[248px] shrink-0 space-y-2`}>
+      <section key={key} data-triage-column={key} className={`${CARD} p-3 min-w-[220px] flex-1 space-y-2`}>
         <header className="flex items-center gap-2" title={hint}>
           {art && <TriageArt name={art} className="w-9 shrink-0 rounded-[10px]" />}
           <h3 className="text-[13px] font-semibold text-gray-100 flex-1">{label}</h3>
@@ -73,9 +74,7 @@ export function BoardTab({ issues, onOpen }: { issues: TriageIssue[] | undefined
       <input className="glass-input w-full max-w-sm rounded-[10px] bg-gl-code border border-white/[0.1] px-3 h-9 text-[13px] text-gray-100 placeholder:text-gray-500"
         placeholder="Filter by key, summary or reporter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter issues" />
       <div data-triage-board className="flex gap-3 overflow-x-auto pb-2">
-        {TRIAGE_STAGES.map((s) => column(s.key, s.label, s.hint, s.art))}
-        <div className="w-px bg-white/[0.08] shrink-0" aria-hidden="true" />
-        {TRIAGE_REST_COLUMNS.map((c) => column(c.key, c.label, c.hint))}
+        {TRIAGE_BOARD_COLUMNS.map((c) => column(c.key, c.label, c.hint, c.art))}
       </div>
     </div>
   );

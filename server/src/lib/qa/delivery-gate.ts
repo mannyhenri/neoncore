@@ -67,6 +67,17 @@ export function holdForQa(pilotId: string): boolean {
 export function settleGate(goalId: string): void {
   const gate = gateOf(goalId);
   if (!gate || gate.state === 'sent') return;
+  // NOTHING A BROWSER CAN CHECK is not a failure and not "could not run": the feature goes out.
+  // Whether the cartridge found it so (every sentence "not a browser check") or a person marked
+  // the criteria since — in which case no run of this finish is needed to say so.
+  if (featureQaOf(goalId)?.state === 'no-criteria') {
+    setGateState(goalId, 'sent');
+    const pilot = getPilot(gate.pilotId);
+    if (pilot && (pilot.attention.startsWith(NOT_WITH_TESTERS) || pilot.attention.startsWith(QA_STILL_FAILS))) db.prepare(`UPDATE goal_pilots SET attention = '' WHERE id = ?`).run(pilot.id);
+    announcePilot(gate.pilotId, 'qa-gate-nothing', 'Nothing a browser can check — sent to testers', 'None of this feature\'s criteria is something a page shows, so browser QA has nothing to say. Its own tests prove them; the feature goes to its testers now.', 'info');
+    releaseDelivery(gate.pilotId);
+    return;
+  }
   const run = getRun(lastRunOf(goalId));
   // Only a run of THIS finish counts: the one the gate started (or found running), or a later one.
   if (!run || (run.id !== gate.runId && run.createdAt < gate.createdAt)) return;

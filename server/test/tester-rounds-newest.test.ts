@@ -22,6 +22,9 @@
  *      a later snapshot, or a later commit of that folder; a branch that left before it does not count
  *   N7 the page: every round has its link, a preview that rounds already open is not listed again,
  *      and an answered round is folded away
+ *      (2026-12-19, "the tester screen gets quickly too busy … easier to browse": every row is now
+ *      folded except the first one still to test, and a row opens by its name, not by a
+ *      "Change my answers" button — test/tester-page-rows.test.ts. What N7 asks is unchanged.)
  */
 import './helpers/isolated-db.ts';
 import { test, before, after } from 'node:test';
@@ -246,10 +249,12 @@ test('N7 · the page: every round has its link, a preview rounds already open is
   assert.deepEqual(cards.slice(0, 3).map((c) => c.querySelector('a')!.getAttribute('href')), [L, L, L], 'each round opens the newest version');
   assert.deepEqual(cards.slice(0, 3).map((c) => [...c.querySelectorAll('button')].some((b) => b.textContent === 'Try on an iPhone')), [true, true, true], 'and each can be tried on its phone');
   const visible = (c: HTMLElement) => !c.querySelector('ol.steps')!.closest('[hidden]');
-  assert.deepEqual(cards.slice(0, 3).map(visible), [true, true, false], 'the answered one is folded away');
+  assert.deepEqual(cards.slice(0, 3).map(visible), [true, false, false], 'the answered one is folded away — and so is all but the first still to test');
   assert.match(cards[2].textContent!, /You answered this/);
-  const show = [...cards[2].querySelectorAll('button')].find((b) => b.textContent === 'Change my answers')!;
+  const show = cards[2].querySelector('button')!;
+  assert.ok(show.contains(cards[2].querySelector('strong')), 'its name opens it');
   show.click();
   assert.equal(visible(cards[2]), true, 'and opens again to change an answer');
+  assert.ok([...cards[2].querySelectorAll('button')].some((b) => b.textContent === 'Update my answers'));
   dom.window.close();
 });

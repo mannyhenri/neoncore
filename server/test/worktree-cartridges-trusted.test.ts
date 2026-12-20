@@ -71,10 +71,12 @@ test('every worktree NeonCore makes goes through createWorktree — discovered, 
   const files = walk(SRC);
   const callers = files.filter((f) => /\bcreateWorktree\(/.test(fs.readFileSync(f, 'utf8')) && !f.endsWith(path.join('lib', 'worktree.ts')));
   const rel = callers.map((f) => path.relative(SRC, f)).sort();
-  // The five creators known today; a new one is welcome — it is covered because it calls createWorktree.
-  for (const known of ['lib/feature-workspace.ts', 'lib/confer-conductor.ts', 'lib/workflow-executor-v2.ts', 'lib/triage/sandbox.ts', 'routes/git.ts']) {
+  // The four creators known today; a new one is welcome — it is covered because it calls createWorktree.
+  for (const known of ['lib/feature-workspace.ts', 'lib/confer-conductor.ts', 'lib/workflow-executor-v2.ts', 'routes/git.ts']) {
     assert.ok(rel.includes(known), `${known} creates worktrees through createWorktree (found: ${rel.join(', ')})`);
   }
+  // Bug Triage made one per bug until 2026-12-17; a bug is now worked on a branch in the repository's own folder.
+  assert.ok(!rel.some((f) => f.startsWith(path.join('lib', 'triage'))), 'Bug Triage makes no worktree');
   // A raw `git worktree add` anywhere else (code, not a prompt string) would make a worktree the record never sees.
   const raw = files.filter((f) => !f.endsWith(path.join('lib', 'worktree.ts')) && !f.includes(`${path.sep}templates${path.sep}`))
     .filter((f) => /\[\s*'worktree'\s*,\s*'add'/.test(fs.readFileSync(f, 'utf8')));

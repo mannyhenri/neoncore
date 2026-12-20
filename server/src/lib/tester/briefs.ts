@@ -292,6 +292,21 @@ export function roundsForTester(projectId: string, testerId: string): TesterRoun
   return out.sort((a, b) => Number(a.answered) - Number(b.answered) || b.delivery.at.localeCompare(a.delivery.at));
 }
 
+/**
+ * What this tester was given before and cannot open now: nothing running has its code any more.
+ * Listed on their page so the feature does not simply vanish. Newest first.
+ */
+export function earlierForTester(projectId: string, testerId: string): { goalId: string; feature: string; answered: boolean }[] {
+  const out: { goalId: string; feature: string; answered: boolean; at: string }[] = [];
+  for (const goalId of deliveredFeatures(projectId)) {
+    const b = getBrief(goalId);
+    const d = b && roundDeliveryForGoal(projectId, goalId);
+    if (!b || !d || whereToTest(projectId, d)) continue;
+    out.push({ goalId, feature: goalOf(goalId)?.name ?? '', answered: !!answerRow(goalId, d.key, testerId), at: d.at });
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20).map(({ at: _at, ...r }) => r);
+}
+
 const VALUES_YN = new Set(['yes', 'no', 'unsure']);
 
 export function answerRound(projectId: string, testerId: string, goalId: string, body: unknown): { ok: true; reported: number } {

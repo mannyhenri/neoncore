@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+// A stand-in for cloudflared (tests): prints a quick tunnel's address — made from its own pid, so the
+// address says which process holds it — and stays up. A file in the repo, not one written per run:
+// macOS checks a new executable the first time it runs, which can take longer than the code waits.
+if (process.argv.includes('--version')) process.exit(0);
+console.error('INF Requesting new quick Tunnel on trycloudflare.com...');
+setTimeout(() => console.error('INF |  https://fake-' + process.pid + '.trycloudflare.com  |'), 100);
+setInterval(() => console.error('INF still here'), 500);

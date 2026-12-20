@@ -61,7 +61,7 @@ const BRIEF = {
 };
 
 /** One checklist criterion: the pipeline ends with the independent review (no stage 0 — see acceptance-contract.test.ts). */
-const CRITERIA = [{ text: 'When an owner saves an expense, the system shall list it.', expect: 'Saving 12.50 → it is listed.', verify: 'checklist' }];
+const CRITERIA = [{ text: 'When an owner saves an expense, the system shall list it.', expect: 'Saving 12.50 → it is listed.', verify: 'checklist', onScreen: true }];
 
 /** The independent review at the end: the reviewer's verdict, then the person's decision. */
 async function finishReview(pilotId: string, verdict: 'met' | 'not-met' = 'met', beforeConfirm?: () => void) {

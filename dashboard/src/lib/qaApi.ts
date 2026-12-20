@@ -135,8 +135,10 @@ function normSetup(s: Partial<QaTargetSetup>): QaTargetSetup {
 
 export const qaApi = {
   /** QA per project and per feature: criteria passing, and what was on screen. */
-  features: async () => arr<QaProjectFeatures>(await request('/features')).map((p) => ({ ...p, features: arr<QaFeature>(p.features).map((f) => ({ ...f, criteria: arr<QaFeature['criteria'][number]>(f.criteria) })) })),
+  features: async () => arr<QaProjectFeatures>(await request('/features')).map((p) => ({ ...p, features: arr<QaFeature>(p.features).map((f) => ({ ...f, criteria: arr<QaFeature['criteria'][number]>(f.criteria).map((c) => ({ ...c, onScreen: typeof c.onScreen === 'boolean' ? c.onScreen : null })) })) })),
   runFeature: (goalId: string) => request<QaRun>(`/features/${encodeURIComponent(goalId)}/run`, { method: 'POST' }),
+  /** Say which criteria a person can check on a page (true / false; null: un-say it). Browser QA takes only those. */
+  markOnScreen: (goalId: string, marks: Record<string, boolean | null>) => request<QaFeature | null>(`/features/${encodeURIComponent(goalId)}/on-screen`, put({ marks })),
   /** The whole epic of this feature, now. */
   runEpic: (goalId: string) => request<QaRun>(`/features/${encodeURIComponent(goalId)}/run-epic`, { method: 'POST' }),
   targets: async () => list<Partial<QaTarget>>(await request('/targets'), 'targets').map(normTarget),

@@ -29,7 +29,14 @@ export const RUN_KINDS = ['run', 'explore', 'generate'] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 
 export type RunStatus = 'running' | 'waiting' | 'passed' | 'passed_with_repair' | 'failed' | 'completed' | 'error' | 'cancelled';
-export type ResultStatus = 'pending' | 'authoring' | 'repairing' | 'passed' | 'passed_with_repair' | 'failed' | 'cancelled';
+/** `not_browser`: none of the test's sentences is something a browser can check — neither passed nor failed. */
+export type ResultStatus = 'pending' | 'authoring' | 'repairing' | 'passed' | 'passed_with_repair' | 'failed' | 'cancelled' | 'not_browser';
+
+/**
+ * The sentences of a test the authoring cartridge said no browser can do, by index, each with its
+ * reason. They are not run and not counted; the others are (lib/qa/engine.ts).
+ */
+export type NotBrowser = Record<number, string>;
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -47,6 +54,8 @@ export function isCheckSentence(sentence: string): boolean {
 export interface RunnerStep {
   index: number; sentence: string; status: 'passed' | 'failed' | 'skipped';
   error?: string; failedAction?: unknown; screenshot?: string;
+  /** Set by NeonCore, never the runner: this sentence was not given to the browser, and why. */
+  notBrowser?: string;
 }
 export interface RunnerResult {
   status: 'passed' | 'failed' | 'blocked';

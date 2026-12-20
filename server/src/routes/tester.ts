@@ -31,11 +31,11 @@ import { asyncRoute } from '../lib/async-route.js';
 import { getPilot } from '../lib/goal-pilot.js';
 import { deliveryForGoal, deliveryLink } from '../lib/tester/deliveries.js';
 import { checkFix } from '../lib/tester/checks.js';
-import { roundsForTester, answerRound, roundsView, groupReach, setBriefByOwner, rewriteBrief, submitBrief } from '../lib/tester/briefs.js';
+import { roundsForTester, earlierForTester, answerRound, roundsView, groupReach, setBriefByOwner, rewriteBrief, submitBrief } from '../lib/tester/briefs.js';
 import { getTesterRequest } from '../lib/tester/classify.js';
 import { othersIssues, confirmIssue, confirmationsOf } from '../lib/tester/confirm.js';
 import { testingNow } from '../lib/tester/presence.js';
-import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, type Preview } from '../lib/tester/previews.js';
+import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, ensureStanding, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode, deliveryOf, deliverPreview } from '../lib/tester/hub.js';
 import { pilotsForGoal } from '../lib/goal-pilot.js';
 import { gateOf } from '../lib/qa/delivery-gate-store.js';
@@ -130,18 +130,28 @@ testerPublicRouter.get('/:key/feedback.js', (req: KeyedRequest, res) => {
  * WHICH BUILD FEEDBACK IS ABOUT. The app's own button reports it (preview-gate.ts stamps each
  * preview) and that is kept. The tester's page reports none — a tester does not know what build
  * they are on — so it is worked out: the live preview they were last in, else the newest live
- * preview, else the newest thing they were given to test.
+ * preview of a feature, else the newest thing they were given to test, else the standing app.
+ * The box under a feature on the page names the feature only: its build is the version that
+ * feature is tested on.
  */
 function buildFor(projectId: string, testerId: string, body: { build?: unknown; feature?: unknown }): { build?: string; feature?: string } {
   const said = (v: unknown) => typeof v === 'string' && v.trim() !== '';
-  if (said(body.build) || said(body.feature)) return {};
+  if (said(body.build)) return {};
+  if (said(body.feature)) {
+    const round = testerId ? roundsForTester(projectId, testerId).find((r) => r.goalId === body.feature) : undefined;
+    return round ? { build: round.version } : {};
+  }
   const live = livePreviews(projectId);
   const lastIn = testerId ? (db.prepare('SELECT preview_id FROM tester_preview_visits WHERE tester_id = ? ORDER BY last_seen DESC').all(testerId) as { preview_id: string }[])
     .map((v) => live.find((pv) => pv.id === v.preview_id)).find(Boolean) : undefined;
-  const pv = lastIn ?? [...live].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-  if (pv) return { build: pv.commitSha.slice(0, 12), feature: pv.featureGoalId || pv.featureName };
+  // The standing app is not a feature: feedback from it names its build and no feature.
+  const about = (pv: Preview) => ({ build: pv.commitSha.slice(0, 12), feature: pv.standing ? '' : pv.featureGoalId || pv.featureName });
+  const pv = lastIn ?? live.filter((x) => !x.standing).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
+  if (pv) return about(pv);
   const round = testerId ? roundsForTester(projectId, testerId)[0] : undefined;
-  return round ? { build: round.version, feature: round.goalId } : {};
+  if (round) return { build: round.version, feature: round.goalId };
+  const app = live.find((x) => x.standing);
+  return app ? about(app) : {};
 }
 
 function intake(req: KeyedRequest, res: Response, testerId: string, token: string): void {
@@ -219,9 +229,11 @@ testerPublicRouter.get('/:key/p/:token/rounds', (req: KeyedRequest, res) => {
   const t = personal(req);
   if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
   const p = req.testerProject!;
-  if (p.revokedAt) { res.json({ rounds: [] }); return; }
+  if (p.revokedAt) { res.json({ rounds: [], earlier: [] }); return; }
   const token = param(req, 'token');
   res.json({
+    // What they were given before and nothing runs any more — listed, without a link.
+    earlier: earlierForTester(p.projectId, t.id),
     rounds: roundsForTester(p.projectId, t.id).map((r) => ({
       goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.open.kind, writing: r.writing,
       // What they open is the newest version with this feature's code; `ownPreviewId` is the feature's own preview.
@@ -403,7 +415,7 @@ testerPublicRouter.post('/:key/p/:token/phones/:id/feedback', asyncRoute(async (
 
 /** What a tester sees of a preview. */
 export function publicPreview(pv: Preview, p: TesterProject, token: string) {
-  return { id: pv.id, feature: pv.featureName, changes: pv.changes, builtAt: pv.updatedAt, link: previewLink(pv, p, token), phones: previewPhones(p.projectId) };
+  return { id: pv.id, feature: pv.featureName, changes: pv.changes, builtAt: pv.updatedAt, link: previewLink(pv, p, token), phones: previewPhones(p.projectId), standing: pv.standing };
 }
 
 testerPublicRouter.get('/:key/p/:token/previews', (req: KeyedRequest, res) => {
@@ -465,7 +477,15 @@ const route = (fn: (req: Request) => unknown) => (req: Request, res: Response) =
 
 router.get('/projects/:projectId', route((req) => projectView(param(req, 'projectId'))));
 router.post('/projects/:projectId/enable', route((req) => { enableTesting(param(req, 'projectId')); return projectView(param(req, 'projectId')); }));
-router.put('/projects/:projectId', route((req) => { updateTesterProject(param(req, 'projectId'), req.body ?? {}); return projectView(param(req, 'projectId')); }));
+router.put('/projects/:projectId', asyncRoute(async (req, res) => {
+  try {
+    const id = param(req, 'projectId');
+    updateTesterProject(id, req.body ?? {});
+    // "Use the app" turned on or off, or the recipe it is started with set for the first time.
+    if (req.body?.standing !== undefined || req.body?.recipe !== undefined) await ensureStanding(id);
+    res.json(projectView(id));
+  } catch (err) { fail(res, err); }
+}));
 router.post('/projects/:projectId/revoke-key', route((req) => { revokeProjectKey(param(req, 'projectId')); return projectView(param(req, 'projectId')); }));
 router.post('/projects/:projectId/testers', route((req) => { addTester(param(req, 'projectId'), req.body?.name); return projectView(param(req, 'projectId')); }));
 router.post('/testers/:id/revoke', route((req) => { const t = revokeTester(param(req, 'id')); return projectView(t.projectId); }));

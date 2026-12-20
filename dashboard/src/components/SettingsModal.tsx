@@ -4,6 +4,7 @@ import { SoundSettingsPanel } from './SoundControls';
 import { api } from '../lib/api';
 import { isDemoEnabled, setDemoEnabled, resetDemoData } from '../lib/demoMode';
 import { NotificationSettings } from './NotificationSettings';
+import { MailIntakeSettings } from './MailIntakeSettings';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { Overlay } from './Overlay';
 
@@ -26,7 +27,7 @@ const BADGE_STYLES: Record<string, string> = {
   violet: 'bg-neon-500/20 text-neon-50',
 };
 
-type SettingsTab = 'projects' | 'tools' | 'notifications' | 'github' | 'theme' | 'sound' | 'demo';
+type SettingsTab = 'projects' | 'tools' | 'notifications' | 'email' | 'github' | 'theme' | 'sound' | 'demo';
 
 interface ToolStatus {
   label: string;
@@ -194,6 +195,7 @@ export function SettingsModal({ onClose }: Props) {
           <button onClick={() => setTab('projects')} className={tabClass('projects')}>Projects</button>
           <button onClick={() => setTab('tools')} className={tabClass('tools')}>Tools</button>
           <button onClick={() => setTab('notifications')} className={tabClass('notifications')}>Notifications</button>
+          <button onClick={() => setTab('email')} className={tabClass('email')}>Email</button>
           <button onClick={() => setTab('github')} className={tabClass('github')}>GitHub</button>
           <button onClick={() => setTab('theme')} className={tabClass('theme')}>Theme</button>
           <button onClick={() => setTab('sound')} className={tabClass('sound')}>Sound</button>
@@ -205,6 +207,8 @@ export function SettingsModal({ onClose }: Props) {
 
         {tab === 'notifications' ? (
           <div className="overflow-y-auto"><NotificationSettings /></div>
+        ) : tab === 'email' ? (
+          <div className="overflow-y-auto"><MailIntakeSettings /></div>
         ) : tab === 'sound' ? (
           <SoundSettingsPanel />
         ) : tab === 'theme' ? (

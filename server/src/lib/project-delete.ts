@@ -50,8 +50,11 @@ const OWNED = [
   'testers', 'project_cartridges', 'qa_target_setups',
 ];
 
-/** [table, what its project_id becomes]. `goals` is a backstop: the route has deleted or unfiled them already. */
-const UNLINKED: [string, string | null][] = [['tasks', null], ['goal_pilot_stages', ''], ['goals', '']];
+/**
+ * [table, what its project_id becomes]. `goals` is a backstop: the route has deleted or unfiled them already.
+ * `mail_messages` is correspondence: the message stays on record, it only stops naming the project.
+ */
+const UNLINKED: [string, string | null][] = [['tasks', null], ['goal_pilot_stages', ''], ['goals', ''], ['mail_messages', '']];
 
 export function deleteProjectCascade(projectId: string): void {
   if (!projectId) return;

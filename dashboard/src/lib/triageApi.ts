@@ -83,7 +83,7 @@ export function normIssue(i: Partial<TriageIssue> & Record<string, unknown>): Tr
     // The server's names (server/src/lib/triage/types.ts): issueKey, reporterName, jiraCreatedAt, firstCommentAt.
     id: str(i.id), sourceId: str(i.sourceId), jiraKey: str(i.jiraKey ?? i.issueKey), jiraUrl: str(i.jiraUrl),
     summary: str(i.summary), reporter: str(i.reporter ?? i.reporterName), stage, state, outcome: str(i.outcome),
-    labels: arr<string>(i.labels).map(str), prUrl: str(i.prUrl),
+    labels: arr<string>(i.labels).map(str), project: str(i.project), repo: str(i.repo), prUrl: str(i.prUrl),
     reportedAt: str(i.reportedAt ?? i.jiraCreatedAt ?? i.createdAt), updatedAt: str(i.updatedAt),
     firstResponseAt: str(i.firstResponseAt ?? i.firstCommentAt),
     agentMinutes: num(i.agentMinutes), dispatches: num(i.dispatches),
@@ -142,7 +142,13 @@ export function normMetrics(m: Partial<TriageMetrics> | null | undefined): Triag
 /** Where Jira posts its events for this source (a public deployment; locally the server polls). */
 export const webhookUrl = (origin: string, sourceId: string) => `${origin}${BASE}/webhook/${encodeURIComponent(sourceId)}`;
 
+/** A Jira label that sends a bug to a repository. */
+export interface TriageRepoLabel { label: string; repo: string; project: string }
+
 export const triageApi = {
+  /** The Jira labels that send a bug to a repository: one per repo of every live project. */
+  repoLabels: async (): Promise<TriageRepoLabel[]> => arr<Partial<TriageRepoLabel>>(await request<unknown>('/repo-labels'))
+    .map((l) => ({ label: String(l.label ?? ''), repo: String(l.repo ?? ''), project: String(l.project ?? '') })).filter((l) => l.label),
   sources: async () => list<Partial<TriageSource>>(await request('/sources'), 'sources').map(normSource),
   createSource: async (s: Omit<TriageSource, 'id'>) => normSource(await request<Partial<TriageSource>>('/sources', post(s))),
   updateSource: async (s: TriageSource) => normSource(await request<Partial<TriageSource>>(`/sources/${encodeURIComponent(s.id)}`, put(s))),
@@ -169,6 +175,10 @@ export const triageApi = {
   retry: (id: string) => request<unknown>(`/issues/${encodeURIComponent(id)}/retry`, post()),
   handover: (id: string) => request<unknown>(`/issues/${encodeURIComponent(id)}/handover`, post()),
   reopen: (id: string) => request<unknown>(`/issues/${encodeURIComponent(id)}/reopen`, post()),
+  /** Fixed elsewhere or obsolete: the server stops working on it and closes its Jira ticket. Retry brings it back. */
+  close: (id: string) => request<unknown>(`/issues/${encodeURIComponent(id)}/close`, post()),
+  /** The owner approves the fix: the server merges the pull request and deletes the bug's branch. */
+  approve: (id: string) => request<unknown>(`/issues/${encodeURIComponent(id)}/approve`, post()),
 
   settings: async () => normSettings(await request<Partial<TriageSettings>>('/settings')),
   updateSettings: async (s: Partial<TriageSettings>) => normSettings(await request<Partial<TriageSettings>>('/settings', put(s))),

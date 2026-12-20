@@ -10,9 +10,9 @@ export type TriageStage = 'intake' | 'triage' | 'code_check' | 'reproduce' | 'fi
 /** Where an issue stands right now (`triage_issues.state`). */
 export type TriageIssueState =
   | 'queued' | 'working' | 'waiting_reporter' | 'waiting_review' | 'handed_over'
-  | 'labelled' | 'fixed' | 'released' | 'paused' | 'error';
+  | 'labelled' | 'fixed' | 'released' | 'paused' | 'error' | 'closed';
 export const TRIAGE_ISSUE_STATES: readonly TriageIssueState[] = [
-  'queued', 'working', 'waiting_reporter', 'waiting_review', 'handed_over', 'labelled', 'fixed', 'released', 'paused', 'error',
+  'queued', 'working', 'waiting_reporter', 'waiting_review', 'handed_over', 'labelled', 'fixed', 'released', 'paused', 'error', 'closed',
 ];
 
 /** The limits a source puts on each issue (the scope's guardrails 4 and 6). */
@@ -64,6 +64,9 @@ export interface TriageIssue {
   /** The last stage's outcome (plausible, duplicate, fix_ready, …). */
   outcome: string;
   labels: string[];
+  /** The NeonCore project it belongs to, and the repository it is fixed in ('' until a label or a mapping says). */
+  project: string;
+  repo: string;
   prUrl: string;
   /** When the reporter filed it. */
   reportedAt: string;

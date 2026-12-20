@@ -36,6 +36,8 @@ export function adfToText(node: unknown): string {
 
 export interface JiraIssue {
   key: string; projectKey: string; summary: string; description: string; issueType: string; status: string;
+  /** Jira counts its status as done (closed, duplicate, won't do…). */
+  done?: boolean;
   reporter: { accountId: string; displayName: string }; labels: string[]; created: string; updated: string;
   environment: string; attachments: { filename: string; url: string }[]; links: { key: string; type: string }[];
 }
@@ -110,6 +112,24 @@ export class JiraClient {
     return true;
   }
 
+  /**
+   * Close the ticket: the move to `preferred` when Jira offers it, else to a status in Jira's Done
+   * category (Done, Closed, Resolved before any other). Answers the status it moved to — '' when
+   * nothing offered from where the ticket stands closes it.
+   */
+  async close(key: string, preferred = ''): Promise<string> {
+    type Move = { id: string; name: string; to?: { name?: string; statusCategory?: { key?: string } } };
+    const r = await this.call<{ transitions?: Move[] }>('GET', `/rest/api/3/issue/${encodeURIComponent(key)}/transitions`);
+    const offered = r?.transitions ?? [];
+    const to = (m: Move) => (m.to?.name ?? '').toLowerCase();
+    const closing = offered.filter((m) => m.to?.statusCategory?.key === 'done');
+    const pick = (preferred && offered.find((m) => to(m) === preferred.toLowerCase() || m.name.toLowerCase() === preferred.toLowerCase()))
+      || ['done', 'closed', 'resolved'].map((n) => closing.find((m) => to(m) === n)).find(Boolean) || closing[0];
+    if (!pick) return '';
+    await this.call('POST', `/rest/api/3/issue/${encodeURIComponent(key)}/transitions`, { transition: { id: pick.id } });
+    return pick.to?.name ?? pick.name;
+  }
+
   addRemoteLink(key: string, url: string, title: string): Promise<unknown> {
     return this.call('POST', `/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`, { object: { url, title } });
   }
@@ -147,6 +167,7 @@ function toIssue(raw: unknown): JiraIssue {
     key: String(r.key), projectKey: String(f.project?.key ?? String(r.key).split('-')[0]),
     summary: String(f.summary ?? ''), description: adfToText(f.description).trim(),
     issueType: String(f.issuetype?.name ?? ''), status: String(f.status?.name ?? ''),
+    done: f.status?.statusCategory?.key === 'done',
     reporter: { accountId: String(f.reporter?.accountId ?? ''), displayName: String(f.reporter?.displayName ?? '') },
     labels: Array.isArray(f.labels) ? f.labels.map(String) : [],
     created: String(f.created ?? ''), updated: String(f.updated ?? ''), environment: adfToText(f.environment).trim(),

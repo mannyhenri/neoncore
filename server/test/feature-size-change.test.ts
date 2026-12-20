@@ -56,8 +56,8 @@ function cartridge(repo: string, type = 'claude'): string {
   io.connect(id);
   return id;
 }
-const ONE_TEST = [{ text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test' }];
-const ONE_CHECK = [{ text: 'The settings page explains the export in plain words.', expect: 'A new owner understands it unaided.', verify: 'checklist' }];
+const ONE_TEST = [{ text: 'When an owner saves an expense of 12.50, the system shall list it.', expect: 'save 12.50 → the list shows 12.50', verify: 'test', onScreen: true }];
+const ONE_CHECK = [{ text: 'The settings page explains the export in plain words.', expect: 'A new owner understands it unaided.', verify: 'checklist', onScreen: true }];
 
 /** A pilot taken through scope at `size`; a large one's planner proposes `templates`. */
 async function scoped(size: FeatureSize, criteria: unknown[], repo = tmpRepo(), templates = ['CE: Phase 2 — Plan', 'CE: Phase 3 — Implement']) {
@@ -112,7 +112,7 @@ test('a plan already accepted (not started) is made again too', async () => {
 });
 
 test('down to a size its criteria do not fit: refused, with the reason', async () => {
-  const many = [1, 2, 3, 4].map((i) => ({ text: `Behaviour ${i} is visible.`, expect: `case ${i}`, verify: 'test' }));
+  const many = [1, 2, 3, 4].map((i) => ({ text: `Behaviour ${i} is visible.`, expect: `case ${i}`, verify: 'test', onScreen: true }));
   const { pilotId } = await scoped('medium', many);
   const r = await resize(pilotId, 'small');
   assert.equal(r.status, 400);

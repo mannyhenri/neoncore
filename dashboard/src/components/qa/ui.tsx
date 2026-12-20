@@ -22,7 +22,8 @@ const STATUS: Record<QaRunStatus, { label: string; cls: string; dot: string }> =
 };
 
 export function StatusPill({ status }: { status: string }) {
-  const s = STATUS[status as QaRunStatus] ?? { label: status || '—', cls: 'bg-white/[0.06] text-gray-300', dot: 'bg-gray-400' };
+  // 'not_browser' is a test RESULT, never a run status: nothing in the test is something a page can show.
+  const s = STATUS[status as QaRunStatus] ?? { label: status === 'not_browser' ? 'Not a browser check' : status || '—', cls: 'bg-white/[0.06] text-gray-300', dot: 'bg-gray-400' };
   return (
     <span data-qa-status={status} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${s.cls}`}>
       <span className={`w-[7px] h-[7px] rounded-full ${s.dot}`} aria-hidden="true" />

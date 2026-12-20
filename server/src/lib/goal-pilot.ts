@@ -34,7 +34,7 @@ import { featureStageProblem } from './feature-stages.js';
 import { TIER_PROCESS } from './feature-tiers.js';
 import { randomUUID } from 'crypto';
 import { availableTemplates, templateIdForName } from './goal-decomposition.js';
-import { type Criterion, type FeatureSize, normalizeCriteria, acceptedCriteria, criteriaText, deleteContract, FEATURE_SIZES, DEFAULT_FEATURE_SIZE, featureSize, overBudget, TESTABLE_WORK_TYPES } from './acceptance-contract.js';
+import { type Criterion, type FeatureSize, normalizeCriteria, acceptedCriteria, onScreenError, criteriaText, deleteContract, FEATURE_SIZES, DEFAULT_FEATURE_SIZE, featureSize, overBudget, TESTABLE_WORK_TYPES } from './acceptance-contract.js';
 import { FAST_LANE_TEMPLATE, FAST_LANE_MAX_ATTEMPTS } from './templates/fast-lane.js';
 import { skippableStepNames } from './stage-steps.js';
 
@@ -588,7 +588,7 @@ export function normalizeScopeResult(raw: unknown, alreadyAsked: ReadonlySet<str
     const brief = normalizeBrief(r.brief, notes, Array.isArray(rawCriteria) && rawCriteria.length > 0);
     if (!brief) return fail('status "complete" needs a brief with at least a summary, and acceptance criteria');
     const criteria = normalizeCriteria(rawCriteria, { fallback: brief.acceptanceCriteria, workType }, notes);
-    if (criteria.length === 0) return fail('status "complete" needs at least one acceptance criterion (`criteria`: [{ "text", "expect", "verify" }])');
+    if (criteria.length === 0) return fail('status "complete" needs at least one acceptance criterion (`criteria`: [{ "text", "expect", "verify", "onScreen" }])');
     // The size: the person's, when they gave one (the planner cannot re-size it); else the planner's.
     const fixed = featureSize(personSize);
     const sent = featureSize(r.size ?? b?.size);
@@ -599,6 +599,17 @@ export function normalizeScopeResult(raw: unknown, alreadyAsked: ReadonlySet<str
     const over = overBudget(criteria.length, size);
     if (over) return fail(fixed ? over.replace(/ — or, if the work.*$/, ' (the person set the size, so it cannot be changed)') : over);
     brief.size = size;
+    // What a browser can check is said HERE, by the one who wrote the criterion — browser QA takes
+    // only the on-screen ones (lib/qa/feature-link.ts). A feature that came with plain lines and no
+    // structured criteria is left unsaid: nobody wrote an Expected to judge.
+    if (Array.isArray(rawCriteria) && rawCriteria.length > 0) {
+      const unsaid = criteria.filter((c) => c.verify !== 'command' && c.onScreen === undefined);
+      if (unsaid.length) {
+        return fail(`${unsaid.map((c) => c.id).join(', ')}: say whether ${unsaid.length === 1 ? 'it is' : 'each is'} checkable on screen — "onScreen": true when a person can do it on a page and see the result (then "expect" says what they do and what they see), "onScreen": false when it is proven below the screen (a request body, a stub, an internal event, a file)`);
+      }
+      const blind = onScreenError(criteria);
+      if (blind) return fail(blind);
+    }
     // Blueprint Bay: does it add or change a screen? (A medium / large one then gets its mockup.)
     const screenRaw = r.screen ?? b?.screen;
     const screen = typeof screenRaw === 'boolean' ? screenRaw : /^(yes|true)$/i.test(str(screenRaw)) ? true : /^(no|false)$/i.test(str(screenRaw)) ? false : null;

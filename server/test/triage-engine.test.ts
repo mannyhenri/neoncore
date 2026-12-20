@@ -41,10 +41,15 @@ setTriageSender((agentId, prompt) => { sent.push({ agentId, prompt }); return { 
 let reproExit = 1; let suiteExit = 0; let diffText = '';
 let pr = { state: 'OPEN' as 'OPEN' | 'MERGED' | 'CLOSED', reviewDecision: '', mergeCommit: '', reviewComments: [] as string[] };
 let released = false;
+/** The repository folders are played: which branch each one is on. */
+const folder = new Map<string, string>();
 setSandbox({
-  createWorkspace: (_repo, branch) => ({ worktreePath: `/tmp/wt-${branch.replace('/', '-')}`, branch, base: 'main' }),
-  launch: () => null,
   agentFor: () => 'tri-code',
+  folderState: async (repo) => ({ branch: folder.get(repo) ?? 'main', base: 'main', changed: [], untracked: [] }),
+  startBranch: async (repo, branch) => { folder.set(repo, branch); },
+  leaveBranch: async (repo, i) => { folder.set(repo, i.base); return { moved: true, kept: true, committed: false }; },
+  mergePr: async () => 'abc123',
+  dropBranch: async () => [],
   runCommand: async (_cwd, command) => ({ code: command.includes('suite') ? suiteExit : reproExit, output: `ran ${command}` }),
   diff: async () => diffText,
   openPr: async (_cwd, i) => `https://github.com/acme/demo/pull/${i.branch.length}`,
@@ -81,8 +86,12 @@ function source(over: Record<string, unknown> = {}) {
 }
 function issueAt(stage: Stage, src = source()) {
   const i = createIssue({ sourceId: src.id, issueKey: `DEMO-${Math.floor(Math.random() * 1e6)}`, projectKey: 'DEMO', summary: 'Totals are wrong', description: 'Steps…', reporterId: 'rep-1', reporterName: 'Rita' });
+  // Each bug in a folder of its own (one bug at a time per folder); the code stages hold it, on their branch.
+  const repoPath = `/tmp/demo-repo-${i.issueKey}`;
+  const inFolder = ['reproduce', 'fix', 'pull_request'].includes(stage);
+  if (inFolder) folder.set(repoPath, `bug/${i.issueKey}`);
   return updateIssue(i.id, {
-    stage, state: 'working', worktreePath: '/tmp/wt', branch: `bug/${i.issueKey}`, baseBranch: 'main', repoPath: '/tmp/demo-repo',
+    stage, state: 'working', worktreePath: inFolder ? repoPath : '', branch: `bug/${i.issueKey}`, baseBranch: 'main', repoPath,
     repro: { testFile: 'test/total.test.js', command: 'npm test -- total' }, prUrl: stage === 'follow_up' ? 'https://github.com/acme/demo/pull/1' : '',
     findings: { cause: 'a minus instead of a plus', summary: 'use +' },
   });
@@ -154,6 +163,7 @@ const testEdit = (added: string[], removed: string[] = []) => ['diff --git a/tes
 const SKIP_SAMPLES: Record<string, string> = {
   '.skip': "it.skip('totals', () => {", '.only': "describe.only('x', () => {", xit: "xit('totals', () => {", '@skip': '@unittest.skip("flaky")',
   'pytest.mark.skip': '@pytest.mark.skip(reason="later")', 't.Skip': '\tt.Skip("later")', '@Disabled / @Ignore': '@Disabled', 'test.todo': "test.todo('later')",
+  '#[ignore]': '    #[ignore]', 'error.SkipZigTest': '    return error.SkipZigTest;', 'version(none)': 'version(none) unittest',
 };
 for (const [label] of SKIP_PATTERNS) {
   test(`test integrity: adding ${label} is refused`, () => {
@@ -307,8 +317,9 @@ test('end to end: poll → received → triage → code check → reproduced (fa
   const answer = async (result: Record<string, unknown>) => { submitTriageResult(openRequest(issue.id)!.id, result); await triageSettled(); };
   await answer({ classification: 'bug', complete: true, reason: 'clear steps' });
   assert.equal(getIssue(issue.id)!.stage, 'code_check');
-  assert.equal(getIssue(issue.id)!.branch, 'bug/DEMO-501');
+  assert.equal(getIssue(issue.id)!.branch, '', 'the code check is read-only: no branch yet');
   await answer({ verdict: 'plausible', files: ['src/total.js'], reason: 'uses minus' });
+  assert.equal(getIssue(issue.id)!.branch, 'bug/DEMO-501');
   reproExit = 1;
   await answer({ reproduced: true, testFile: 'test/total.test.js', command: 'npm test -- total', tried: 'the steps' });
   assert.equal(getIssue(issue.id)!.stage, 'fix');

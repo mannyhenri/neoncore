@@ -46,10 +46,12 @@ import qaRouter, { recorderRouter as qaRecorderRouter } from './routes/qa.js';
 import { startQaEngine } from './lib/qa/engine.js';
 import triageRouter, { triageWebhook } from './routes/triage.js';
 import { startTriageEngine } from './lib/triage/engine.js';
+import mailRouter from './routes/mail.js';
+import { startMailIntake } from './lib/mail/intake.js';
 import testerRouter, { testerPublicRouter } from './routes/tester.js';
 import { startTesterEngine } from './lib/tester/engine.js';
 import { resumeTunnel, stopTunnelOnExit } from './lib/tester/tunnel.js';
-import { stopAllPreviewProcesses } from './lib/tester/previews.js';
+import { releasePreviewProcesses } from './lib/tester/previews.js';
 import { stopAllInstances } from './lib/qa/instances.js';
 import { setPreviewServerPort } from './lib/tester/preview-gate.js';
 import { openBackgroundTasks, sweepBackgroundDeadlines, sweepQuietWorking } from './lib/background-tasks.js';
@@ -148,6 +150,8 @@ app.use('/api/qa', qaRouter);
 app.use('/qa', qaRecorderRouter);
 // Bug Triage (docs/plans/bug-triage.md): Jira bugs worked through triage → fix → PR.
 app.use('/api/triage', triageRouter);
+// Email intake (docs/plans/email-intake.md): a mailbox whose mail becomes bugs and features.
+app.use('/api/mail', mailRouter);
 // The tester loop (lib/tester/*): /api/t is the testers' side (key-checked, auth-exempt), /api/tester the owner's.
 app.use('/api/t', testerPublicRouter);
 app.use('/api/tester', testerRouter);
@@ -378,11 +382,13 @@ startMemoryAnalyzer();
 startCleanupScheduler();
 startQaEngine();
 startTriageEngine();
+startMailIntake();
 startTesterEngine();
 setPreviewServerPort(PORT);
 void resumeTunnel(PORT);
 process.on('exit', stopTunnelOnExit);
-process.on('exit', stopAllPreviewProcesses);
+// Previews are NOT stopped with NeonCore: their apps keep serving and the next start adopts them.
+process.on('exit', releasePreviewProcesses);
 process.on('exit', stopAllInstances);   // QA's per-test app instances (lib/qa/instances.ts)
 startWorkflowExecutorV2();
 // Reports written before delivery existed are on the cartridge's disk, complete, and were

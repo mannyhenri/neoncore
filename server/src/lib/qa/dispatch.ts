@@ -15,7 +15,7 @@ import db from '../../db.js';
 import { sendCommandToAgent, noChannel } from '../send-command.js';
 import { isCartridgeBusy } from '../queue-runner.js';
 import { cartridgeExists } from '../cartridge-exists.js';
-import { PLANNER_SILENT_MS, TURN_END_ENGINES } from '../goal-pilot-runner.js';
+import { PLANNER_SILENT_MS, TURN_END_ENGINES, waitingOnAPerson } from '../goal-pilot-runner.js';
 import type { RequestKind } from './types.js';
 
 const nowIso = () => new Date().toISOString();
@@ -118,7 +118,8 @@ export function qaRequestWentSilent(req: QaRequest, now = Date.now()): boolean {
   if (now - Date.parse(req.dispatchedAt) < PLANNER_SILENT_MS) return false;
   const agent = db.prepare('SELECT status, agent_type, turn_ended_at FROM agents WHERE id = ?').get(req.agentId) as
     { status?: string; agent_type?: string; turn_ended_at?: string } | undefined;
-  if (agent?.status === 'working' || agent?.status === 'waiting') return false;
+  // `waiting` only when it really asked something: the idle prompt after a finished turn sets it too.
+  if (agent?.status === 'working' || waitingOnAPerson(req.agentId, agent)) return false;
   if (agent && agent.status !== 'offline' && TURN_END_ENGINES.has(agent.agent_type || 'claude')) {
     const ended = Date.parse(agent.turn_ended_at || '');
     if (!(ended >= Date.parse(req.dispatchedAt))) return false;
@@ -126,6 +127,18 @@ export function qaRequestWentSilent(req: QaRequest, now = Date.now()): boolean {
   const last = (db.prepare('SELECT MAX(timestamp) AS t FROM activity WHERE agent_id = ?').get(req.agentId) as { t?: string | null }).t;
   if (last && now - Date.parse(last) < PLANNER_SILENT_MS) return false;
   return true;
+}
+
+/**
+ * What the cartridge last said, for a request it ended without answering: its reason is usually
+ * right there ("it still lists AC-2 and AC-3, and NeonCore refuses a submission that has no steps
+ * for them") and a bare "finished without submitting" sends the person to its terminal to find it.
+ */
+function lastWordsOf(agentId: string): string {
+  const said = ((db.prepare('SELECT last_message FROM agents WHERE id = ?').get(agentId) as { last_message?: string } | undefined)?.last_message ?? '')
+    .replace(/\s+/g, ' ').trim();
+  if (!said) return '';
+  return ` — it said: "${said.length > 400 ? `${said.slice(0, 400)}…` : said}"`;
 }
 
 /** One pass: send queued requests whose cartridge is free; fail silent or over-budget ones. */
@@ -137,7 +150,7 @@ export function sweepQaRequests(now = Date.now(), budgetMinutesOf: (req: QaReque
       else if (!isCartridgeBusy(req.agentId) && !inFlightFor(req.agentId, req.id)) deliver(req.id);
       continue;
     }
-    if (qaRequestWentSilent(req, now)) { failRequest(req.id, 'the cartridge finished without submitting'); continue; }
+    if (qaRequestWentSilent(req, now)) { failRequest(req.id, `the cartridge finished without submitting${lastWordsOf(req.agentId)}`); continue; }
     // A hard cap: twice the target's minutes budget, for a cartridge that keeps going forever.
     if (req.dispatchedAt && now - Date.parse(req.dispatchedAt) > budgetMinutesOf(req) * 2 * 60_000) {
       failRequest(req.id, `no answer within the run's budget (${budgetMinutesOf(req)} minutes)`);

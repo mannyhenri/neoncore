@@ -63,10 +63,19 @@ export function messageBody(issue: Pick<TriageIssue, 'reporterId' | 'reporterNam
   return adfDoc(paras);
 }
 
-export type JiraFor = (source: TriageSource) => Pick<JiraClient, 'addComment' | 'addLabels' | 'transitionTo' | 'addRemoteLink'>;
+export type JiraFor = (source: TriageSource) => Pick<JiraClient, 'addComment' | 'addLabels' | 'transitionTo' | 'addRemoteLink' | 'close'>;
 let jiraFor: JiraFor = (source) => new JiraClient(source);
 export function setMessengerJira(fn: JiraFor | null): void { jiraFor = fn ?? ((s) => new JiraClient(s)); }
 export const jiraOf = (source: TriageSource) => jiraFor(source);
+
+/**
+ * How a bug that came by mail hears back: a reply on its thread. Set by the mail intake
+ * (lib/mail/intake.ts), which owns the mailbox; 'off' when replies are turned off or the mail came
+ * from a machine. The lines are the same words Jira would get — never the link to the code.
+ */
+export type EmailMessenger = (issue: TriageIssue, moment: Moment, lines: string[]) => Promise<'sent' | 'off'>;
+let emailMessenger: EmailMessenger | null = null;
+export function setEmailMessenger(fn: EmailMessenger | null): void { emailMessenger = fn; }
 
 /**
  * Send a moment's comment. Returns 'sent', 'held' (external reporter, PR not approved yet) or
@@ -77,6 +86,18 @@ export async function sendMoment(source: TriageSource, issue: TriageIssue, momen
     updateIssue(issue.id, { heldMessage: JSON.stringify(d) });
     logEvent(issue.id, 'message', 'solution_found held: the reporter is external, so it goes out once a person approves the PR', { moment });
     return 'held';
+  }
+  if (issue.origin === 'email' && emailMessenger) {
+    const lines = renderMessage(moment, d);
+    if ((await emailMessenger(issue, moment, lines)) === 'off') {
+      logEvent(issue.id, 'message', `${moment}: not sent — replies by mail are off for this bug`, { moment, lines });
+      return 'skipped';
+    }
+    const fresh = getIssue(issue.id);
+    if (fresh && !fresh.firstCommentAt) updateIssue(issue.id, { firstCommentAt: nowIso() });
+    if (moment === 'solution_found') updateIssue(issue.id, { heldMessage: '' });
+    logEvent(issue.id, 'message', `told the reporter by mail: ${moment}`, { moment, lines });
+    return 'sent';
   }
   if (issue.origin !== 'jira') {
     logEvent(issue.id, 'message', `${moment}: not sent — this issue is not in Jira`, { moment, lines: renderMessage(moment, d) });
@@ -103,4 +124,19 @@ export async function transition(source: TriageSource, issue: TriageIssue, which
   if (!source.transitions || !name || issue.origin !== 'jira') return;
   const moved = await jiraOf(source).transitionTo(issue.issueKey, name);
   logEvent(issue.id, 'transition', moved ? `moved to ${name}` : `could not move to ${name} (no such transition)`, { which, name, moved });
+}
+
+/**
+ * A person closed the bug in NeonCore: its ticket is closed in Jira too — their act, so it does not
+ * wait on the source's switch for automatic status changes. Answers what to say on the bug's line;
+ * a ticket Jira would not close is said so, never thrown (the bug is closed here either way).
+ */
+export async function closeInJira(source: TriageSource, issue: TriageIssue): Promise<string> {
+  if (issue.origin !== 'jira') return '';
+  try {
+    const status = await jiraOf(source).close(issue.issueKey, source.transitionNames.done);
+    return status ? `Jira: moved to ${status}` : 'Jira: NOT closed — no closing status is offered from where the ticket is; close it there';
+  } catch (e) {
+    return `Jira: NOT closed — ${(e as Error).message}`;
+  }
 }

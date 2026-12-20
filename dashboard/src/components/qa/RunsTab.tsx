@@ -22,14 +22,15 @@ function RunDetailView({ detail }: { detail: QaRunDetail }) {
             <span className="font-semibold text-gray-100">{r.testName || r.testId}</span>
             <StatusPill status={r.repaired && r.status === 'passed' ? 'passed_with_repair' : r.status} />
           </div>
-          {r.error && <div className="text-[13px] text-red-200">{r.error}</div>}
+          {r.error && <div className={`text-[13px] ${r.status === 'not_browser' ? 'text-gray-400' : 'text-red-200'}`}>{r.error}</div>}
           <ol className="space-y-1 text-[13px]">
             {r.steps.map((s) => (
               <li key={s.index} data-qa-step={s.status} className="flex gap-2 items-start">
                 <span className={`w-4 shrink-0 ${s.status === 'passed' ? 'text-emerald-300' : s.status === 'failed' ? 'text-red-300' : 'text-gray-500'}`} aria-label={s.status}>
                   {s.status === 'passed' ? '✓' : s.status === 'failed' ? '✗' : '–'}
                 </span>
-                <span className="flex-1 text-gray-300">{s.sentence}{s.error && <span className="block text-red-200/90 font-mono text-[12px]">{s.error}</span>}</span>
+                <span className="flex-1 text-gray-300">{s.sentence}{s.error && <span className="block text-red-200/90 font-mono text-[12px]">{s.error}</span>}
+                  {s.notBrowser && <span data-qa-step-not-browser className="block text-gray-400 text-[12px]">Not a browser check — {s.notBrowser}</span>}</span>
                 {s.screenshot && (
                   <a href={evidenceUrl(detail.id, s.screenshot)} target="_blank" rel="noreferrer" className="shrink-0">
                     <img src={evidenceUrl(detail.id, s.screenshot)} alt={`Screenshot of step ${s.index + 1}`} className="w-24 h-14 object-cover rounded-md border border-white/[0.1]" />

@@ -38,7 +38,7 @@ const OWN = [
   'AC-2: When a skill has no instructions, the system shall route and answer exactly as today. Expected: same route',
   'AC-3: When two skills are on, the system shall give both sets of instructions in order. Expected: both present',
 ];
-const crit = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `When check ${i + 1} runs, the system shall pass.`, expect: `check ${i + 1} → ok`, verify: 'test' }));
+const crit = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `When check ${i + 1} runs, the system shall pass.`, expect: `check ${i + 1} → ok`, verify: 'test', onScreen: true }));
 let n = 0;
 function feature(own: string[], intake: Record<string, string> = {}) {
   const pid = `keep-${++n}`;

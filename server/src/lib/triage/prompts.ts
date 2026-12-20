@@ -67,7 +67,7 @@ export function triagePrompt(requestId: string, issue: TriageIssue, ctx: { recen
 export function codeCheckPrompt(requestId: string, issue: TriageIssue, source: TriageSource): string {
   return [
     header('code_check', requestId, issue),
-    `You are in ${issue.worktreePath} (branch ${issue.branch}). READ ONLY for this stage: change no file.`,
+    `You are in ${issue.repoPath}. READ ONLY for this stage: change no file, and do not switch branch.`,
     '',
     fencedTicket(issue),
     '',
@@ -82,29 +82,41 @@ export function codeCheckPrompt(requestId: string, issue: TriageIssue, source: T
   ].join('\n');
 }
 
-export function reproducePrompt(requestId: string, issue: TriageIssue, source: TriageSource): string {
+/**
+ * The suite NeonCore runs after a fix: the one the cartridge named at reproduce for the part of the
+ * repository the bug is in, else the source's. One command cannot be the suite of a repository of
+ * several parts (`npm test` with no package.json at the root — Gridlight, 2026-12-17).
+ */
+export const suiteOf = (issue: TriageIssue, source: TriageSource): string => issue.repro.suite || source.testCommand;
+
+export function reproducePrompt(requestId: string, issue: TriageIssue, source: TriageSource, problems?: string[]): string {
   return [
     header('reproduce', requestId, issue),
-    `You are in ${issue.worktreePath} (branch ${issue.branch}).`,
+    `You are in ${issue.repoPath}, on branch ${issue.branch} — NeonCore made it for this bug from ${issue.baseBranch}.`,
+    'Stay on this branch: do not switch branch, stash or reset, and leave alone any file that was already there untracked.',
     '',
     fencedTicket(issue),
+    ...(problems?.length ? ['', 'Your last answer was not accepted:', ...problems.map((p) => `- ${p}`)] : []),
     '',
     'Write ONE new automated test that fails exactly the way the report describes, next to the existing tests and in their',
-    'style. Do not change application code in this stage. Run it at least twice: it must fail both times, for the reported reason.',
+    'style (where tests live inside the source file — Rust, Zig, D — add it there: that file is then the test file). Do not change application code in this stage. Run it at least twice: it must fail both times, for the reported reason.',
     'Then submit the test file (repo-relative) and the command that runs ONLY that test. NeonCore runs that command itself, twice,',
     'and only counts the bug as reproduced if it fails both times.',
     `If you cannot reproduce it, submit reproduced:false and say in \`tried\` what you tried (plain words, for the reporter).`,
-    `The full suite is \`${source.testCommand}\`.`,
+    `The full suite is \`${source.testCommand}\`. If that command does not exist here, or this repository has several parts each with its own`,
+    'suite, also submit `suite`: the ONE command, run from the repository root, that runs the whole suite of the part your test belongs to.',
+    'NeonCore runs it after the fix.',
     ...NEVER,
     '',
-    submitLine('reproduce', requestId, '{reproduced, testFile?, command?, tried}'),
+    submitLine('reproduce', requestId, '{reproduced, testFile?, command?, suite?, tried}'),
   ].join('\n');
 }
 
 export function fixPrompt(requestId: string, issue: TriageIssue, source: TriageSource, review?: string[]): string {
   return [
     header('fix', requestId, issue),
-    `You are in ${issue.worktreePath} (branch ${issue.branch}).`,
+    `You are in ${issue.repoPath}, on branch ${issue.branch} — NeonCore made it for this bug from ${issue.baseBranch}.`,
+    'Stay on this branch: do not switch branch, stash or reset, and leave alone any file that was already there untracked.',
     '',
     fencedTicket(issue),
     '',
@@ -115,12 +127,13 @@ export function fixPrompt(requestId: string, issue: TriageIssue, source: TriageS
     `Limits: at most ${source.limits.maxFiles} files and ${source.limits.maxLines} changed lines (the new test does not count).`,
     `Protected paths you may NOT change: ${source.protectedPaths.join(', ') || 'none'}. If the fix needs them, or is bigger than the`,
     'limits, or is architectural, do not attempt it: submit fixed:false with a `handOver` note for the developer.',
-    'Commit your change on this branch. Then submit `cause` — the cause in one or two plain sentences a non-developer understands',
+    'Do not commit, push or open a pull request: NeonCore commits your change on this branch itself. Submit `cause` — the cause in one or two plain sentences a non-developer understands',
     '(it is told to the reporter) — and `summary` (what you changed, for the PR).',
-    `NeonCore then runs the reproduction test and the full suite (\`${source.testCommand}\`) itself and checks the diff against the`,
-    'limits above; a claim it cannot confirm is not a fix.',
+    `NeonCore then runs the reproduction test and the full suite (\`${suiteOf(issue, source)}\`) itself and checks the diff against the`,
+    'limits above; a claim it cannot confirm is not a fix. If that suite command does not exist in this repository, also submit `suite`:',
+    'the ONE command, run from the repository root, that runs the whole suite of the part the test belongs to.',
     ...NEVER,
     '',
-    submitLine('fix', requestId, '{fixed, cause, summary, handOver?}'),
+    submitLine('fix', requestId, '{fixed, cause, summary, suite?, handOver?}'),
   ].join('\n');
 }

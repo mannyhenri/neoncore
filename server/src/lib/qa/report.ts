@@ -45,6 +45,7 @@ export function runReportHtml(runId: string): string {
     const shots = (ev.steps ?? []).filter((s) => s.screenshot).map((s) => `<a href="${esc(evidenceUrl(runId, s.screenshot))}"><img src="${esc(evidenceUrl(runId, s.screenshot))}" alt="step ${s.index + 1}"></a>`).join('');
     const steps = (t?.sentences ?? []).map((s, i) => {
       const st = (ev.steps ?? []).find((x) => x.index === i);
+      if (st?.notBrowser) return `<li class="skipped">${esc(s)}<div class="note">Not a browser check — ${esc(st.notBrowser)}</div></li>`;
       return `<li class="${esc(st?.status ?? 'skipped')}">${esc(s)}${st?.error ? `<div class="err">${esc(st.error)}</div>` : ''}</li>`;
     }).join('');
     const consoleErr = (ev.console ?? []).length ? `<details><summary>Console (${ev.console!.length})</summary><pre>${esc(ev.console!.join('\n'))}</pre></details>` : '';

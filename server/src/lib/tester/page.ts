@@ -1,9 +1,13 @@
 /**
- * THE TESTER'S PAGE — /api/t/<key>/p/<token>. Two columns: what to test (each feature's steps and
- * questions, with a link that opens it as them) on the left, the Feedback/Bug Form on the right.
- * Below both, all feedback and bugs: their own items and what became of each (groups.ts itemStatus,
- * the owner's questions with a reply box), and every other tester's, to answer "Me too" or
- * "Didn't experience this".
+ * THE TESTER'S PAGE — /api/t/<key>/p/<token>. Two columns: what to test on the left, the
+ * Feedback/Bug Form on the right. The left column is made to stay short however many features
+ * there are: "Use the app" (the standing app, previews.ts) on top, then one row per feature,
+ * grouped — New for you · You tested · Earlier · Also running. A row opens to its steps, its
+ * questions, the link that opens it as them, and a feedback box of its own.
+ * Below the form, in that right column, all feedback and bugs: their own items and what became of
+ * each (groups.ts itemStatus, the owner's questions with a reply box), and every other tester's, to
+ * answer "Me too" or "Didn't experience this". The page takes 88% of a desktop screen and the whole
+ * of a phone's (one column, the 16px gutter).
  *
  * The shell is static; the data comes from JSON beside it and is put in with textContent, so
  * nothing a tester or the owner wrote is ever parsed as HTML.
@@ -33,13 +37,13 @@ export function testerPage(opts: { projectName: string; testerName: string; appU
 :root{--ink:#04060C;--panel:rgba(14,20,36,.62);--line:rgba(120,150,255,.14);--line2:rgba(120,150,255,.22);--well:#050913;--t1:#E8EEFF;--t2:#C9D3EC;--t3:#A9B5D3;--t4:#8A97B8;--neon:#5AAEFF;--ember:#FF8A3D;--ok:#4ADE80;--bad:#FF6B6B}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:var(--ink);background-image:radial-gradient(900px 480px at 12% -8%,rgba(59,139,255,.16),transparent 62%),radial-gradient(700px 420px at 100% 0,rgba(90,174,255,.07),transparent 60%);background-attachment:fixed;color:var(--t1);font:16px/1.5 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:1120px;margin:0 auto;padding:28px 16px 72px;display:flex;flex-direction:column;gap:24px}
+main{width:min(100%,max(88vw,1120px));margin:0 auto;padding:28px 16px 72px;display:flex;flex-direction:column;gap:24px}
 h1,h2,h3{font-family:'Space Grotesk',Inter,system-ui,sans-serif;margin:0;letter-spacing:-.01em}h1{font-size:28px}h2{font-size:19px}h3{font-size:17px}
 .eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--t3)}
 .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}.sub{color:var(--t3);margin:4px 0 0}
-.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:24px;align-items:start}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
 .col,.stack{display:flex;flex-direction:column;gap:12px;min-width:0}.col>.stack{gap:12px}.sec{display:flex;flex-direction:column;gap:12px}
-@media (min-width:861px){.col.side{position:sticky;top:16px}}
+.col.side>.sec{margin-top:12px}
 @media (max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}h1{font-size:24px}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .card.live{background:rgba(10,16,32,.8);border-color:rgba(90,174,255,.4);box-shadow:0 0 30px rgba(59,139,255,.14)}
@@ -61,6 +65,11 @@ textarea::placeholder{color:var(--t4)}textarea:focus{border-color:var(--neon);bo
 input[type=file]{color:var(--t3);font:inherit;font-size:14px;max-width:100%}input[type=file]::file-selector-button{min-height:40px;margin-right:10px;border-radius:10px;padding:0 12px;border:1px solid var(--line2);background:transparent;color:#DCEBFF;font:inherit;cursor:pointer}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.err{color:var(--bad);font-size:14px}.done{color:var(--ok);font-size:14px}
 ol.steps{margin:0;padding-left:22px;color:var(--t2);display:flex;flex-direction:column;gap:6px}
+.card.rowc{padding:8px 16px;gap:0}.card.rowc.open{padding-bottom:16px;gap:10px}
+.rowhead{width:100%;min-height:44px;align-items:center;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.rowhead:focus-visible{outline:2px solid var(--neon);outline-offset:4px;border-radius:8px}
+.rowend{display:inline-flex;align-items:center;gap:10px}.chev{color:var(--t3);transition:transform .15s}.open>.rowhead .chev{transform:rotate(180deg)}
+h3.group{font-size:12px;font-family:inherit;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--t3);margin-top:8px}h3.group:first-child{margin-top:0}
 .q{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
 .choice{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 14px;cursor:pointer;color:var(--t2)}
 .choice input{margin:0;accent-color:var(--neon)}.choice:has(input:checked){background:rgba(90,174,255,.2);color:#EAF3FF;box-shadow:inset 0 0 0 1px rgba(90,174,255,.6)}
@@ -71,7 +80,8 @@ ol.steps{margin:0;padding-left:22px;color:var(--t2);display:flex;flex-direction:
 ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener">Open the app</a>` : ''}</header>
 <div class="cols">
 <div class="col">
-  <div class="sec"><h2>What to test</h2><div class="meta">Open it, follow the steps, then answer the questions. Your answers tell the team whether it works — and whether a problem is everyone's or just yours.</div>
+  <div id="app" class="card live" hidden></div>
+  <div class="sec"><h2>What to test</h2><div class="meta">Pick a feature, open it, follow the steps, then answer the questions. Your answers tell the team whether it works — and whether a problem is everyone's or just yours.</div>
   <div id="rounds" class="stack"><p class="meta">Loading…</p></div></div>
   <div id="install"></div>
   <div id="phones-wrap" class="sec" hidden><h2>Try it on a phone — in your browser</h2><div class="meta">A real iPhone simulator or Android emulator runs the newest version; you tap and type on it here. Use “Send feedback” next to the phone: it includes what the phone shows.</div><div id="phones" class="stack"></div></div>
@@ -91,10 +101,10 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     <div class="note">Your feedback reached the team. You can follow what happens to it in the list below.</div>
     <div class="row"><button class="btn ghost" id="again" type="button">Send another</button></div>
   </div>
+  <div class="sec"><h2>All feedback and bugs</h2><div class="meta">Everything the testers have reported. Seen the same thing? Say “Me too”. Tried it and it was fine? Say “Didn't experience this” — both tell the team how far a problem goes.</div>
+  <div id="feed" class="stack"><p class="meta">Loading…</p></div></div>
 </div>
 </div>
-<div class="sec"><h2>All feedback and bugs</h2><div class="meta">Everything the testers have reported. Seen the same thing? Say “Me too”. Tried it and it was fine? Say “Didn't experience this” — both tell the team how far a problem goes.</div>
-<div id="feed" class="stack"><p class="meta">Loading…</p></div></div>
 </main>
 <script>
 (function () {
@@ -181,8 +191,8 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
   }
   loadFeed(true); setInterval(loadFeed, 30000);
 
-  // WHAT TO TEST: each feature's round — how to test it and the questions about it
-  // (lib/tester/briefs.ts) — and any other live preview, each with its own link.
+  // WHAT TO TEST: "Use the app" (the standing app), then one row per feature — its round
+  // (lib/tester/briefs.ts): how to test it, the questions about it, feedback on it — in groups.
   function phoneButtons(c, p) {
     if (!(p.phones || []).length) return;
     var pr = el('div', 'row'), pm = el('span', 'meta');
@@ -193,76 +203,126 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     });
     pr.appendChild(pm); c.appendChild(pr);
   }
-  function loadRounds() {
+  // A row: the feature's name is the button that opens it. Which rows are open is kept while the list is redrawn.
+  var openRows = {}, openedFirst = false;
+  function rowCard(key, title, pillCls, pillText, live) {
+    var card = el('div', live ? 'card rowc live' : 'card rowc'), head = el('button', 'top rowhead'), body = el('div', 'stack'), end = el('span', 'rowend');
+    head.type = 'button'; head.appendChild(el('strong', '', title));
+    if (pillText) end.appendChild(el('span', 'pill ' + pillCls, pillText));
+    end.appendChild(el('span', 'chev', '▾')); head.appendChild(end);
+    function set(on) { openRows[key] = on; body.hidden = !on; head.setAttribute('aria-expanded', on ? 'true' : 'false'); card.className = card.className.replace(' open', '') + (on ? ' open' : ''); }
+    head.onclick = function () { set(body.hidden); };
+    card.appendChild(head); card.appendChild(body); set(openRows[key] === true);
+    return { card: card, body: body, open: function () { set(true); } };
+  }
+  function roundRow(rd, pv) {
+    var r = rowCard('g:' + rd.goalId, rd.feature, rd.answered ? 'answered' : 'plain', rd.answered ? 'You answered this' : rd.writing ? 'Steps on the way' : 'To test', !rd.answered), c = r.body;
+    if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
+    if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'); tr.appendChild(link('Open it to test', rd.link)); c.appendChild(tr); }
+    if (pv) phoneButtons(c, pv);
+    if (rd.writing) { clearTimeout(loadRounds.again); loadRounds.again = setTimeout(function () { loadRounds(true); }, 20000); return r; }
+    c.appendChild(el('div', 'eyebrow', 'How to test it'));
+    var ol = el('ol', 'steps'); rd.steps.forEach(function (st) { ol.appendChild(el('li', '', st)); }); c.appendChild(ol);
+    if (rd.questions.length) c.appendChild(el('div', 'eyebrow', 'Your answers'));
+    var got = {};
+    rd.questions.forEach(function (q) {
+      var qd = el('div', 'q'), prev = rd.answers[q.id] || { value: '', note: '' };
+      qd.appendChild(el('div', '', q.text));
+      var row = el('div', 'row'), name = rd.goalId + '-' + q.id;
+      if (q.kind === 'yes_no' || q.kind === 'rating') {
+        var opts = q.kind === 'yes_no' ? [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']] : [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
+        var why = el('textarea'); why.placeholder = 'What happened? What did you see instead?'; why.value = prev.note || ''; why.hidden = prev.value !== 'no';
+        opts.forEach(function (o) {
+          var lab = el('label', 'choice'), inp = document.createElement('input'); inp.type = 'radio'; inp.name = name; inp.value = o[0]; inp.checked = prev.value === o[0];
+          inp.onchange = function () { why.hidden = !(q.kind === 'yes_no' && inp.value === 'no'); };
+          lab.appendChild(inp); lab.appendChild(document.createTextNode(o[1])); row.appendChild(lab);
+        });
+        qd.appendChild(row); if (q.kind === 'yes_no') qd.appendChild(why);
+        got[q.id] = function () { var ch = qd.querySelector('input:checked'); return ch ? { value: ch.value, note: q.kind === 'yes_no' ? why.value : '' } : null; };
+      } else {
+        var ta = el('textarea'); ta.placeholder = 'Optional'; ta.value = prev.value || ''; qd.appendChild(ta);
+        got[q.id] = function () { return ta.value.trim() ? { value: ta.value } : null; };
+      }
+      c.appendChild(qd);
+    });
+    var sr = el('div', 'row'), sb = el('button', 'btn', rd.answered ? 'Update my answers' : 'Send my answers'); sb.type = 'button';
+    var sm = el('span', rd.answered ? 'done' : 'meta', rd.answered ? 'Thank you — you answered this one.' : '');
+    sb.onclick = function () {
+      var answers = {};
+      Object.keys(got).forEach(function (k) { var v = got[k](); if (v) answers[k] = v; });
+      if (!Object.keys(answers).length) { sm.className = 'err'; sm.textContent = 'Answer at least one question.'; return; }
+      sb.disabled = true;
+      post('/rounds/' + encodeURIComponent(rd.goalId) + '/answers', { deliveryKey: rd.deliveryKey, answers: answers })
+        .then(function (x) { sb.disabled = false; sb.textContent = 'Update my answers'; sm.className = 'done'; sm.textContent = 'Thank you — sent.' + (x.reported ? ' What did not work went to the team as feedback; it is in the list of feedback.' : ''); loadFeed(true); })
+        .catch(function (e) { sb.disabled = false; sm.className = 'err'; sm.textContent = e.message; });
+    };
+    sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr);
+    // Feedback about this feature. It names the feature and no build: the server knows which version it is tested on.
+    var fb = el('div', 'q'), ft = el('textarea'), fr = el('div', 'row'), fs = el('button', 'btn ghost', 'Send feedback'), fm = el('span', 'meta');
+    fb.setAttribute('data-feedback', rd.goalId); fs.type = 'button';
+    fb.appendChild(el('div', 'label', 'Anything else about ' + rd.feature + '? A bug, or something that could be better.'));
+    ft.placeholder = 'What did you notice? What did you expect?';
+    fs.onclick = function () {
+      var note = ft.value.trim(); if (!note) { fm.className = 'err'; fm.textContent = 'Write what you noticed first.'; return; }
+      fs.disabled = true; fm.className = 'meta'; fm.textContent = 'Sending…';
+      post('/feedback', { note: note, feature: rd.goalId, url: '', userAgent: navigator.userAgent })
+        .then(function () { fs.disabled = false; ft.value = ''; fm.className = 'done'; fm.textContent = 'Thank you — sent. It is in the list of feedback.'; loadFeed(true); })
+        .catch(function (e) { fs.disabled = false; fm.className = 'err'; fm.textContent = e.message; });
+    };
+    fb.appendChild(ft); fr.appendChild(fs); fr.appendChild(fm); fb.appendChild(fr); c.appendChild(fb);
+    return r;
+  }
+  function loadRounds(timed) {
+    var box = document.getElementById('rounds'), at = document.activeElement;
+    // A redraw on a timer waits while someone is writing in the list.
+    if (timed === true && at && at.tagName === 'TEXTAREA' && box.contains(at)) { clearTimeout(loadRounds.again); loadRounds.again = setTimeout(function () { loadRounds(true); }, 20000); return; }
     Promise.all([get('/rounds', {}), get('/previews', {})]).then(function (got) {
-      var rs = got[0].rounds || [], ps = (got[1].previews || []).filter(function (p) { return /^https?:/.test(p.link); });
-      var box = document.getElementById('rounds'); box.textContent = '';
+      var rs = got[0].rounds || [], earlier = got[0].earlier || [], ps = (got[1].previews || []).filter(function (p) { return /^https?:/.test(p.link); });
+      box.textContent = '';
+      // USE THE APP: the app as it is today, to look around in — not something to test.
+      var app = document.getElementById('app'), standing = ps.filter(function (p) { return p.standing; })[0];
+      app.textContent = ''; app.hidden = !standing;
+      if (standing) {
+        var at2 = el('div', 'top'); at2.appendChild(el('strong', '', 'Use the app')); app.appendChild(at2);
+        app.appendChild(el('div', 'note', 'The app as it is today, with everything that has landed. Look around as you like — nothing here is a test.'));
+        var ar = el('div', 'row'); ar.appendChild(link('Open the app', standing.link)); app.appendChild(ar);
+        phoneButtons(app, standing);
+        app.appendChild(el('div', 'meta', 'Updated ' + when(standing.builtAt)));
+      }
+      function group(words) { box.appendChild(el('h3', 'group', words)); }
       // Every round opens the newest version that has its feature; a preview some round opens, or that is a round's own, is not listed again.
       var byId = {}, shown = {}; ps.forEach(function (p) { byId[p.id] = p; });
-      rs.forEach(function (rd) {
-        var card = el('div', rd.answered ? 'card' : 'card live'), top = el('div', 'top'), pv = byId[rd.previewId], c = el('div', 'stack');
-        shown[rd.previewId] = shown[rd.ownPreviewId] = true;
-        top.appendChild(el('strong', '', rd.feature)); card.appendChild(top); card.appendChild(c);
-        if (rd.answered) {
-          // Answered: folded away, so what is still to test stands out.
-          var fold = el('div', 'row'), fb = el('button', 'btn ghost', 'Change my answers'); fb.type = 'button';
-          top.appendChild(el('span', 'pill answered', 'You answered this'));
-          c.hidden = true; fb.onclick = function () { c.hidden = false; fold.hidden = true; };
-          fold.appendChild(fb); card.appendChild(fold);
-        }
-        if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
-        if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'); tr.appendChild(link('Open it to test', rd.link)); c.appendChild(tr); }
-        if (pv) phoneButtons(c, pv);
-        if (rd.writing) { box.appendChild(card); clearTimeout(loadRounds.again); loadRounds.again = setTimeout(loadRounds, 20000); return; }
-        c.appendChild(el('div', 'eyebrow', 'How to test it'));
-        var ol = el('ol', 'steps'); rd.steps.forEach(function (st) { ol.appendChild(el('li', '', st)); }); c.appendChild(ol);
-        if (rd.questions.length) c.appendChild(el('div', 'eyebrow', 'Your answers'));
-        var got = {};
-        rd.questions.forEach(function (q) {
-          var qd = el('div', 'q'), prev = rd.answers[q.id] || { value: '', note: '' };
-          qd.appendChild(el('div', '', q.text));
-          var row = el('div', 'row'), name = rd.goalId + '-' + q.id;
-          if (q.kind === 'yes_no' || q.kind === 'rating') {
-            var opts = q.kind === 'yes_no' ? [['yes', 'Yes'], ['no', 'No'], ['unsure', 'Not sure']] : [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
-            var why = el('textarea'); why.placeholder = 'What happened? What did you see instead?'; why.value = prev.note || ''; why.hidden = prev.value !== 'no';
-            opts.forEach(function (o) {
-              var lab = el('label', 'choice'), inp = document.createElement('input'); inp.type = 'radio'; inp.name = name; inp.value = o[0]; inp.checked = prev.value === o[0];
-              inp.onchange = function () { why.hidden = !(q.kind === 'yes_no' && inp.value === 'no'); };
-              lab.appendChild(inp); lab.appendChild(document.createTextNode(o[1])); row.appendChild(lab);
-            });
-            qd.appendChild(row); if (q.kind === 'yes_no') qd.appendChild(why);
-            got[q.id] = function () { var ch = qd.querySelector('input:checked'); return ch ? { value: ch.value, note: q.kind === 'yes_no' ? why.value : '' } : null; };
-          } else {
-            var ta = el('textarea'); ta.placeholder = 'Optional'; ta.value = prev.value || ''; qd.appendChild(ta);
-            got[q.id] = function () { return ta.value.trim() ? { value: ta.value } : null; };
-          }
-          c.appendChild(qd);
+      var fresh = rs.filter(function (rd) { return !rd.answered; }), tested = rs.filter(function (rd) { return rd.answered; });
+      [['New for you', fresh], ['You tested', tested]].forEach(function (g) {
+        if (!g[1].length) return;
+        group(g[0]);
+        g[1].forEach(function (rd) {
+          shown[rd.previewId] = shown[rd.ownPreviewId] = true;
+          var r = roundRow(rd, byId[rd.previewId]);
+          // The first thing still to test is open when they arrive; the rest stay one line each.
+          if (!openedFirst && !rd.answered) { openedFirst = true; r.open(); }
+          box.appendChild(r.card);
         });
-        var sr = el('div', 'row'), sb = el('button', 'btn', rd.answered ? 'Update my answers' : 'Send my answers'); sb.type = 'button';
-        var sm = el('span', rd.answered ? 'done' : 'meta', rd.answered ? 'Thank you — you answered this one.' : '');
-        sb.onclick = function () {
-          var answers = {};
-          Object.keys(got).forEach(function (k) { var v = got[k](); if (v) answers[k] = v; });
-          if (!Object.keys(answers).length) { sm.className = 'err'; sm.textContent = 'Answer at least one question.'; return; }
-          sb.disabled = true;
-          post('/rounds/' + encodeURIComponent(rd.goalId) + '/answers', { deliveryKey: rd.deliveryKey, answers: answers })
-            .then(function (x) { sb.disabled = false; sb.textContent = 'Update my answers'; sm.className = 'done'; sm.textContent = 'Thank you — sent.' + (x.reported ? ' What did not work went to the team as feedback; it is in the list below.' : ''); loadFeed(true); })
-            .catch(function (e) { sb.disabled = false; sm.className = 'err'; sm.textContent = e.message; });
-        };
-        sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr);
-        box.appendChild(card);
       });
-      // A live preview with no round of its own (a branch previewed by hand): still something to open.
-      ps.forEach(function (p) {
-        if (shown[p.id]) return;
-        var c = el('div', 'card'), top = el('div', 'top');
-        top.appendChild(el('strong', '', p.feature)); c.appendChild(top);
+      // EARLIER: what they were given before and nothing runs any more. Named, with nothing to open.
+      if (earlier.length) group('Earlier');
+      earlier.forEach(function (e) {
+        var c = el('div', 'card rowc'), top = el('div', 'top rowhead'); top.style.cursor = 'default';
+        top.appendChild(el('strong', '', e.feature));
+        top.appendChild(el('span', 'pill ' + (e.answered ? 'answered' : 'closed'), e.answered ? 'You answered this' : 'Not running any more'));
+        c.appendChild(top); box.appendChild(c);
+      });
+      // ALSO RUNNING: a live preview with no round of its own (a branch previewed by hand) — still something to open.
+      var others = ps.filter(function (p) { return !shown[p.id] && !p.standing; });
+      if (others.length) group('Also running');
+      others.forEach(function (p) {
+        var r = rowCard('p:' + p.id, p.feature, 'plain', '', false), c = r.body;
         if (p.changes) c.appendChild(el('div', 'note', p.changes));
         var tr = el('div', 'row'); tr.appendChild(link('Open it to test', p.link)); c.appendChild(tr);
         phoneButtons(c, p);
-        box.appendChild(c);
+        box.appendChild(r.card);
       });
-      if (!box.children.length) box.appendChild(el('p', 'meta', 'Nothing to test right now. When a new version is ready it shows up here.'));
+      if (!box.children.length) box.appendChild(el('p', 'meta', standing ? 'Nothing new to test right now. When a feature is ready it shows up here.' : 'Nothing to test right now. When a new version is ready it shows up here.'));
     });
   }
   loadRounds();

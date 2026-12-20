@@ -22,9 +22,9 @@
  */
 import path from 'path';
 import db from '../../db.js';
-import { cleanSetup, createTest, getResult, getRun, getTarget, getTest, insertRepair, insertRun, listTests, resultsOf, setTestCache, setTestSetup, updateResult, updateRun, type QaResult, type QaRun, type QaTarget } from './store.js';
+import { cleanSetup, createTest, getResult, getRun, getTarget, getTest, insertRepair, insertRun, listTests, nothingForBrowser, resultsOf, setTestCache, setTestNotBrowser, setTestSetup, updateResult, updateRun, type QaResult, type QaRun, type QaTarget, type QaTest } from './store.js';
 import { hold, isolates, release, startInstance, type Instance } from './instances.js';
-import { parseCache, parseSentenceActions, validateRepair } from './actions.js';
+import { parseAuthored, parseSentenceActions, validateRepair } from './actions.js';
 import { recordFinding } from './findings.js';
 import { completeRequest, dispatchRequest, failRequest, getRequest, onQaRequestFailed, requestsOf, sweepQaRequests, type QaRequest } from './dispatch.js';
 import { authorPrompt, explorePrompt, repairPrompt } from './prompts.js';
@@ -110,6 +110,9 @@ async function step(runId: string): Promise<void> {
     updateRun(runId, { status: 'running' });
     const test = getTest(next.testId);
     if (!test) { updateResult(next.id, { status: 'failed', error: 'the test was deleted' }); continue; }
+    // Its cartridge said of every sentence that no browser can do it: nothing to start, nothing to
+    // drive, and no verdict — it neither passes nor fails.
+    if (test.cache && nothingForBrowser(test)) { updateResult(next.id, { status: 'not_browser', error: notBrowserWhy(test) }); continue; }
     // A shared app: up, and from this test's checkout, before anything drives it. (It cannot be
     // started → the run is an error, as it always was.)
     if (!isolates(target)) {
@@ -142,7 +145,27 @@ function held(req: QaRequest, inst: Instance | null): QaRequest {
 
 const blockedRun = (error: string): RunnerResult => ({ status: 'blocked', steps: [], console: [], network: [], trace: '', durationMs: 0, error });
 
+/** Why none of a test's sentences is a browser check, sentence by sentence. */
+const notBrowserWhy = (test: QaTest) => `nothing a browser can check: ${test.sentences.map((_, i) => `${i + 1}. ${test.notBrowser[i] ?? ''}`).join(' · ')}`;
+
+/**
+ * Replay a test: the browser is given only the sentences it can do. The ones the authoring
+ * cartridge named as not a browser check are left out, and come back as steps that say so — at
+ * their own place, so a step's index is always the sentence's.
+ */
 async function replay(run: QaRun, target: QaTarget, result: QaResult, sentences: string[], cache: QaAction[][]): Promise<RunnerResult> {
+  const notBrowser = getTest(result.testId)?.notBrowser ?? {};
+  const keep = sentences.map((_, i) => i).filter((i) => notBrowser[i] === undefined);
+  if (keep.length === sentences.length) return drive(run, target, result, sentences, cache);
+  const r = await drive(run, target, result, keep.map((i) => sentences[i]), keep.map((i) => cache[i]));
+  const steps = [
+    ...r.steps.map((s) => ({ ...s, index: keep[s.index] ?? s.index })),
+    ...sentences.map((sentence, index) => ({ index, sentence, status: 'skipped' as const, notBrowser: notBrowser[index] })).filter((s) => s.notBrowser !== undefined),
+  ].sort((a, b) => a.index - b.index);
+  return { ...r, steps };
+}
+
+async function drive(run: QaRun, target: QaTarget, result: QaResult, sentences: string[], cache: QaAction[][]): Promise<RunnerResult> {
   const out = path.join(runDir(run.id), `${result.position + 1}-${result.testId.slice(0, 8)}-${result.repairs}`);
   if (!isolates(target)) return qaRunner()(specFor(target, sentences, cache), out, abortOf(run.id).signal);
   // A fresh instance with the test's own data, every time: nothing an earlier attempt did carries over.
@@ -231,10 +254,18 @@ function finish(runId: string): void {
   const results = resultsOf(runId);
   const failed = results.filter((r) => r.status === 'failed').length;
   const repaired = results.filter((r) => r.status === 'passed_with_repair').length;
-  const passed = results.length - failed;
-  const status = failed > 0 ? 'failed' : repaired > 0 ? 'passed_with_repair' : 'passed';
+  // A test with nothing a browser can check is not counted: it did not pass and did not fail.
+  const unchecked = results.filter((r) => r.status === 'not_browser').length;
+  const checked = results.length - unchecked;
+  const passed = checked - failed;
   aborts.delete(runId);
-  updateRun(runId, { status, finishedAt: nowIso(), summary: `${passed}/${results.length} passed${repaired ? `, ${repaired} with repair` : ''}${failed ? `, ${failed} failed` : ''}` });
+  if (checked === 0 && unchecked > 0) {
+    // Nothing ran, so there is no verdict to give: the run ends "completed", like an exploration.
+    updateRun(runId, { status: 'completed', finishedAt: nowIso(), summary: `Nothing a browser can check — ${unchecked === 1 ? 'the test has' : `${unchecked} tests have`} no sentence a page can do` });
+    return;
+  }
+  const status = failed > 0 ? 'failed' : repaired > 0 ? 'passed_with_repair' : 'passed';
+  updateRun(runId, { status, finishedAt: nowIso(), summary: `${passed}/${checked} passed${repaired ? `, ${repaired} with repair` : ''}${failed ? `, ${failed} failed` : ''}${unchecked ? `, ${unchecked} with nothing a browser can check` : ''}` });
 }
 
 // ── submissions ─────────────────────────────────────────────────────────────────────────
@@ -278,16 +309,34 @@ export function submitQaResult(requestId: string, raw: unknown): SubmitOutcome {
   if (!result || !test) throw new QaError('the test for this request is gone', 410);
 
   if (req.kind === 'author') {
-    const cache = parseCache(body.cache, test.sentences);
-    // On an isolating target the test's data comes with its actions: '' when it needs none.
-    const setup = isolates(target) ? (body.setup === undefined ? missingSetup() : cleanSetup(body.setup)) : null;
+    // "A browser cannot do this" is an ANSWER — PER SENTENCE. A cartridge that could not write
+    // actions for a sentence (a criterion only a unit test can reach: a load made to fail partway)
+    // once had nothing the server would accept and the run waited out its budget; then it could
+    // say "impossible", which failed the whole test for one sentence (2026-12-17, gridlight-work:
+    // two features kept from their testers by criteria no page shows). Now it names the sentences
+    // (`notBrowser`): those are not run and not counted, the others are.
+    if (body.cache === undefined && body.notBrowser === undefined && typeof body.impossible === 'string' && body.impossible.trim()) {
+      throw new QaError('say WHICH sentences a browser cannot do, so the others still run: { "cache": [[actions], [], …], "notBrowser": [{ "sentence": <number>, "reason": "why no page can do it" }] } — an empty list for each sentence you name, actions for every other one');
+    }
+    const { cache, notBrowser } = parseAuthored(body, test.sentences);
+    const none = test.sentences.every((_, i) => notBrowser[i] !== undefined);
+    // On an isolating target the test's data comes with its actions: '' when it needs none — and
+    // none is needed when no sentence runs.
+    const setup = isolates(target) ? (none ? '' : body.setup === undefined ? missingSetup() : cleanSetup(body.setup)) : null;
     setTestCache(test.id, cache);
+    setTestNotBrowser(test.id, notBrowser);
     if (setup !== null) setTestSetup(test.id, setup);
     completeRequest(req.id, body);
     void release(req.id);
     updateRun(run.id, { addAiCall: true });
+    if (none) {
+      updateResult(result.id, { status: 'not_browser', error: notBrowserWhy(getTest(test.id)!) });
+      void advanceRun(run.id);
+      return { ok: true, request: getRequest(req.id)!, message: 'Recorded: nothing in this test is a browser check. That is not a failure — your reasons are shown to the person.' };
+    }
     void advanceRun(run.id, () => replayAndJudgeAuthored(run.id, result.id));
-    return { ok: true, request: getRequest(req.id)!, message: 'Actions stored; NeonCore is replaying the test now.' };
+    const named = Object.keys(notBrowser).length;
+    return { ok: true, request: getRequest(req.id)!, message: `Actions stored; NeonCore is replaying the test now.${named ? ` ${named} sentence${named === 1 ? ' is' : 's are'} recorded as not a browser check and will not be run.` : ''}` };
   }
 
   // repair

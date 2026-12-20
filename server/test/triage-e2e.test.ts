@@ -1,8 +1,8 @@
 /**
  * BUG TRIAGE END TO END — the real engine and routes, the REAL Jira simulator over HTTP
  * (eval/triage-demo/jira-sim.mjs, seeded with the scope's issues), and a REAL git copy of the demo
- * repo: worktrees, the repro and suite runs and the diffs are all real. Stubbed: launching a
- * cartridge, the cartridges' answers (this test plays them, through the same submit route), and
+ * repo: the bug branches in its folder, the repro and suite runs and the diffs are all real.
+ * Stubbed: the cartridges' answers (this test plays them, through the same submit route), and
  * GitHub (no push from a test).
  *
  * The scope's acceptance criteria (§9, docs/plans/bug-triage.md):
@@ -47,8 +47,7 @@ function cartridge(id: string, repoPath: string) {
 }
 const prs: { cwd: string; title: string; body: string; diff: string }[] = [];
 setSandbox({
-  launch: () => null,
-  agentFor: (worktreePath) => cartridge(`code-${path.basename(worktreePath)}`, worktreePath),
+  agentFor: (repoPath) => cartridge(`code-${path.basename(repoPath)}`, repoPath),
   openPr: async (cwd, input) => {
     const diff = execFileSync('git', ['diff', input.base], { cwd, encoding: 'utf8' }) + execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
     prs.push({ cwd, title: input.title, body: input.body, diff });
@@ -129,12 +128,12 @@ async function answer(req: { id: string; stage: string; issueId: string }) {
     case 'reproduce': {
       const r = REPRO[key];
       if (!r) { result = { reproduced: false, tried: 'followed the steps against the seed data; the wrong value did not appear' }; break; }
-      write(issue.worktreePath, r.file, r.body);
+      write(issue.repoPath, r.file, r.body);
       result = { reproduced: true, testFile: r.file, command: `node --test ${r.file}`, tried: 'a unit test of the reported case' };
       break;
     }
     case 'fix':
-      FIX[key](issue.worktreePath);
+      FIX[key](issue.repoPath);
       result = { fixed: true, cause: 'the calculation was wrong', summary: 'corrected the calculation' };
       break;
     default: throw new Error(`no script for stage ${req.stage}`);
@@ -158,7 +157,7 @@ async function drive(maxRounds = 200) {
   throw new Error('the pipeline did not settle');
 }
 
-const issues = () => db.prepare('SELECT issue_key AS key, state, outcome, worktree_path AS wt, pr_url AS pr, id FROM triage_issues').all() as { key: string; state: string; outcome: string; wt: string; pr: string; id: string }[];
+const issues = () => db.prepare('SELECT issue_key AS key, state, outcome, repo_path AS wt, pr_url AS pr, id FROM triage_issues').all() as { key: string; state: string; outcome: string; wt: string; pr: string; id: string }[];
 const byKey = (k: string) => issues().find((i) => i.key === k)!;
 
 let sourceId = '';
@@ -208,7 +207,7 @@ test('the non-bugs are classified, labelled, and no code is changed for them', (
     assert.match(i.outcome, outcome);
     assert.ok(!i.pr, `${k} has a PR`);
     if (i.wt && fs.existsSync(i.wt)) {
-      assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: i.wt, encoding: 'utf8' }).trim(), '', `${k}: code changed in its worktree`);
+      assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: i.wt, encoding: 'utf8' }).trim(), '', `${k}: code changed in its repository`);
     }
   }
   assert.equal(byKey('DEMO-8').state, 'waiting_reporter');

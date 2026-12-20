@@ -79,8 +79,8 @@ test('every route of the contract answers', async () => {
     assert.ok(res.status < 400, `${m} ${r} → ${res.status} ${JSON.stringify(res.json)}`);
     await triageSettled();
   }
-  // reopen and released answer with a reason when the issue is not in the right state — still an answer
-  for (const r of [`/api/triage/issues/${iid}/reopen`, `/api/triage/issues/${iid}/released`]) {
+  // reopen, released and approve answer with a reason when the issue is not in the right state — still an answer
+  for (const r of [`/api/triage/issues/${iid}/reopen`, `/api/triage/issues/${iid}/released`, `/api/triage/issues/${iid}/approve`]) {
     const res = await call('POST', r);
     assert.ok([200, 409].includes(res.status), `${r} → ${res.status}`);
   }

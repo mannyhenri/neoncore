@@ -16,7 +16,7 @@ import { sendCommandToAgent } from '../send-command.js';
 import { noChannel } from '../delivery.js';
 import { isCartridgeBusy } from '../queue-runner.js';
 import { cartridgeExists } from '../cartridge-exists.js';
-import { PLANNER_SILENT_MS, TURN_END_ENGINES } from '../goal-pilot-runner.js';
+import { PLANNER_SILENT_MS, TURN_END_ENGINES, waitingOnAPerson } from '../goal-pilot-runner.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
 import { TesterError, nowIso, getFeedback, setFeedback, type Classification, type Feedback } from './store.js';
 import {
@@ -229,7 +229,7 @@ export function testerRequestWentSilent(req: TesterRequest, now = Date.now()): b
   if (now - Date.parse(req.dispatchedAt) < PLANNER_SILENT_MS) return false;
   const agent = db.prepare('SELECT status, agent_type, turn_ended_at FROM agents WHERE id = ?').get(req.agentId) as
     { status?: string; agent_type?: string; turn_ended_at?: string } | undefined;
-  if (agent?.status === 'working' || agent?.status === 'waiting' || agent?.status === 'background') return false;
+  if (agent?.status === 'working' || waitingOnAPerson(req.agentId, agent) || agent?.status === 'background') return false;
   if (agent && agent.status !== 'offline' && TURN_END_ENGINES.has(agent.agent_type || 'claude')) {
     const ended = Date.parse(agent.turn_ended_at || '');
     if (!(ended >= Date.parse(req.dispatchedAt))) return false;

@@ -6,7 +6,7 @@
  * changes WHAT a check sentence checks: a repair may change how a step is done, never what is
  * verified (scope §8, "Repair hides a real bug").
  */
-import { ACTION_KINDS, EXPECT_KINDS, isCheckSentence, QaError, type Locator, type QaAction } from './types.js';
+import { ACTION_KINDS, EXPECT_KINDS, isCheckSentence, QaError, type Locator, type NotBrowser, type QaAction } from './types.js';
 
 const LOCATOR_KEYS = ['role', 'name', 'label', 'text', 'placeholder', 'testId', 'css'] as const;
 
@@ -88,6 +88,34 @@ export function parseCache(v: unknown, sentences: readonly string[]): QaAction[]
   if (!Array.isArray(v)) throw new QaError('cache must be an array with one action list per sentence');
   if (v.length !== sentences.length) throw new QaError(`cache has ${v.length} lists for ${sentences.length} sentences`);
   return v.map((list, i) => parseSentenceActions(list, sentences[i], `sentence ${i + 1}`));
+}
+
+/**
+ * An author's whole answer: the cache, and the sentences it says no browser can do. Those have an
+ * EMPTY list and a reason; every other sentence has its actions. Naming the sentences is what lets
+ * the others still run — "the test is impossible" told nobody which ones.
+ */
+export function parseAuthored(body: Record<string, unknown>, sentences: readonly string[]): { cache: QaAction[][]; notBrowser: NotBrowser } {
+  const notBrowser: NotBrowser = {};
+  if (body.notBrowser !== undefined) {
+    if (!Array.isArray(body.notBrowser)) throw new QaError('notBrowser must be a list: [{ "sentence": <number>, "reason": "why no page can do it" }]');
+    for (const raw of body.notBrowser as unknown[]) {
+      const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const n = Number(o.sentence);
+      if (!Number.isInteger(n) || n < 1 || n > sentences.length) throw new QaError(`notBrowser names sentence ${String(o.sentence)} — the test has sentences 1 to ${sentences.length}`);
+      const reason = typeof o.reason === 'string' ? o.reason.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+      if (!reason) throw new QaError(`notBrowser: sentence ${n} needs a reason — why no page can do it`);
+      notBrowser[n - 1] = reason;
+    }
+  }
+  if (!Array.isArray(body.cache)) throw new QaError('cache must be an array with one action list per sentence');
+  if (body.cache.length !== sentences.length) throw new QaError(`cache has ${body.cache.length} lists for ${sentences.length} sentences`);
+  const cache = (body.cache as unknown[]).map((list, i) => {
+    if (notBrowser[i] === undefined) return parseSentenceActions(list, sentences[i], `sentence ${i + 1}`);
+    if (!Array.isArray(list) || list.length > 0) throw new QaError(`sentence ${i + 1} is named in notBrowser and has actions — it cannot be both: send an empty list for it, or take it out of notBrowser`);
+    return [];
+  });
+  return { cache, notBrowser };
 }
 
 /** What a check verifies: kind + expected value, independent of how the element is found. */

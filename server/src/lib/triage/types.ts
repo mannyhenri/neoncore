@@ -10,7 +10,7 @@ export class TriageError extends Error {
 export const STAGES = ['intake', 'triage', 'code_check', 'reproduce', 'fix', 'pull_request', 'follow_up'] as const;
 export type Stage = (typeof STAGES)[number];
 
-export const ISSUE_STATES = ['queued', 'working', 'waiting_reporter', 'waiting_review', 'handed_over', 'labelled', 'fixed', 'released', 'paused', 'error'] as const;
+export const ISSUE_STATES = ['queued', 'working', 'waiting_reporter', 'waiting_review', 'handed_over', 'labelled', 'fixed', 'released', 'paused', 'error', 'closed'] as const;
 export type IssueState = (typeof ISSUE_STATES)[number];
 
 /** The reporter-facing moments (messenger.ts). */
@@ -71,8 +71,8 @@ export type AgentStage = (typeof AGENT_STAGES)[number];
 export const SUBMISSION_FIELDS: Record<AgentStage, readonly string[]> = {
   triage: ['classification', 'complete', 'questions', 'duplicateOf', 'reason'],
   code_check: ['verdict', 'files', 'reason', 'intended'],
-  reproduce: ['reproduced', 'testFile', 'command', 'tried'],
-  fix: ['fixed', 'cause', 'summary', 'handOver'],
+  reproduce: ['reproduced', 'testFile', 'command', 'suite', 'tried'],
+  fix: ['fixed', 'cause', 'summary', 'suite', 'handOver'],
 };
 
 export interface TriageLimits {
@@ -98,11 +98,13 @@ export interface TriageSource {
 }
 
 export interface TriageIssue {
-  id: string; sourceId: string; origin: 'jira' | 'qa'; issueKey: string; projectKey: string;
+  id: string; sourceId: string; origin: 'jira' | 'qa' | 'email'; issueKey: string; projectKey: string;
   summary: string; description: string; reporterId: string; reporterName: string; jiraCreatedAt: string | null;
   stage: Stage; state: IssueState; outcome: string;
   repoPath: string; worktreePath: string; branch: string; baseBranch: string;
-  repro: { testFile?: string; command?: string }; findings: Record<string, unknown>;
+  /** The reproduction: its file, the command that runs it alone, the suite the cartridge named for its part of the
+   *  repository (else the source's), and — a test inside a source file — how many lines it added there. */
+  repro: { testFile?: string; command?: string; suite?: string; lines?: number }; findings: Record<string, unknown>;
   prUrl: string; prMergeCommit: string; reviewRounds: number; heldMessage: string; questionsAt: string | null;
   reopened: boolean; firstCommentAt: string | null; fixedAt: string | null; releasedAt: string | null;
   startedAt: string | null; dispatches: number; agentMinutes: number; lastCheckedAt: string | null;

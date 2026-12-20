@@ -102,7 +102,9 @@ Tables (`server/src/db.ts`): `qa_targets`, `qa_tests`, `qa_runs`, `qa_results`, 
   sequences, ranked by count. `generate` turns the top N journeys into tests (`source: 'recorder'`,
   `journeySig`) with test data in place of real values; coverage = journeys with/without a test.
 - **Submissions**: MCP tool `neoncore_submit_qa {requestId, result}` and `POST /api/qa/requests/:id/submit`.
-  - author: `{ cache: QaAction[][] }` · repair: `{ sentenceIndex, actions: QaAction[] }` or `{ impossible: string }`
+  - author: `{ cache: QaAction[][], notBrowser?: [{ sentence: <1-based>, reason }] }` — a sentence no page
+    can do gets an empty list and is named in `notBrowser`; the others still run and count ·
+    repair: `{ sentenceIndex, actions: QaAction[] }` or `{ impossible: string }`
   - explore: `{ findings: [{ severity: 'critical'|'high'|'medium'|'low', kind, title, detail, page,
     steps: string[], screenshot?, sentences: string[] }], coverage: { pages: string[] } }`
 - **Report**: `GET /api/qa/runs/:id/report.html` — static HTML per run, all evidence inline-linked.
@@ -147,6 +149,19 @@ Nobody enters a test for a feature (`server/src/lib/qa/feature-link.ts`, `compon
   (`Verify AC-n: <text> Expected: <expect>`), `source: 'feature'`, on the QA target of the
   feature's project. NeonCore writes it and keeps it in step: changed criteria rewrite the test
   and drop its cached actions.
+- **Only what a person can check on a page goes to the browser.** Each criterion carries
+  `onScreen` (true / false; absent on a contract from before the mark existed), written by the
+  planner when the feature is scoped — a scope submission that leaves it out is rejected, and an
+  on-screen criterion's Expected must say what a person does and then sees. `onScreen: false` and
+  `verify: command` criteria are never sent. An unmarked criterion is sent once; if the cartridge
+  finds no page can do it, it names it in `notBrowser` and the test remembers that
+  (`qa_tests.not_browser`). Either way it is reported **"not a browser check"** with the reason:
+  not run, not counted in the feature's `passed/total`, never a failure, never a reason to hold
+  the feature from testers. A feature with nothing for a browser is state `no-criteria` ("Nothing
+  a browser can check"), its run ends `completed`, and its delivery is released.
+  The mark can be said or changed on a live feature without touching the frozen contract's
+  version or locked tests: `PUT /api/qa/features/:goalId/on-screen { marks: { "AC-2": true,
+  "AC-1": false, "AC-3": null } }`, or the two buttons on each criterion in the QA report.
 - It **runs by itself** each time a workflow stage of the feature's pipeline finishes (a sweep,
   every 15 s; one run per feature at a time). The first run has the target's cartridge work out
   the browser actions; later runs replay them and self-repair like any other test.

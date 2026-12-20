@@ -28,8 +28,8 @@
 import { createHash } from 'crypto';
 import db from '../../db.js';
 import { pilotsForGoal, type GoalPilot } from '../goal-pilot.js';
-import { getContract, type Criterion } from '../acceptance-contract.js';
-import { createTest, updateTest, getTest, getRun, resultsOf, listTargets, type QaTarget, type QaTest, type QaRun } from './store.js';
+import { getContract, updateContract, onScreenError, type Criterion } from '../acceptance-contract.js';
+import { createTest, updateTest, getTest, getRun, resultsOf, listTargets, forgetAuthored, nothingForBrowser, type QaTarget, type QaTest, type QaRun } from './store.js';
 import { startRun } from './engine.js';
 import { evidenceUrl } from './report.js';
 import { QaError } from './types.js';
@@ -80,12 +80,18 @@ export function criteriaOf(goalId: string): Criterion[] {
   return Array.isArray(list) ? list.filter((c) => c && typeof c.id === 'string' && typeof c.text === 'string' && c.text.trim()) : [];
 }
 /**
- * What browser QA checks: every criterion but the ones proven by a shell COMMAND ("npm run check
- * exits 0") — a browser opens pages, clicks and reads them; it cannot run a command. Those are
- * proven by NeonCore's own locked-test run (acceptance-runner.ts).
+ * What browser QA checks. A browser opens pages, clicks and reads them, so it is NOT given:
+ *   · a criterion proven by a shell COMMAND ("npm run check exits 0") — it cannot run one;
+ *   · a criterion marked `onScreen: false` at scoping (what a request carries, what a stub receives,
+ *     an internal event) — no page shows it.
+ * Both are proven by NeonCore's own locked-test run (acceptance-runner.ts). A criterion nobody
+ * marked (a contract from before the marking) IS given: the authoring cartridge says, per sentence,
+ * whether a page can do it, and the test remembers (qa_tests.not_browser). Nothing here guesses
+ * from a criterion's words.
  */
+const forBrowser = (c: Criterion) => c.verify !== 'command' && c.onScreen !== false;
 export function browserCriteriaOf(goalId: string): Criterion[] {
-  return criteriaOf(goalId).filter((c) => c.verify !== 'command');
+  return criteriaOf(goalId).filter(forBrowser);
 }
 /** One criterion as a QA check sentence. It starts with "Verify", so its actions must assert something. */
 export const sentenceFor = (c: Criterion): string => oneLine(`Verify ${c.id}: ${c.text}${c.expect ? ` Expected: ${c.expect}` : ''}`);
@@ -226,13 +232,19 @@ export function sweepFeatureQa(): string[] {
 
 // ── the report ────────────────────────────────────────────────────────────────
 
-export type CriterionQa = 'passed' | 'failed' | 'running' | 'not-run';
+/** `not-browser`: not something a browser checks — marked so at scoping, or found so by the cartridge. Not run, not counted. */
+export type CriterionQa = 'passed' | 'failed' | 'running' | 'not-run' | 'not-browser';
 export type FeatureQaState = 'no-target' | 'no-criteria' | 'waiting-for-build' | 'not-run' | 'running' | 'passed' | 'failed' | 'error';
 export interface FeatureQa {
   goalId: string; name: string; phase: string; state: FeatureQaState;
   /** Why it is in this state, in a sentence a person can act on. */
   note: string;
-  criteria: { id: string; text: string; expect: string; status: CriterionQa; error: string; screenshot: string }[];
+  /**
+   * Every criterion not proven by a command. `onScreen`: what scoping (or a person since) said —
+   * null = not said. For a `not-browser` one, `error` is the reason it is not a browser check.
+   */
+  criteria: { id: string; text: string; expect: string; onScreen: boolean | null; status: CriterionQa; error: string; screenshot: string }[];
+  /** Of the criteria a browser checked: how many passed, out of how many. `not-browser` ones are in neither. */
   passed: number; total: number;
   runId: string; runAt: string; repaired: boolean; reportUrl: string;
   /** Its epic and how far it is — QA runs when it is finished. Empty id: a feature in no epic. */
@@ -247,55 +259,135 @@ export interface ProjectQa {
   passed: number; total: number; featuresPassing: number;
 }
 
+const MARKED_OFF = 'Marked not on screen — its own test proves it, not a browser.';
+const list = (ids: string[]) => ids.join(', ');
+
 function featureReport(goal: GoalRow, target: QaTarget | null): FeatureQa | null {
   const pilot = pilotOf(goal.id);
   const all = criteriaOf(goal.id);
-  const criteria = all.filter((c) => c.verify !== 'command');
+  // What the person is shown: every criterion a command does not prove. What the browser is given: fewer.
+  const shown = all.filter((c) => c.verify !== 'command');
+  const criteria = shown.filter(forBrowser);
   // A feature nobody has started on, with nothing to test, is not QA's business yet.
   if (!pilot && all.length === 0) return null;
+  const row = (c: Criterion): FeatureQa['criteria'][number] => ({
+    id: c.id, text: c.text, expect: c.expect ?? '', onScreen: c.onScreen ?? null,
+    status: forBrowser(c) ? 'not-run' : 'not-browser', error: forBrowser(c) ? '' : MARKED_OFF, screenshot: '',
+  });
   const base: FeatureQa = {
     goalId: goal.id, name: goal.name, phase: pilot?.phase ?? '', state: 'not-run', note: '',
-    criteria: criteria.map((c) => ({ id: c.id, text: c.text, expect: c.expect ?? '', status: 'not-run' as CriterionQa, error: '', screenshot: '' })),
+    criteria: shown.map(row),
     passed: 0, total: criteria.length, runId: '', runAt: '', repaired: false, reportUrl: '',
     epic: (({ epicId, name, done, total }) => ({ id: epicId, name, done, total }))(epicProgressOf(goal.id)),
     testers: ((gate) => (gate ? TESTERS_NOTE[gate.state] : ''))(gateOf(goal.id)),
   };
   if (all.length === 0) return { ...base, state: 'no-criteria', note: 'No acceptance criteria yet — they are written when the feature is scoped.' };
-  if (criteria.length === 0) return { ...base, state: 'no-criteria', note: 'Every criterion is checked by a command — nothing a browser can check. NeonCore\'s own test run proves them.' };
+  if (shown.length === 0) return { ...base, state: 'no-criteria', note: 'Every criterion is checked by a command — nothing a browser can check. NeonCore\'s own test run proves them.' };
+  if (criteria.length === 0) return { ...base, state: 'no-criteria', note: 'Nothing a browser can check — every criterion is marked not on screen. Their own tests prove them. That is not a failure.' };
   if (!target) return { ...base, state: 'no-target', note: 'QA does not know where this project\'s app runs. Add a QA target for the project.' };
   const link = linkOf(goal.id);
+  const sentences = criteria.map(sentenceFor);
+  // What the cartridge said of each sentence holds only while the test's words are these ones.
+  const test = link ? getTest(link.testId) : null;
+  const remembered = test && hashOf(test.sentences) === hashOf(sentences) ? test.notBrowser : {};
+  const index = new Map(criteria.map((c, i) => [c.id, i]));
+  const reasonOf = (id: string): string | undefined => remembered[index.get(id) ?? -1];
+  const sorted = base.criteria.map((c) => (reasonOf(c.id) !== undefined ? { ...c, status: 'not-browser' as CriterionQa, error: reasonOf(c.id)! } : c));
+  // Said to be on screen, found not to be: shown, not hidden — the mark or the app is wrong, and a person decides which.
+  const disputed = sorted.filter((c) => c.onScreen === true && c.status === 'not-browser').map((c) => c.id);
+  const dispute = disputed.length ? `${list(disputed)} ${disputed.length === 1 ? 'was' : 'were'} marked on screen, but the cartridge found no way to check ${disputed.length === 1 ? 'it' : 'them'} in a browser — the reason is on each.` : '';
+  const total = sorted.filter((c) => c.status !== 'not-browser').length;
   const run = link?.lastRunId ? getRun(link.lastRunId) : null;
+  const ran = run ? { runId: run.id, runAt: run.finishedAt ?? run.createdAt, reportUrl: `/api/qa/runs/${run.id}/report.html` } : {};
+  if (test && Object.keys(remembered).length > 0 && nothingForBrowser(test)) {
+    return { ...base, ...ran, criteria: sorted, total: 0, state: 'no-criteria',
+      note: `Nothing a browser can check — the cartridge found no criterion a page can show. That is not a failure; the reason is on each.${dispute ? ` ${dispute}` : ''}` };
+  }
   if (!run) {
     const epic = epicProgressOf(goal.id);
     if (!epic.finished) {
-      return { ...base, state: 'waiting-for-build', note: epic.epicId
+      return { ...base, criteria: sorted, total, state: 'waiting-for-build', note: epic.epicId
         ? `Runs when this feature is built, before testers get it — and again with its epic${epic.name ? ` "${epic.name}"` : ''} (${epic.done} of ${epic.total} features done).`
         : 'Runs when this feature is built, before testers get it.' };
     }
-    return { ...base, state: 'not-run', note: 'Finished before QA was set up for this project — not run yet. Run it by hand.' };
+    return { ...base, criteria: sorted, total, state: 'not-run', note: 'Finished before QA was set up for this project — not run yet. Run it by hand.' };
   }
   const result = resultsOf(run.id).find((r) => r.testId === link!.testId) ?? null;
   const steps = ((result?.evidence as { steps?: { index: number; status: string; error?: string; screenshot?: string }[] } | undefined)?.steps) ?? [];
   // The run's steps are the criteria only while the words are the same ones it ran.
-  const current = link!.runHash === hashOf(criteria.map(sentenceFor));
+  const current = link!.runHash === hashOf(sentences);
   const working = ACTIVE.has(run.status) || ['pending', 'authoring', 'repairing'].includes(result?.status ?? 'pending');
-  const rows = base.criteria.map((c, i) => {
+  const rows = sorted.map((c) => {
+    if (c.status === 'not-browser') return c;
+    const i = index.get(c.id)!;
     const st = current ? steps.find((s) => s.index === i) ?? steps[i] : undefined;
     const status: CriterionQa = st?.status === 'passed' ? 'passed' : st?.status === 'failed' ? 'failed' : working ? 'running' : 'not-run';
     return { ...c, status, error: st?.error ?? '', screenshot: evidenceUrl(run.id, st?.screenshot) };
   });
   const passed = rows.filter((r) => r.status === 'passed').length;
-  const state: FeatureQaState = working ? 'running' : run.status === 'error' ? 'error' : !current || run.status === 'cancelled' ? 'not-run'
+  // A result that says "nothing for a browser" while the test no longer does: a person marked a criterion on screen since.
+  const state: FeatureQaState = working ? 'running' : run.status === 'error' ? 'error' : !current || run.status === 'cancelled' || result?.status === 'not_browser' ? 'not-run'
     : result?.status === 'passed' || result?.status === 'passed_with_repair' ? 'passed' : 'failed';
+  const skipped = rows.filter((r) => r.status === 'not-browser' && r.onScreen !== false).map((r) => r.id);
+  const aside = dispute || (skipped.length ? `${list(skipped)} ${skipped.length === 1 ? 'is' : 'are'} not a browser check — not run, not counted.` : '');
   const note = working ? (result?.status === 'authoring' ? 'The target\'s cartridge is working out how to test each criterion in the browser.' : result?.status === 'repairing' ? 'A step changed in the app — the cartridge is repairing it.' : 'Testing in the browser.')
     : state === 'error' ? run.error || 'The run could not finish.'
       : run.status === 'cancelled' ? 'The last run was cancelled before it finished — run it again.'
-      : !current ? 'The criteria changed since the last run — it runs again when the feature is next built or its epic finished, or run it by hand.'
-        : state === 'failed' ? (result?.error || `${rows.length - passed} of ${rows.length} criteria did not pass.`) : '';
+      : !current || result?.status === 'not_browser' ? 'The criteria changed since the last run — it runs again when the feature is next built or its epic finished, or run it by hand.'
+        : state === 'failed' ? `${result?.error || `${total - passed} of ${total} criteria did not pass.`}${aside ? ` ${aside}` : ''}` : aside;
   return {
-    ...base, criteria: rows, passed, state, note, runId: run.id, runAt: run.finishedAt ?? run.createdAt,
-    repaired: result?.status === 'passed_with_repair', reportUrl: `/api/qa/runs/${run.id}/report.html`,
+    ...base, ...ran, criteria: rows, passed, total, state, note,
+    repaired: result?.status === 'passed_with_repair',
   };
+}
+
+/**
+ * SAY WHAT A BROWSER CAN CHECK, on a feature whose criteria already exist — a contract scoped
+ * before criteria carried the mark, or one whose mark turned out wrong. `marks`: criterion id →
+ * true (on screen), false (not), null (take the mark back). By a person in QA → Features under
+ * test, or by a cartridge through the API; never guessed from a criterion's words.
+ *
+ * The mark is not part of the contract's hash, so a locked contract stays locked and its tests stay
+ * approved: the criterion did not change, only who checks it. Marking one "on screen" that the
+ * cartridge had found no page for makes the cartridge look again — what it worked out is forgotten.
+ */
+export function markOnScreen(goalId: string, marks: Record<string, boolean | null>): FeatureQa {
+  const goal = goalRow(goalId);
+  const pilot = goal ? pilotOf(goalId) : null;
+  if (!goal || !pilot) throw new QaError('feature not found', 404);
+  if (!marks || typeof marks !== 'object' || Array.isArray(marks)) throw new QaError('marks must be an object: { "AC-1": true, "AC-2": false } (null takes a mark back)');
+  const before = criteriaOf(goalId);
+  for (const [id, mark] of Object.entries(marks)) {
+    const c = before.find((x) => x.id === id);
+    if (!c) throw new QaError(`${id} is not a criterion of this feature`);
+    if (mark !== true && mark !== false && mark !== null) throw new QaError(`${id}: a mark is true, false or null`);
+    if (c.verify === 'command' && mark !== null) throw new QaError(`${id} is proven by a command — a browser is never asked, so it has no mark`);
+  }
+  const marked = <T extends Criterion>(c: T): T => {
+    if (!(c.id in marks)) return c;
+    const { onScreen: _was, ...rest } = c;
+    return (marks[c.id] === null ? rest : { ...rest, onScreen: marks[c.id] }) as T;
+  };
+  const after = before.map(marked);
+  const blind = onScreenError(after);
+  if (blind) throw new QaError(blind);
+  // Did the cartridge say "no page can do it" of a criterion now marked on screen? Then it looks again.
+  const link = linkOf(goalId);
+  const test = link ? getTest(link.testId) : null;
+  const sent = before.filter(forBrowser);
+  const overruled = !!test && hashOf(test.sentences) === hashOf(sent.map(sentenceFor))
+    && sent.some((c, i) => marks[c.id] === true && test.notBrowser[i] !== undefined);
+
+  const contract = getContract(pilot.id);
+  if (contract?.criteria?.length) updateContract(contract.id, { criteria: contract.criteria.map(marked) });
+  const planned = (pilot as unknown as { criteria?: Criterion[] }).criteria;
+  if (Array.isArray(planned) && planned.length) db.prepare('UPDATE goal_pilots SET criteria = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(planned.map(marked)), nowIso(), pilot.id);
+  if (overruled) {
+    forgetAuthored(test!.id);
+    db.prepare(`UPDATE qa_feature_links SET run_hash = '', updated_at = ? WHERE goal_id = ?`).run(nowIso(), goalId);
+  }
+  syncFeatureTest(goalId);
+  return featureQaOf(goalId)!;
 }
 
 /**

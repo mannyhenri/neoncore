@@ -17,6 +17,7 @@ const STATE_CLS: Record<string, { cls: string; dot: string }> = {
   released: { cls: 'bg-emerald-500/15 text-emerald-200', dot: 'bg-emerald-400' },
   paused: { cls: 'bg-white/[0.06] text-gray-300', dot: 'bg-gray-500' },
   error: { cls: 'bg-red-500/15 text-red-200', dot: 'bg-red-400' },
+  closed: { cls: 'bg-white/[0.06] text-gray-400', dot: 'bg-gray-500' },
 };
 
 export function StatePill({ state }: { state: string }) {

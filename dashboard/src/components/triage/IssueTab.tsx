@@ -1,12 +1,14 @@
 /**
- * ONE ISSUE, END TO END: its audit trail as a timeline — every stage, every decision and why, every
- * request to a cartridge, every message to the reporter, every verification run (pass/fail),
- * every guardrail refusal. Links to Jira and the PR; Retry / Hand over / Reopen.
+ * ONE ISSUE: where it stands — its status, the next step, and whether it needs the owner
+ * (standing.ts) — with Approve & merge / Retry / Hand over / Reopen / Close. Its history (every stage,
+ * decision, request, check and message to the reporter, one line each) is below, closed: the
+ * facts behind a step stay in the server's audit log, not on this page.
  */
 import { useEffect, useState } from 'react';
 import type { TriageEvent, TriageEventKind, TriageIssue, TriageIssueDetail } from './types';
 import { stageLabel } from './stages';
-import { BTN_GHOST, CARD, Empty, ErrorNote, Loading, StatePill, since, agentMin, when } from './ui';
+import { standingOf } from './standing';
+import { BTN_GHOST, BTN_PRIMARY, CARD, Empty, ErrorNote, Loading, StatePill, since, agentMin, when } from './ui';
 
 const KIND: Record<TriageEventKind, { label: string; dot: string }> = {
   stage: { label: 'Stage', dot: 'bg-neon-400' },
@@ -41,8 +43,9 @@ export function Timeline({ events }: { events: TriageEvent[] }) {
             </div>
             <div className={`text-[14px] ${e.kind === 'guardrail' || e.kind === 'error' ? 'text-yellow-100' : 'text-gray-100'}`}>{e.title}</div>
             {e.reason && <div className="text-[13px] text-gray-400">{e.reason}</div>}
-            {e.detail && (
-              <pre className={`mt-1 rounded-[10px] bg-gl-code border border-white/[0.08] p-2.5 text-[12px] whitespace-pre-wrap ${e.kind === 'message' ? 'font-sans text-gray-200' : 'font-mono text-gray-300'}`}>{e.detail}</pre>
+            {/* Only what was told to the reporter is shown in full; a step's raw facts are not for this page. */}
+            {e.kind === 'message' && e.detail && (
+              <div className="mt-1 rounded-[10px] bg-gl-code border border-white/[0.08] p-2.5 text-[13px] text-gray-200 whitespace-pre-wrap">{e.detail}</div>
             )}
           </li>
         );
@@ -51,7 +54,7 @@ export function Timeline({ events }: { events: TriageEvent[] }) {
   );
 }
 
-export function IssueTab({ issues, selectedId, loadDetail, busy, onRetry, onHandover, onReopen, refreshKey }: {
+export function IssueTab({ issues, selectedId, loadDetail, busy, onRetry, onHandover, onReopen, onClose, onApprove, refreshKey }: {
   issues: TriageIssue[] | undefined;
   selectedId: string;
   loadDetail: (id: string) => Promise<TriageIssueDetail>;
@@ -59,6 +62,10 @@ export function IssueTab({ issues, selectedId, loadDetail, busy, onRetry, onHand
   onRetry: (id: string) => void;
   onHandover: (id: string) => void;
   onReopen: (id: string) => void;
+  /** The bug is fixed elsewhere or obsolete: NeonCore stops working on it and closes its Jira ticket. */
+  onClose: (id: string) => void;
+  /** Approve the fix: the pull request is merged and the bug's branch deleted. */
+  onApprove: (id: string) => void;
   /** Bumped by a socket event for this issue: re-read it. */
   refreshKey?: number;
 }) {
@@ -79,6 +86,7 @@ export function IssueTab({ issues, selectedId, loadDetail, busy, onRetry, onHand
 
   const handed = detail.state === 'handed_over';
   const resting = ['labelled', 'handed_over', 'error', 'paused'].includes(detail.state);
+  const standing = standingOf(detail);
   return (
     <div data-triage-detail={detail.id} className="space-y-4">
       <div className={`${CARD} space-y-3`}>
@@ -93,23 +101,38 @@ export function IssueTab({ issues, selectedId, loadDetail, busy, onRetry, onHand
         </div>
         <h2 className="font-display text-xl text-gray-50">{detail.summary}</h2>
         <div className="flex gap-4 flex-wrap text-[12px] text-gray-400">
+          <span data-triage-project title={detail.repo}>Project: <span className={detail.project ? 'text-neon-200' : ''}>{detail.project || 'not known yet — add a repo label in Jira'}</span>{detail.repo ? ` · ${detail.repo.split('/').pop()}` : ''}</span>
           {detail.reporter && <span>Reported by {detail.reporter}</span>}
           {detail.reportedAt && <span title={detail.reportedAt}>{since(detail.reportedAt)}</span>}
           {detail.firstResponseAt && <span>First reply {when(detail.firstResponseAt)}</span>}
           <span>{detail.dispatches} agent request(s) · {agentMin(detail.agentMinutes)}</span>
           {detail.labels.length > 0 && <span className="font-mono">{detail.labels.join(' · ')}</span>}
         </div>
+        <dl data-triage-standing className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 rounded-[12px] bg-white/[0.03] border border-white/[0.08] p-4 text-[14px]">
+          <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500 pt-0.5">Status</dt>
+          <dd data-standing="status" className="text-gray-100">{standing.status}</dd>
+          <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500 pt-0.5">Next step</dt>
+          <dd data-standing="next" className="text-gray-300">{standing.next}</dd>
+          <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500 pt-0.5">Needs you</dt>
+          <dd data-standing="you" data-needs-you={String(standing.needsYou)} className={standing.needsYou ? 'text-ember-300 font-medium' : 'text-gray-400'}>
+            {standing.needsYou ? `Yes — ${standing.ask}` : 'No — nothing to do.'}
+          </dd>
+        </dl>
         <ErrorNote error={error} />
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex gap-2 flex-wrap items-center">
+          {detail.state === 'waiting_review' && detail.prUrl && (
+            <button className={BTN_PRIMARY} disabled={busy} title="Merges the pull request and deletes the bug's branch" onClick={() => onApprove(detail.id)}>Approve &amp; merge</button>
+          )}
           <button className={BTN_GHOST} disabled={busy} onClick={() => onRetry(detail.id)}>Retry</button>
           <button className={BTN_GHOST} disabled={busy || handed} onClick={() => onHandover(detail.id)}>Hand over</button>
           <button className={BTN_GHOST} disabled={busy || !resting} onClick={() => onReopen(detail.id)}>Reopen</button>
+          <button className={BTN_GHOST} disabled={busy || detail.state === 'closed'} title="Fixed elsewhere or obsolete: NeonCore stops working on it and closes the ticket in Jira." onClick={() => onClose(detail.id)}>Close</button>
         </div>
       </div>
-      <div className={CARD}>
-        <h3 className="text-[13px] font-semibold text-gray-300 mb-3">Audit trail</h3>
-        <Timeline events={detail.events} />
-      </div>
+      <details data-triage-history className={CARD}>
+        <summary className="cursor-pointer text-[13px] font-semibold text-gray-300">History · {detail.events.length} step{detail.events.length === 1 ? '' : 's'}</summary>
+        <div className="mt-3"><Timeline events={detail.events} /></div>
+      </details>
     </div>
   );
 }

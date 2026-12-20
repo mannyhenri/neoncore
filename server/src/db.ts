@@ -1843,7 +1843,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS triage_issues (
     id TEXT PRIMARY KEY,
     source_id TEXT NOT NULL,
-    origin TEXT NOT NULL DEFAULT 'jira',          -- jira | qa
+    origin TEXT NOT NULL DEFAULT 'jira',          -- jira | qa | email
     issue_key TEXT NOT NULL,
     project_key TEXT NOT NULL DEFAULT '',
     summary TEXT NOT NULL DEFAULT '',
@@ -1913,6 +1913,33 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT ''
   );
   INSERT OR IGNORE INTO triage_settings (id, paused, daily_dispatch_cap, updated_at) VALUES (1, 0, 100, '');
+`);
+
+// Email intake (lib/mail/intake.ts): every message the mailbox handed over, and every reply sent.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS mail_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    direction TEXT NOT NULL DEFAULT 'in',         -- in | out
+    message_id TEXT NOT NULL UNIQUE,              -- the Message-ID header: a message is filed once
+    thread_id INTEGER NOT NULL DEFAULT 0,         -- the incoming message that began the thread (0: itself)
+    in_reply_to TEXT NOT NULL DEFAULT '',
+    from_addr TEXT NOT NULL DEFAULT '',
+    from_name TEXT NOT NULL DEFAULT '',
+    to_addr TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    auto TEXT NOT NULL DEFAULT '',                -- '' a person | machine (never mailed back) | reply (an automatic reply or a bounce)
+    outcome TEXT NOT NULL DEFAULT '',             -- bug | feature | reply | unrouted | ignored | dismissed | error | sent
+    note TEXT NOT NULL DEFAULT '',
+    project_id TEXT NOT NULL DEFAULT '',
+    issue_id TEXT NOT NULL DEFAULT '',
+    issue_key TEXT NOT NULL DEFAULT '',
+    goal_id TEXT NOT NULL DEFAULT '',
+    files TEXT NOT NULL DEFAULT '[]',             -- JSON: [{ name, type, size, path }]
+    received_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_mail_messages_outcome ON mail_messages(outcome, id);
+  CREATE INDEX IF NOT EXISTS idx_mail_messages_issue ON mail_messages(issue_key);
 `);
 
 
@@ -2190,6 +2217,7 @@ for (const [col, def] of [
   ['desktop_base_version', "TEXT NOT NULL DEFAULT '0.1.0'"], // legacy
   ['desktop_app_dir', "TEXT NOT NULL DEFAULT ''"],    // legacy
   ['build_settings', "TEXT NOT NULL DEFAULT ''"],     // JSON BuildSettings ('' = all off)
+  ['preview_standing', 'INTEGER NOT NULL DEFAULT 0'], // 1 = keep "the app today" running for testers (previews.ts ensureStanding)
 ] as const) {
   try { db.exec(`ALTER TABLE tester_projects ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
 }
@@ -2256,6 +2284,10 @@ try { db.exec(`ALTER TABLE tester_sim_sessions ADD COLUMN preview_id TEXT NOT NU
 for (const col of ['stage', 'stage_at'] as const) {
   try { db.exec(`ALTER TABLE tester_previews ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
 }
+// … and which process its quick tunnel is, so a restart can keep the address (lib/tester/detached.ts).
+try { db.exec(`ALTER TABLE tester_previews ADD COLUMN tunnel_pid INTEGER NOT NULL DEFAULT 0`); } catch { /* already there */ }
+// … and whether it is the project's standing preview — the app as it is today, not one feature's.
+try { db.exec(`ALTER TABLE tester_previews ADD COLUMN standing INTEGER NOT NULL DEFAULT 0`); } catch { /* already there */ }
 // … and which testers have opened it, and when they were last in it (lib/tester/presence.ts).
 db.exec(`
   CREATE TABLE IF NOT EXISTS tester_preview_visits (

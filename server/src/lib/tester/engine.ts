@@ -56,6 +56,8 @@ export function startTesterEngine(): void {
   cleanupSimsOnBoot().catch((err) => console.warn('[tester] phones cleanup:', err instanceof Error ? err.message : err));
   timers = [setInterval(tick, 15_000), setInterval(hourly, 3_600_000), setInterval(previews, 5 * 60_000), setInterval(phones, 60_000)];
   for (const t of timers) t.unref?.();
+  // Previews first: until they are adopted, their gates (part of NeonCore) do not answer testers.
+  setTimeout(previews, 500).unref?.();
   setTimeout(() => { tick(); hourly(); previews(); }, 5_000).unref?.();
 }
 

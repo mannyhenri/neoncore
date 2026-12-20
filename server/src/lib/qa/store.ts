@@ -10,7 +10,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import db from '../../db.js';
 import { getIO } from '../../ws.js';
 import { parseCache } from './actions.js';
-import { DEFAULT_DENY, QaError, type QaAction, type RunKind, type RunStatus, type ResultStatus } from './types.js';
+import { DEFAULT_DENY, QaError, type NotBrowser, type QaAction, type RunKind, type RunStatus, type ResultStatus } from './types.js';
 
 // QA STARTS THE APP ITSELF (lib/qa/app-start.ts): the command, where it runs ('' = the project's
 // main repo), and how long a run waits for the base URL to answer.
@@ -21,6 +21,9 @@ for (const [col, def] of [['start_command', "TEXT NOT NULL DEFAULT ''"], ['start
 // test; a test's setup creates the data its sentences describe (NULL = not written yet, '' = needs none).
 if (!(db.prepare('PRAGMA table_info(qa_targets)').all() as { name: string }[]).some((c) => c.name === 'isolate')) db.exec('ALTER TABLE qa_targets ADD COLUMN isolate INTEGER NOT NULL DEFAULT 0');
 if (!(db.prepare('PRAGMA table_info(qa_tests)').all() as { name: string }[]).some((c) => c.name === 'setup')) db.exec('ALTER TABLE qa_tests ADD COLUMN setup TEXT');
+// NOT EVERY SENTENCE IS A BROWSER CHECK (lib/qa/engine.ts): the sentences the authoring cartridge said
+// no page can do, by index, each with its reason. They are not run and not counted; the others are.
+if (!(db.prepare('PRAGMA table_info(qa_tests)').all() as { name: string }[]).some((c) => c.name === 'not_browser')) db.exec("ALTER TABLE qa_tests ADD COLUMN not_browser TEXT NOT NULL DEFAULT ''");
 
 const nowIso = () => new Date().toISOString();
 const json = <T>(s: unknown, fallback: T): T => { try { return s ? JSON.parse(String(s)) as T : fallback; } catch { return fallback; } };
@@ -173,6 +176,8 @@ export interface QaTest {
   source: 'manual' | 'explorer' | 'recorder' | 'feature'; journeySig: string; findingId: string; needsAttention: boolean;
   /** Creates the data the sentences describe, on an isolating target (null = not written yet, '' = none needed). */
   setup: string | null;
+  /** Sentence index → why no browser can do it, as the authoring cartridge said. Empty for most tests. */
+  notBrowser: NotBrowser;
   createdAt: string; updatedAt: string;
 }
 
@@ -182,6 +187,7 @@ function toTest(r: Record<string, unknown>): QaTest {
     cache: r.cache ? json<QaAction[][] | null>(r.cache, null) : null, source: String(r.source) as QaTest['source'],
     journeySig: String(r.journey_sig ?? ''), findingId: String(r.finding_id ?? ''), needsAttention: Number(r.needs_attention) === 1,
     setup: r.setup === null || r.setup === undefined ? null : String(r.setup),
+    notBrowser: json<NotBrowser>(r.not_browser, {}),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at),
   };
 }
@@ -226,8 +232,11 @@ export function updateTest(id: string, body: Record<string, unknown>): QaTest {
   const cache = body.cache !== undefined ? (body.cache === null ? null : parseCache(body.cache, sentences)) : changed ? null : prev.cache;
   // …and its setup: the data was for the old words too.
   const setup = body.setup !== undefined ? (body.setup === null ? null : cleanSetup(body.setup)) : changed ? null : prev.setup;
-  db.prepare('UPDATE qa_tests SET name=?, sentences=?, cache=?, needs_attention=?, setup=?, updated_at=? WHERE id=?')
-    .run(name, JSON.stringify(sentences), cache ? JSON.stringify(cache) : '', changed ? 0 : prev.needsAttention ? 1 : 0, setup, nowIso(), id);
+  // …and what was said about each sentence being a browser check: it was said of the old words, and
+  // it goes with the cache it was answered with (a cache set by hand has actions for every sentence).
+  const notBrowser = changed || body.cache !== undefined ? {} : prev.notBrowser;
+  db.prepare('UPDATE qa_tests SET name=?, sentences=?, cache=?, needs_attention=?, setup=?, not_browser=?, updated_at=? WHERE id=?')
+    .run(name, JSON.stringify(sentences), cache ? JSON.stringify(cache) : '', changed ? 0 : prev.needsAttention ? 1 : 0, setup, notBrowserText(notBrowser), nowIso(), id);
   return getTest(id)!;
 }
 /** A test's setup command: text, at most 8000 characters ('' = the test needs no data). */
@@ -239,6 +248,18 @@ export function cleanSetup(v: unknown): string {
 export function setTestSetup(id: string, setup: string | null): void {
   db.prepare('UPDATE qa_tests SET setup=?, updated_at=? WHERE id=?').run(setup, nowIso(), id);
 }
+
+const notBrowserText = (v: NotBrowser) => (Object.keys(v).length ? JSON.stringify(v) : '');
+/** What the authoring cartridge said of each sentence — set together with the cache it answered with. */
+export function setTestNotBrowser(id: string, notBrowser: NotBrowser): void {
+  db.prepare('UPDATE qa_tests SET not_browser=?, updated_at=? WHERE id=?').run(notBrowserText(notBrowser), nowIso(), id);
+}
+/** Forget what a cartridge worked out for a test: it is authored again on its next run. */
+export function forgetAuthored(id: string): void {
+  db.prepare("UPDATE qa_tests SET cache='', setup=NULL, not_browser='', needs_attention=0, updated_at=? WHERE id=?").run(nowIso(), id);
+}
+/** True when none of the test's sentences is something a browser can check. */
+export const nothingForBrowser = (t: Pick<QaTest, 'sentences' | 'notBrowser'>) => t.sentences.length > 0 && t.sentences.every((_, i) => t.notBrowser[i] !== undefined);
 
 export function setTestCache(id: string, cache: QaAction[][] | null, needsAttention = false): void {
   db.prepare('UPDATE qa_tests SET cache=?, needs_attention=?, updated_at=? WHERE id=?').run(cache ? JSON.stringify(cache) : '', needsAttention ? 1 : 0, nowIso(), id);

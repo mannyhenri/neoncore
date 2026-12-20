@@ -8,10 +8,10 @@
  * to fill the form, not part of the source: the link is not saved, and the source still watches
  * whole projects by issue type, not the board's own filter.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Agent } from '../../types';
 import type { TriageBoardLookup, TriageSource } from './types';
-import { DEFAULT_LIMITS, DEFAULT_PROTECTED_PATHS, webhookUrl } from '../../lib/triageApi';
+import { DEFAULT_LIMITS, DEFAULT_PROTECTED_PATHS, triageApi, webhookUrl, type TriageRepoLabel } from '../../lib/triageApi';
 import { BTN_GHOST, BTN_PRIMARY, CARD, INPUT } from './ui';
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -58,6 +58,8 @@ export function SourceSettings({ initial, agents, origin, onSave, onCancel, onBo
   const [boardBusy, setBoardBusy] = useState(false);
   const [boardResult, setBoardResult] = useState<{ ok: boolean; text: string } | null>(null);
   const id = 'id' in initial ? initial.id : '';
+  const [repoLabels, setRepoLabels] = useState<TriageRepoLabel[]>([]);
+  useEffect(() => { triageApi.repoLabels().then(setRepoLabels).catch(() => setRepoLabels([])); }, []);
 
   const envNames = [s.authEnv.email, s.authEnv.token, ...(s.webhookSecretEnv ? [s.webhookSecretEnv] : [])];
   const badEnv = envNames.some((n) => !ENV_NAME.test(n));
@@ -141,8 +143,21 @@ export function SourceSettings({ initial, agents, origin, onSave, onCancel, onBo
         </div>
       )}
 
+      <div className="space-y-2" data-triage-repo-labels>
+        <div className="text-[12px] text-gray-400">
+          One board, several repositories: label each bug in Jira with its repository's name and it goes there by itself. A bug whose labels name none, or two, waits for a person — and goes on once the label is fixed.
+        </div>
+        {repoLabels.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {repoLabels.map((l) => (
+              <span key={l.repo} title={`${l.project} — ${l.repo}`} className="rounded-md border border-[rgba(120,150,255,.14)] bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-gray-200">{l.label}</span>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="space-y-2">
-        <div className="text-[12px] text-gray-400">Where each project's code lives — the agent fixes bugs there, on its own branch per issue.</div>
+        <div className="text-[12px] text-gray-400">Where a project's code lives when a bug has no repository label — the agent fixes bugs there, on its own branch per issue.</div>
         {repos.map((r, i) => (
           <div key={i} data-triage-repo-map className="grid grid-cols-[140px_1fr_auto] gap-2">
             <input className={`${INPUT} font-mono`} value={r.key} placeholder="DEMO" aria-label="Project key"
@@ -204,7 +219,7 @@ export function SourceSettings({ initial, agents, origin, onSave, onCancel, onBo
             <option value="claude">Claude Code</option>
             <option value="codex">Codex</option>
           </select>
-        ), 'Launched per issue in its own worktree, on branch bug/<KEY>.')}
+        ), 'The cartridge of this engine open in the repository works each bug there, on branch bug/<KEY>.')}
       </div>
 
       <div className="space-y-2">

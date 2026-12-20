@@ -65,3 +65,6 @@ server/reports/
 
 # The phone app's published over-the-air updates (server lib/mobile-updates.ts)
 mobile/updates/
+
+# Email intake: files that came with a message (docs/plans/email-intake.md) — other people's attachments.
+server/mail-files/

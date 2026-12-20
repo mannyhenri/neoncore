@@ -67,6 +67,8 @@ export interface PreviewView {
   stage: PreviewStage | ''; stageAt: string;
   /** The testers who opened it by their own link, the most recently seen first. */
   testing: PreviewTester[];
+  /** The standing app ("Use the app"): the main branch as it is today, rebuilt when a feature lands. */
+  standing?: boolean;
 }
 export type PreviewStage = 'code' | 'install' | 'seed' | 'start' | 'address' | 'live';
 export interface PreviewTester { testerId: string; name: string; firstSeen: string; lastSeen: string; active: boolean }
@@ -94,7 +96,7 @@ export interface BuildTools { ios: { ok: boolean; input: 'axe' | 'idb' | ''; why
 
 export interface TesterView {
   enabled: boolean; base: string; tunnel: TunnelStatus;
-  project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe; builds?: BuildSettings };
+  project?: { projectId: string; key: string; origins: string[]; appUrl: string; plannerAgentId: string; revokedAt: string | null; recipe: PreviewRecipe; builds?: BuildSettings; standing?: boolean };
   previews?: PreviewView[]; hubCode?: string;
   /** What the project's repo holds ('' = at its root, null = no such app); null = no repo on this Mac. */
   detected?: { tauriDir: string | null; androidDir: string | null; iosDir: string | null; version: string } | null;
@@ -110,7 +112,7 @@ export interface TesterView {
 export const testerApi = {
   view: (projectId: string) => request<TesterView>(`/projects/${projectId}`),
   enable: (projectId: string) => request<TesterView>(`/projects/${projectId}/enable`, post()),
-  update: (projectId: string, patch: { origins?: string[]; appUrl?: string; plannerAgentId?: string; recipe?: Partial<PreviewRecipe>; builds?: BuildPatch }) =>
+  update: (projectId: string, patch: { origins?: string[]; appUrl?: string; plannerAgentId?: string; recipe?: Partial<PreviewRecipe>; builds?: BuildPatch; standing?: boolean }) =>
     request<TesterView>(`/projects/${projectId}`, { method: 'PUT', body: JSON.stringify(patch) }),
   revokeKey: (projectId: string) => request<TesterView>(`/projects/${projectId}/revoke-key`, post()),
   addTester: (projectId: string, name: string) => request<TesterView>(`/projects/${projectId}/testers`, post({ name })),
