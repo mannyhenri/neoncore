@@ -35,6 +35,24 @@ export interface SuiteRepo {
   durationMs: number;
   /** When the earlier passing run a reused result stands on happened, if the record says. */
   reusedAt?: string;
+  /** The repo's security checks the server ran with the suite (a secrets scan, a dependency audit). */
+  security: SuiteSecurity[];
+}
+
+export interface SuiteSecurity {
+  label: string;
+  command: string;
+  outcome: 'ran' | 'reused' | 'unchanged';
+  passed: boolean;
+  timedOut: boolean;
+  durationMs: number;
+}
+
+/** What the server did for one security check, in the words the repo's own line uses. */
+export function securityLine(c: SuiteSecurity): string {
+  if (c.outcome === 'reused') return 'passed earlier on the same code, so it was not run again';
+  if (c.outcome === 'unchanged') return 'not run again — nothing changed since it last failed';
+  return `${c.passed ? 'passed' : c.timedOut ? 'timed out' : 'failed'} in ${seconds(c.durationMs)}`;
 }
 
 const seconds = (ms: number) => (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
@@ -63,6 +81,22 @@ function parseSeconds(s: string): number {
   return m ? Math.round((Number(m[1] ?? 0) * 60 + Number(m[2])) * 1000) : 0;
 }
 
+/** The "Security · <check>: <verdict> — ran: <command>" lines of one repo's block (server suiteText). */
+function securityFromText(lines: string[]): SuiteSecurity[] {
+  const out: SuiteSecurity[] = [];
+  for (const l of lines) {
+    const m = /^Security · (.+?): (PASSED|FAILED|TIMED OUT)(.*?) — ran: (.*)$/.exec(l);
+    if (!m) continue;
+    const took = / in (.+)$/.exec(m[3]);
+    out.push({
+      label: m[1], command: m[4], passed: m[2] === 'PASSED', timedOut: m[2] === 'TIMED OUT',
+      outcome: /already passed/.test(m[3]) ? 'reused' : /nothing has changed/.test(m[3]) ? 'unchanged' : 'ran',
+      durationMs: took ? parseSeconds(took[1]) : 0,
+    });
+  }
+  return out;
+}
+
 /** The per-repo blocks of the step's result text (server suiteText) — for a step with no record. */
 function reposFromText(text: string): SuiteRepo[] {
   const repos: SuiteRepo[] = [];
@@ -73,7 +107,7 @@ function reposFromText(text: string): SuiteRepo[] {
     const commandLine = lines.find((l) => l.startsWith('$ '));
     const delta = commandLine ? /\s{3}\(delta against [^)]*\)\s*$/.exec(commandLine) : null;
     const command = commandLine ? commandLine.slice(2, delta ? delta.index : undefined).trim() : '';
-    const r: SuiteRepo = { home, command, mode: commandLine ? (delta ? 'delta' : 'full') : 'none', outcome: 'ran', passed: false, timedOut: false, exitCode: null, durationMs: 0 };
+    const r: SuiteRepo = { home, command, mode: commandLine ? (delta ? 'delta' : 'full') : 'none', outcome: 'ran', passed: false, timedOut: false, exitCode: null, durationMs: 0, security: securityFromText(lines) };
     const ran = lines.map((l) => /^(PASSED|TIMED OUT|FAILED(?: \(exit ([^)]*)\))?) in (.+?)\.$/.exec(l)).find(Boolean);
     if (lines.some((l) => l.startsWith('No test command is set'))) r.outcome = 'skipped';
     else if (lines.some((l) => l.startsWith('PASSED — already passed'))) { r.outcome = 'reused'; r.passed = true; }
@@ -91,7 +125,7 @@ function reposFromText(text: string): SuiteRepo[] {
 
 /** What the suite did per repo: the step's `_suite` record when it has one, else its result text. */
 export function suiteRepos(config: Config, result: string | undefined | null): SuiteRepo[] {
-  const record = config._suite as { repos?: Partial<SuiteRepo>[] } | undefined;
+  const record = config._suite as { repos?: (Partial<Omit<SuiteRepo, 'security'>> & { security?: unknown })[] } | undefined;
   if (Array.isArray(record?.repos)) {
     return record.repos.map((r) => ({
       home: String(r.home ?? ''), command: String(r.command ?? ''),
@@ -101,6 +135,11 @@ export function suiteRepos(config: Config, result: string | undefined | null): S
       exitCode: typeof r.exitCode === 'number' ? r.exitCode : null,
       durationMs: Number(r.durationMs) || 0,
       reusedAt: typeof r.reusedAt === 'string' ? r.reusedAt : undefined,
+      security: (Array.isArray(r.security) ? r.security as Record<string, unknown>[] : []).map((c) => ({
+        label: String(c.label || c.check || 'Security check'), command: String(c.command ?? ''),
+        outcome: c.outcome === 'reused' || c.outcome === 'unchanged' ? c.outcome : 'ran',
+        passed: c.passed === true, timedOut: c.timedOut === true, durationMs: Number(c.durationMs) || 0,
+      })),
     }));
   }
   return reposFromText(result ?? '');
@@ -143,6 +182,14 @@ export function SuiteOutcome({ config, result }: { config: Config; result: strin
               </span>
             )}
             {r.command && <span className="block font-mono text-[11px] text-gray-500 break-all">$ {r.command}</span>}
+            {r.security.map((c, j) => (
+              <span key={j} data-testid="suite-security" data-passed={c.passed ? 'true' : 'false'} className="block">
+                <span className="text-gray-300">{c.label}</span>
+                <span className="text-gray-500"> · </span>
+                <span className={TONE[c.passed ? 'good' : 'bad']}>{securityLine(c)}</span>
+                {c.command && <span className="block font-mono text-[11px] text-gray-500 break-all">$ {c.command}</span>}
+              </span>
+            ))}
           </li>
         ))}
       </ul>

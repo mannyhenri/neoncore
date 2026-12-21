@@ -19,6 +19,7 @@ import { AUTH_CURL_HEADER, getServerBaseUrl } from './server-url.js';
 import { dispatchRequest, type RequestSender } from './dispatch-request.js';
 // Only called at run time — project-import imports (through goals → the pilot runner) this module, so no top-level reads from it.
 import { stripActive } from './project-import.js';
+import { cleanLoaded } from './design-pages.js';
 import { getDesignSystem } from './design-system.js';
 import { tokensCss, componentsCss, type DesignSystemSpec } from './design-system-build.js';
 import { addFeatureFiles, listFeatureFiles, removeFeatureFile } from './feature-files.js';
@@ -179,6 +180,23 @@ export function requestMockup(goalId: string, agentId: string, feedbackRaw?: unk
   const out = send(agentId, prompt, (error) => failMockup(id, error));
   if (!out.ok) { failMockup(id, out.error); throw new MockupError(out.error, out.status); }
   return { mockup: getMockup(id)!, queued: out.queued };
+}
+
+/**
+ * A screen made elsewhere, loaded as the feature's blueprint: it takes the place of whatever was
+ * there (a drawing in progress included) and waits for review like a drawn one.
+ */
+export function loadMockup(goalId: string, raw: unknown): { mockup: Mockup; notes: string[] } {
+  const g = db.prepare('SELECT project_id FROM goals WHERE id = ?').get(goalId) as { project_id: string } | undefined;
+  if (!g) throw new MockupError('feature not found', 404);
+  const loaded = cleanLoaded(raw);
+  const previous = currentMockup(goalId);
+  db.prepare("UPDATE mockups SET status = 'superseded' WHERE goal_id = ? AND status IN ('pending','ready','approved','failed','skipped')").run(goalId);
+  removeApprovedFile(goalId);
+  const id = randomUUID();
+  db.prepare("INSERT INTO mockups (id, goal_id, project_id, status, round, html, notes, created_at, completed_at) VALUES (?, ?, ?, 'ready', ?, ?, ?, ?, ?)")
+    .run(id, goalId, g.project_id || '', (previous?.round ?? 0) + 1, loaded.html, `Loaded from ${loaded.source || 'a file'}: not drawn by a cartridge`, now(), now());
+  return { mockup: getMockup(id)!, notes: loaded.notes };
 }
 
 function removeApprovedFile(goalId: string): void {

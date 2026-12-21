@@ -32,14 +32,20 @@ import { QA_STILL_FAILS, QA_COULD_NOT_RUN, NOT_WITH_TESTERS } from './qa/fix-loo
 import { gateOf } from './qa/delivery-gate-store.js';
 import { inPlaceOf } from './in-place-ship.js';
 import { testerNeedsYou } from './tester/needs.js';
+import { objectiveNeedsYou } from './objective-link.js';
+import { branchAge, BRANCH_OLD_DAYS } from './branch-age.js';
 
 db.exec('CREATE TABLE IF NOT EXISTS needs_you_dismissed (key TEXT PRIMARY KEY, what TEXT NOT NULL, dismissed_at TEXT NOT NULL)');
 
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
   | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed' | 'qa-failed'
+  /** The feature's own branch has been open for BRANCH_OLD_DAYS or more (lib/branch-age.ts). */
+  | 'branch-old'
   /** The tester loop (lib/tester/needs.ts): feedback that could not be sorted, a question, a tester's reply. */
-  | 'feedback';
+  | 'feedback'
+  /** A goal (lib/objectives.ts): a release shipped and its measure has no check-in since, or the check-in says the number did not move. */
+  | 'measure-checkin' | 'measure-flat';
 
 export interface NeedsYouItem {
   /** Stable while the same thing waits — a surface can tell new from seen. */
@@ -146,6 +152,14 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
   }
 
   const ws = pilot.workspace;
+  // Its branch has been open too long, whatever the feature waits on. The text names the day it
+  // was opened, not a running count: a dismissal is matched on the text and must not come back daily.
+  const age = branchAge(pilot);
+  if (age?.old && ['running', 'paused', 'completed'].includes(pilot.phase)) {
+    out.push(item('branch-old',
+      `Branch ${age.branch} has been open since ${age.openedAt.slice(0, 10)}: past the ${BRANCH_OLD_DAYS} days a branch should stay open. Merge it, or split what is left.`,
+      { since: age.openedAt }));
+  }
   if (pilot.phase === 'completed') {
     if (goal.status !== 'achieved') out.push(item('mark-done', 'Read the feature report, then mark the feature done.'));
     // THE FIX LOOP gave up (lib/qa/fix-loop.ts): done, but its epic's QA still fails — until it is reopened or the epic passes.
@@ -219,5 +233,8 @@ function everythingWaiting(): NeedsYouItem[] {
       since: f.createdAt, projectId: f.projectId, goalId: '', pilotId: '', workflowId: '' });
   }
   try { out.push(...testerNeedsYou()); } catch (err) { console.warn('[needs-you] tester feedback:', err); }
+  try {
+    for (const n of objectiveNeedsYou()) out.push({ key: n.key, kind: n.kind, title: n.title, what: n.what, since: n.since, projectId: '', goalId: '', pilotId: '', workflowId: '' });
+  } catch (err) { console.warn('[needs-you] goals:', err); }
   return out.sort((a, b) => b.since.localeCompare(a.since));
 }

@@ -35,6 +35,7 @@ import '../src/lib/plan-sync.js';
 import '../src/lib/project-checks.js';
 import '../src/lib/qa/feature-link.js';
 import '../src/lib/qa/target-setup.js';
+import '../src/lib/design-pages.js';
 import '../src/lib/test-builds.js';
 import '../src/lib/tester-failures.js';
 import { deleteProjectCascade } from '../src/lib/project-delete.ts';

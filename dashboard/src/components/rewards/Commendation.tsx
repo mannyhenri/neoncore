@@ -66,7 +66,7 @@ export function RankLadder({ rank }: { rank: ProjectRank }) {
           <li key={r.id} data-rank-step={r.id} data-current={now || undefined} data-passed={passed || undefined} aria-current={now ? 'step' : undefined}
             className={`px-2.5 py-1 rounded-[8px] border text-[12px] font-semibold ${now ? 'border-[#F5C542] bg-[rgba(245,197,66,0.16)] text-[#FFE39A] shadow-[0_0_12px_rgba(245,197,66,0.35)]' : passed ? 'border-emerald-400/40 text-emerald-200' : 'border-white/[0.12] text-gray-400'}`}>
             {passed ? '✓ ' : now ? '★ ' : ''}{r.title}
-            <span className="block text-[10px] font-normal text-gray-400">{i === 0 ? 'to start' : `${i} on time`}</span>
+            <span className="block text-[10px] font-normal text-gray-400">{i === 0 ? 'to start' : `${i} ${i === 1 ? 'goal' : 'goals'} reached`}</span>
           </li>
         );
       })}

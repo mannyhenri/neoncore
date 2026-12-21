@@ -1,6 +1,6 @@
 /**
- * THE PROJECT PICKER and THE PROJECT'S TABS — the Projects page is one column: the project is
- * chosen from a dropdown at the top, and its tabs start with the design system.
+ * THE PROJECT PICKER and THE PROJECT'S STAGES — the Projects page is one column: the project is
+ * chosen from a dropdown at the top, and its page is walked in the stages of the map.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
@@ -10,11 +10,15 @@ const data = vi.hoisted(() => ({ projects: [] as unknown[], goals: [] as unknown
 vi.mock('../../lib/api', () => ({ api: new Proxy({}, { get: (_t, name: string) => {
   if (name === 'getGoalProjects' || name === 'getProjects') return () => Promise.resolve(data.projects);
   if (name === 'getGoals') return () => Promise.resolve(data.goals);
+  // The documents are not what is tested here: each stage says it could not read its own.
+  if (name === 'getProjectSpec' || name === 'getProjectChangelog') return () => Promise.reject(new Error('not served in this test'));
   return () => Promise.resolve([]);
 } }) }));
 vi.mock('../../hooks/useSocket', () => ({ useSocket: () => {} }));
 
 import { ProjectsProvider, ProjectPicker, ProjectsWorkspace } from '../ProjectsPage';
+import { PROJECT_STAGES, SIDE_PAGES, STAGE_LABEL } from '../../lib/projectStages';
+import { OPEN_VIEW_EVENT } from '../../lib/views';
 
 const page = () => render(<ProjectsProvider active agents={[]}><ProjectPicker /><ProjectsWorkspace /></ProjectsProvider>);
 const picker = () => document.querySelector<HTMLButtonElement>('[data-project-picker-button]')!;
@@ -71,17 +75,64 @@ describe('the project picker', () => {
   });
 });
 
-describe('the project\'s tabs', () => {
-  it('start with Roadmap, then Design system, then Features — and the page still opens on Features', async () => {
+describe('the project\'s stages', () => {
+  const rail = () => [...document.querySelectorAll<HTMLElement>('[role="tablist"][aria-label="Stages of the project"] [data-stage]')];
+  const on = () => [...document.querySelectorAll<HTMLElement>('[data-stage][aria-selected="true"], [data-side-page][aria-current="page"]')].map((b) => b.dataset.stage ?? b.dataset.sidePage);
+
+  it('are the eight steps of the map in order, numbered, with Setup, Spec and Architecture beside them — and the page opens on Build', async () => {
     page();
-    await waitFor(() => expect(document.querySelector('[role="tablist"]')).not.toBeNull());
-    const tabs = [...document.querySelectorAll<HTMLElement>('[role="tablist"] button')];
-    expect(tabs.map((t) => t.textContent)).toEqual(['Roadmap', 'Design system', 'Features', 'Spec', 'Changelog', 'Architecture', 'Checks & test builds', 'Testers']);
-    expect(tabs.filter((t) => t.getAttribute('aria-current') === 'page').map((t) => t.textContent)).toEqual(['Features']);
+    await waitFor(() => expect(rail()).toHaveLength(PROJECT_STAGES.length));
+    expect(rail().map((b) => b.dataset.stage)).toEqual([...PROJECT_STAGES]);
+    expect(rail().map((b) => b.textContent!.slice(0, 2))).toEqual(['01', '02', '03', '04', '05', '06', '07', '08']);
+    rail().forEach((b, i) => expect(b.textContent).toContain(STAGE_LABEL[PROJECT_STAGES[i]]));
+    expect([...document.querySelectorAll<HTMLElement>('[data-beside-stages] [data-side-page]')].map((b) => b.dataset.sidePage)).toEqual([...SIDE_PAGES]);
+    expect(on()).toEqual(['build']);
+  });
+
+  it.each([...PROJECT_STAGES, ...SIDE_PAGES].map((p) => ({ p })))('$p: pressing it puts it, and only it, on screen', async ({ p }) => {
+    page();
+    await waitFor(() => expect(rail()).toHaveLength(PROJECT_STAGES.length));
+    fireEvent.click(document.querySelector<HTMLElement>(`[data-stage="${p}"], [data-side-page="${p}"]`)!);
+    await waitFor(() => expect(on()).toEqual([p]));
+  });
+
+  it('Design shows the app, the design system and the architecture in one stage; Prove and Release open QA and Bug Triage', async () => {
+    page();
+    await waitFor(() => expect(rail()).toHaveLength(PROJECT_STAGES.length));
+    expect(document.querySelector('[data-design-stage]')).toBeNull();
+    fireEvent.click(document.querySelector<HTMLElement>('[data-stage="design"]')!);
+    await waitFor(() => expect(document.querySelector('[data-design-stage]')).not.toBeNull());
+    expect([...document.querySelectorAll('[data-design-part]')].map((x) => x.getAttribute('data-design-part'))).toEqual(['app', 'system', 'architecture']);
+    expect(document.querySelector('[data-testid="design-gallery"]')).not.toBeNull();
     expect(document.querySelector('[data-design-system]')).toBeNull();
-    fireEvent.click(tabs[1]);
+    fireEvent.click(document.querySelector<HTMLElement>('[data-design-part="system"]')!);
     await waitFor(() => expect(document.querySelector('[data-design-system]')).not.toBeNull());
     expect(document.querySelector('[data-design-system]')!.textContent).toMatch(/Find the direction/);
-    expect(tabs[1].getAttribute('aria-current')).toBe('page');
+    const opened: string[] = [];
+    const listen = (e: Event) => opened.push((e as CustomEvent<string>).detail);
+    window.addEventListener(OPEN_VIEW_EVENT, listen);
+    for (const stage of ['prove', 'release']) {
+      fireEvent.click(document.querySelector<HTMLElement>(`[data-stage="${stage}"]`)!);
+      await waitFor(() => expect(document.querySelector('[data-stage-doors]')).not.toBeNull());
+      fireEvent.click(document.querySelector<HTMLElement>('[data-door="qa"]')!);
+      fireEvent.click(document.querySelector<HTMLElement>('[data-door="triage"]')!);
+    }
+    window.removeEventListener(OPEN_VIEW_EVENT, listen);
+    expect(opened).toEqual(['qa', 'triage', 'qa', 'triage']);
+    for (const stage of PROJECT_STAGES.filter((x) => x !== 'prove' && x !== 'release')) {
+      fireEvent.click(document.querySelector<HTMLElement>(`[data-stage="${stage}"]`)!);
+      await waitFor(() => expect(on()).toEqual([stage]));
+      expect(document.querySelector('[data-stage-doors]'), `${stage} has no doors`).toBeNull();
+    }
   });
+
+  it.each(Object.entries({ roadmap: 'plan', features: 'build', checks: 'prove', changelog: 'release', testers: 'testers', measure: 'measure', setup: 'setup' }).map(([tab, p]) => ({ tab, p })))(
+    'a link to "$tab" opens $p, also while the project is already open', async ({ tab, p }) => {
+      page();
+      await waitFor(() => expect(rail()).toHaveLength(PROJECT_STAGES.length));
+      const id = picker().textContent!.match(/Project (\d)/)![1];
+      window.location.hash = `#project/p${id}/tab/${tab}`;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await waitFor(() => expect(on()).toEqual([p]));
+    });
 });

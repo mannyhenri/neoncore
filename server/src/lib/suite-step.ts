@@ -16,6 +16,11 @@
  *     them is a change for all (the fingerprint covers the set).
  *   · NO COMMAND. A repo with none is not run and is said so. When NO repo of the run has one, the
  *     step is not a server suite at all: the executor falls back to the agent gate it replaced.
+ *   · SECURITY. A repo's security commands (project-checks SECURITY_CHECKS: a secrets scan, a
+ *     dependency audit) run after its tests, each through the recorder as the `security` site and
+ *     filed under the run's feature — so each is a server entry in that feature's ledger. One red
+ *     makes the suite red. A repo may have these and no test command: they still run here, and the
+ *     tests are then the agent gate's to run (green security is not a green suite).
  *
  * The result is text a routing rule can read: `STATUS: PASS` or `STATUS: FAIL` on line 1, then one
  * block per repo with the command, ran-or-reused, the time, and the output of anything red.
@@ -24,7 +29,10 @@ import db from '../db.js';
 import { normalizeRepoPath } from './resolve-agent.js';
 import { repoAccessFor, type RepoAccess } from './repo-access.js';
 import { checkSession, machineOf } from './check-results.js';
-import { checkSettings, lastSuiteGreen, projectOfGoal, recordSuiteGreen, type CheckSettings, type RepoCommands } from './project-checks.js';
+import {
+  checkSettings, lastSuiteGreen, projectOfGoal, recordSuiteGreen, SECURITY_CHECKS, SECURITY_CHECK_LABEL,
+  type CheckSettings, type RepoCommands, type SecurityCheck, type SecurityCommands,
+} from './project-checks.js';
 import { mainRepoOf } from './worktree.js';
 
 const GIT_TIMEOUT_MS = 20_000;
@@ -37,6 +45,20 @@ export interface SuiteTarget {
   /** The project's repo this checkout stands for — what the settings are keyed by. */
   home: string;
   commands: RepoCommands | null;
+  /** The repo's security commands. Left out (the run on the base commit) = none are run. */
+  security?: SecurityCommands | null;
+}
+
+/** One security check of a repo, as the server ran it (or answered it from the record). */
+export interface SuiteSecurityResult {
+  check: SecurityCheck;
+  command: string;
+  passed: boolean; timedOut: boolean; exitCode: number | null;
+  /** ran | reused (a pass answered from the record) | unchanged (red, and nothing changed since — not run) */
+  outcome: 'ran' | 'reused' | 'unchanged';
+  reusedAt?: string;
+  durationMs: number;
+  output: string;
 }
 
 export interface SuiteRepoResult {
@@ -55,6 +77,8 @@ export interface SuiteRepoResult {
   changedFiles: number | null;
   changedPaths: string[];
   output: string;
+  /** The repo's security checks, in SECURITY_CHECKS order — only those with a command. */
+  security: SuiteSecurityResult[];
 }
 
 export interface SuiteResult { passed: boolean; repos: SuiteRepoResult[]; text: string; durationMs: number }
@@ -75,8 +99,9 @@ export function suiteProjectOf(workflowId: string, homes: string[] = []): string
 export function projectForRepos(homes: string[]): string {
   const want = new Set(homes.map(normalizeRepoPath));
   if (!want.size) return '';
-  const rows = db.prepare('SELECT project_id, repos FROM project_check_settings ORDER BY updated_at DESC').all() as { project_id: string; repos: string }[];
-  return rows.find((r) => Object.keys(json<Record<string, unknown>>(r.repos, {})).some((k) => want.has(normalizeRepoPath(k))))?.project_id ?? '';
+  const rows = db.prepare('SELECT project_id, repos, security_commands FROM project_check_settings ORDER BY updated_at DESC').all() as { project_id: string; repos: string; security_commands: string }[];
+  const named = (raw: string) => Object.keys(json<Record<string, unknown>>(raw, {})).some((k) => want.has(normalizeRepoPath(k)));
+  return rows.find((r) => named(r.repos) || named(r.security_commands))?.project_id ?? '';
 }
 
 const agentRepo = (agentId: string): string =>
@@ -134,19 +159,46 @@ export function suiteCheckouts(stepId: string): string[] {
 export function suiteTargets(stepId: string, settings: CheckSettings | null, checkouts = suiteCheckouts(stepId)): SuiteTarget[] {
   return checkouts.map((checkout) => {
     const home = normalizeRepoPath(mainRepoOf(checkout));
-    return { checkout, home, commands: settings?.repos[home] ?? null };
+    return { checkout, home, commands: settings?.repos[home] ?? null, security: settings?.security[home] ?? null };
   });
 }
 
+const securityOf = (t: SuiteTarget): SecurityCheck[] => SECURITY_CHECKS.filter((c) => !!t.security?.[c]);
+
+/** The feature a run is a stage of (else the feature it was started for), or '' — whose ledger its security checks are filed in. */
+export function pilotOfRun(workflowId: string): string {
+  const staged = db.prepare("SELECT pilot_id FROM goal_pilot_stages WHERE run_id = ? AND run_id != '' LIMIT 1").get(workflowId) as { pilot_id?: string } | undefined;
+  if (staged?.pilot_id) return staged.pilot_id;
+  const goalId = (db.prepare('SELECT goal_id FROM workflows WHERE id = ?').get(workflowId) as { goal_id?: string | null } | undefined)?.goal_id;
+  if (!goalId) return '';
+  return (db.prepare('SELECT id FROM goal_pilots WHERE goal_id = ? ORDER BY created_at DESC LIMIT 1').get(goalId) as { id?: string } | undefined)?.id ?? '';
+}
+
+export interface SuitePlan {
+  projectId: string;
+  /** The feature this run belongs to ('' = none). */
+  pilotId: string;
+  settings: CheckSettings | null;
+  targets: SuiteTarget[];
+  /** Some repo has a test command: the server runs the tests. */
+  testRun: boolean;
+  /** The server has something to run here: a test command or a security command. */
+  serverRun: boolean;
+}
+
 /** Everything a suite step needs to know before it runs — and whether it is a server suite at all. */
-export function suitePlan(stepId: string): { projectId: string; settings: CheckSettings | null; targets: SuiteTarget[]; serverRun: boolean } {
+export function suitePlan(stepId: string): SuitePlan {
   const row = db.prepare('SELECT workflow_id FROM workflow_steps WHERE id = ?').get(stepId) as { workflow_id: string } | undefined;
   const checkouts = suiteCheckouts(stepId);
   const homes = checkouts.map((c) => normalizeRepoPath(mainRepoOf(c)));
   const projectId = row ? suiteProjectOf(row.workflow_id, homes) : '';
   const settings = projectId ? checkSettings(projectId) : null;
   const targets = suiteTargets(stepId, settings, checkouts);
-  return { projectId, settings, targets, serverRun: targets.some((t) => !!t.commands) };
+  const testRun = targets.some((t) => !!t.commands);
+  return {
+    projectId, pilotId: row ? pilotOfRun(row.workflow_id) : '', settings, targets,
+    testRun, serverRun: testRun || targets.some((t) => securityOf(t).length > 0),
+  };
 }
 
 const quiet = async (a: RepoAccess, command: string): Promise<string | null> => {
@@ -194,20 +246,39 @@ export function suiteText(repos: SuiteRepoResult[], passed: boolean): string {
   const lines: string[] = [`STATUS: ${passed ? 'PASS' : 'FAIL'}`, 'Suite run by the NeonCore server (no agent ran it).'];
   for (const r of repos) {
     lines.push('', `── ${r.home}${r.checkout !== r.home ? `  (in ${r.checkout})` : ''}`);
-    if (r.outcome === 'skipped') { lines.push('No test command is set for this repo in the project\'s check settings — not run.'); continue; }
     if (r.outcome === 'unreachable') { lines.push(`FAILED — ${r.output}`); continue; }
-    lines.push(`$ ${r.command}${r.mode === 'delta' ? `   (delta against ${r.base.slice(0, 12)})` : ''}`);
-    if (r.outcome === 'reused') lines.push('PASSED — already passed on exactly this code; not run again.');
-    else if (r.outcome === 'unchanged') lines.push('FAILED — nothing has changed since it last failed here, so it was not run again. Change the code, or use "Run anyway".');
-    else lines.push(`${r.passed ? 'PASSED' : r.timedOut ? 'TIMED OUT' : `FAILED (exit ${r.exitCode ?? 'none'})`} in ${secs(r.durationMs)}.`);
-    if (r.changedFiles) lines.push(`The command itself changed ${r.changedFiles} file${r.changedFiles === 1 ? '' : 's'} in the checkout${r.changedPaths.length ? `: ${r.changedPaths.slice(0, 8).join(', ')}` : ''}.`);
-    if (!r.passed && r.output) lines.push('', tail(r.output));
+    if (r.outcome === 'skipped') lines.push('No test command is set for this repo in the project\'s check settings — not run.');
+    else {
+      lines.push(`$ ${r.command}${r.mode === 'delta' ? `   (delta against ${r.base.slice(0, 12)})` : ''}`);
+      if (r.outcome === 'reused') lines.push('PASSED — already passed on exactly this code; not run again.');
+      else if (r.outcome === 'unchanged') lines.push('FAILED — nothing has changed since it last failed here, so it was not run again. Change the code, or use "Run anyway".');
+      else lines.push(`${r.passed ? 'PASSED' : r.timedOut ? 'TIMED OUT' : `FAILED (exit ${r.exitCode ?? 'none'})`} in ${secs(r.durationMs)}.`);
+      if (r.changedFiles) lines.push(`The command itself changed ${r.changedFiles} file${r.changedFiles === 1 ? '' : 's'} in the checkout${r.changedPaths.length ? `: ${r.changedPaths.slice(0, 8).join(', ')}` : ''}.`);
+      if (!r.passed && r.output) lines.push('', tail(r.output));
+    }
+    // One line per security check. It starts with "Security", never with "$ " or a bare verdict:
+    // the lines above are what a reader takes for the repo's tests.
+    for (const c of r.security) {
+      lines.push(`${SECURITY_LINE} ${SECURITY_CHECK_LABEL[c.check]}: ${securityVerdict(c)} — ran: ${c.command}`);
+      if (!c.passed && c.output) lines.push('', tail(c.output), '');
+    }
   }
   return lines.join('\n');
 }
 
+/** How a security check's line starts in the result text. */
+export const SECURITY_LINE = 'Security ·';
+
+function securityVerdict(c: SuiteSecurityResult): string {
+  if (c.outcome === 'reused') return 'PASSED, already passed on exactly this code (not run again)';
+  if (c.outcome === 'unchanged') return 'FAILED, nothing has changed since it last failed here (not run again)';
+  return `${c.passed ? 'PASSED' : c.timedOut ? 'TIMED OUT' : `FAILED (exit ${c.exitCode ?? 'none'})`} in ${secs(c.durationMs)}`;
+}
+
 export interface RunSuiteOptions {
   projectId: string;
+  /** The feature the run belongs to: its security checks are filed in that feature's ledger. */
+  pilotId?: string;
   settings: CheckSettings;
   /** "Run anyway": execute even a suite that passed, or failed, on exactly this code. */
   force?: boolean;
@@ -226,40 +297,65 @@ export async function runSuite(targets: SuiteTarget[], opts: RunSuiteOptions): P
   const repos: SuiteRepoResult[] = [];
 
   for (const t of targets) {
-    const blank = { checkout: t.checkout, home: t.home, base: '', timedOut: false, exitCode: null, durationMs: 0, changedFiles: null, changedPaths: [] as string[] };
-    if (!t.commands) { repos.push({ ...blank, command: '', mode: 'none', passed: true, outcome: 'skipped', output: '' }); continue; }
+    const blank = { checkout: t.checkout, home: t.home, base: '', timedOut: false, exitCode: null, durationMs: 0, changedFiles: null, changedPaths: [] as string[], security: [] as SuiteSecurityResult[] };
+    const untested: SuiteRepoResult = { ...blank, command: '', mode: 'none', passed: true, outcome: 'skipped', output: '' };
+    const checks = securityOf(t);
+    if (!t.commands && !checks.length) { repos.push(untested); continue; }
     let access: RepoAccess;
     try { access = resolve(t.checkout); } catch (err) {
-      repos.push({ ...blank, command: t.commands.testCommand, mode: 'full', passed: false, outcome: 'unreachable', output: err instanceof Error ? err.message : String(err) });
+      repos.push({ ...blank, command: t.commands?.testCommand ?? '', mode: t.commands ? 'full' : 'none', passed: false, outcome: 'unreachable', output: err instanceof Error ? err.message : String(err) });
       continue;
     }
-    const base = !opts.fullOnly && t.commands.deltaTestCommand.includes('{base}') ? await suiteBase(access, t) : '';
-    const mode = base ? 'delta' as const : 'full' as const;
-    const command = base ? t.commands.deltaTestCommand.split('{base}').join(base) : t.commands.testCommand;
-    const session = checkSession(access, t.checkout, {
-      site: 'suite', projectId: opts.projectId, timeoutMs: opts.settings.suiteTimeoutMs, force: opts.force, ignore: opts.settings.ignore, also,
-    });
-
-    const stale = opts.force ? null : await session.failedHere(command, []);
-    if (stale) {
-      repos.push({ ...blank, command, mode, base, passed: false, timedOut: stale.timedOut, exitCode: stale.exitCode, outcome: 'unchanged', output: stale.output });
-      continue;
-    }
-    const r = await session.run(command, []);
-    const passed = r.exitCode === 0 && !r.timedOut;
-    repos.push({
-      ...blank, command, mode, base, passed, timedOut: r.timedOut, exitCode: r.exitCode, outcome: r.reused ? 'reused' : 'ran',
-      ...(r.reused && r.reusedFrom ? { reusedAt: r.reusedFrom } : {}),
-      durationMs: Math.round(r.durationMs), changedFiles: r.changedFiles ?? null, changedPaths: r.changedPaths ?? [], output: r.output,
-    });
-    // A pass in the repo itself, with nothing uncommitted: the next delta run there compares with this commit.
-    if (passed && normalizeRepoPath(t.checkout) === normalizeRepoPath(t.home)) {
-      const dirty = await quiet(access, 'git status --porcelain');
-      const head = dirty === '' ? await session.head() : '';
-      if (SHA.test(head)) recordSuiteGreen(t.home, machineOf(access), t.commands.testCommand, head);
-    }
+    const repo = t.commands ? await runTests(access, t, t.commands, blank, also, opts) : untested;
+    for (const check of checks) repo.security.push(await runSecurityCheck(access, t, check, also, opts));
+    repos.push(repo);
   }
-  const ran = repos.filter((r) => r.outcome !== 'skipped');
-  const passed = ran.length > 0 && ran.every((r) => r.passed);
+  const ran = repos.filter((r) => r.outcome !== 'skipped' || r.security.length > 0);
+  const passed = ran.length > 0 && ran.every((r) => r.passed && r.security.every((c) => c.passed));
   return { passed, repos, text: suiteText(repos, passed), durationMs: Date.now() - started };
+}
+
+type Also = { repoPath: string; access: RepoAccess | null }[];
+type Blank = Pick<SuiteRepoResult, 'checkout' | 'home' | 'base' | 'timedOut' | 'exitCode' | 'durationMs' | 'changedFiles' | 'changedPaths' | 'security'>;
+
+/** A repo's test command (delta when there is a commit to compare with), through the recorder. */
+async function runTests(access: RepoAccess, t: SuiteTarget, commands: RepoCommands, blank: Blank, also: Also, opts: RunSuiteOptions): Promise<SuiteRepoResult> {
+  const base = !opts.fullOnly && commands.deltaTestCommand.includes('{base}') ? await suiteBase(access, t) : '';
+  const mode = base ? 'delta' as const : 'full' as const;
+  const command = base ? commands.deltaTestCommand.split('{base}').join(base) : commands.testCommand;
+  const session = checkSession(access, t.checkout, {
+    site: 'suite', projectId: opts.projectId, timeoutMs: opts.settings.suiteTimeoutMs, force: opts.force, ignore: opts.settings.ignore, also,
+  });
+
+  const stale = opts.force ? null : await session.failedHere(command, []);
+  if (stale) return { ...blank, command, mode, base, passed: false, timedOut: stale.timedOut, exitCode: stale.exitCode, outcome: 'unchanged', output: stale.output };
+  const r = await session.run(command, []);
+  const passed = r.exitCode === 0 && !r.timedOut;
+  // A pass in the repo itself, with nothing uncommitted: the next delta run there compares with this commit.
+  if (passed && normalizeRepoPath(t.checkout) === normalizeRepoPath(t.home)) {
+    const dirty = await quiet(access, 'git status --porcelain');
+    const head = dirty === '' ? await session.head() : '';
+    if (SHA.test(head)) recordSuiteGreen(t.home, machineOf(access), commands.testCommand, head);
+  }
+  return {
+    ...blank, command, mode, base, passed, timedOut: r.timedOut, exitCode: r.exitCode, outcome: r.reused ? 'reused' : 'ran',
+    ...(r.reused && r.reusedFrom ? { reusedAt: r.reusedFrom } : {}),
+    durationMs: Math.round(r.durationMs), changedFiles: r.changedFiles ?? null, changedPaths: r.changedPaths ?? [], output: r.output,
+  };
+}
+
+/** One security command of a repo, by the suite's own rule: a pass on this code is reused, a failure on it is not run again. */
+async function runSecurityCheck(access: RepoAccess, t: SuiteTarget, check: SecurityCheck, also: Also, opts: RunSuiteOptions): Promise<SuiteSecurityResult> {
+  const command = t.security![check];
+  const session = checkSession(access, t.checkout, {
+    site: 'security', pilotId: opts.pilotId || undefined, projectId: opts.projectId, timeoutMs: opts.settings.suiteTimeoutMs, force: opts.force, ignore: opts.settings.ignore, also,
+  });
+  const stale = opts.force ? null : await session.failedHere(command, []);
+  if (stale) return { check, command, passed: false, timedOut: stale.timedOut, exitCode: stale.exitCode, outcome: 'unchanged', durationMs: 0, output: stale.output };
+  const r = await session.run(command, []);
+  return {
+    check, command, passed: r.exitCode === 0 && !r.timedOut, timedOut: r.timedOut, exitCode: r.exitCode, outcome: r.reused ? 'reused' : 'ran',
+    ...(r.reused && r.reusedFrom ? { reusedAt: r.reusedFrom } : {}),
+    durationMs: Math.round(r.durationMs), output: r.output,
+  };
 }

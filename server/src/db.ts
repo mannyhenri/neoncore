@@ -2326,6 +2326,16 @@ db.exec(`
     UNIQUE (goal_id, delivery_key, tester_id)
   );
   CREATE INDEX IF NOT EXISTS idx_tester_answers_goal ON tester_answers(goal_id, delivery_key);
+  -- "I am done with this one" (lib/tester/signoff.ts): one per tester per round; a newer delivery needs a new one.
+  CREATE TABLE IF NOT EXISTS tester_signoffs (
+    project_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    delivery_key TEXT NOT NULL,
+    version TEXT NOT NULL DEFAULT '',
+    tester_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (goal_id, delivery_key, tester_id)
+  );
   -- Another tester's word on an issue (lib/tester/confirm.ts): "Me too" or "Didn't experience this".
   CREATE TABLE IF NOT EXISTS tester_confirmations (
     group_id TEXT NOT NULL,

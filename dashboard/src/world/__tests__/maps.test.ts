@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 import { PLATES } from '../sites';
 import { MAPS_BY_THEME, PLATE_BY_THEME, THEMES, resolveMap } from '../theme';
 import { planSectors, sectorSize } from '../zones';
@@ -12,6 +15,41 @@ const ALL = THEMES.flatMap((theme) => MAPS_BY_THEME[theme].map((map) => ({ name:
 const pods = (plate: (typeof PLATES)[number]) => plate.districts.filter((d) => d.x !== undefined).map((d) => d.id);
 
 describe('the maps of each theme', () => {
+  /**
+   * THE DISTRICT GATES ARE GONE (the owner: "remove these wherever they are", in 3D and in 2D).
+   * Set-based: no map of any theme places one, and nothing that draws the scene still knows how to. The sprite art stays in the kit, unused.
+   */
+  it.each(ALL)('$name: no gate stands anywhere on the map', ({ map }) => {
+    expect(map.plate.structures.filter((s) => /^gate/.test(s.id) || /^gate/.test(s.sprite)).map((s) => s.id)).toEqual([]);
+  });
+  /**
+   * THE 3D VIEW IS OUT (the owner, 20 Dec 2026: "remove all 3D elements and instead keep the 2D
+   * for now"). The scene is drawn with sprites only. Every place the 3D pass touched is checked:
+   * its code, its models, its switch in the scene, and its library in the bundle. The concept art
+   * and the models made for it are kept in designs/, outside the app.
+   */
+  it('the scene is drawn in 2D only: no 3D renderer, models, switch or library is left in the dashboard', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const left: string[] = [];
+    for (const rel of ['../three', '../../../public/world3d']) if (existsSync(resolve(here, rel))) left.push(`${rel} still exists`);
+    const scene = readFileSync(resolve(here, '../WorldScene.tsx'), 'utf8');
+    const hits = scene.match(/three\/|View3D|World3D|scene3d|view3d|can3d|want3d|lost3d|pick3d|data-view-switch|buildScene3D|\b3D\b/g);
+    if (hits) left.push(`WorldScene.tsx: ${[...new Set(hits)].join(', ')}`);
+    const pkg = JSON.parse(readFileSync(resolve(here, '../../../package.json'), 'utf8')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    for (const dep of ['three', '@types/three']) if (pkg.dependencies?.[dep] ?? pkg.devDependencies?.[dep]) left.push(`package.json still depends on ${dep}`);
+    expect(left).toEqual([]);
+  });
+
+  it('nothing that draws the scene places or opens a gate', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const left: string[] = [];
+    for (const rel of ['../sites.ts', '../WorldScene.tsx']) {
+      const hits = readFileSync(resolve(here, rel), 'utf8').match(/gate-(?:ne|nw|sw|se|p\d)|\bgate\??:\s|\.gate\b|FeatureGate|GATE_FRAME|data-gate|gateOpen/g);
+      if (hits) left.push(`${rel}: ${[...new Set(hits)].join(', ')}`);
+    }
+    expect(left).toEqual([]);
+  });
+
   it('every theme has three maps: its home, an interior, and the isles', () => {
     expect(ALL).toHaveLength(6);
     for (const theme of THEMES) {
@@ -26,13 +64,12 @@ describe('the maps of each theme', () => {
     expect([...ALL.map((a) => a.map.plate.id)].sort()).toEqual([...PLATES.map((p) => p.id)].sort());
   });
 
-  it.each(ALL)('$name: the right number of pods, each with a building, a gate, two spots and its props', ({ map }) => {
+  it.each(ALL)('$name: the right number of pods, each with a building, two spots and its props', ({ map }) => {
     const mine = pods(map.plate);
     expect(mine).toHaveLength(map.kind === 'isles' ? 6 : 4);
     expect(sectorSize(map.plate)).toBe(mine.length);
     for (const d of mine) {
       expect(map.plate.structures.filter((s) => s.building && s.district === d).length, `${d} buildings`).toBeGreaterThanOrEqual(1);
-      expect(map.plate.structures.filter((s) => s.gate && s.district === d).length, `${d} gate`).toBe(1);
       expect(map.plate.sites.filter((s) => s.district === d).length, `${d} spots`).toBeGreaterThanOrEqual(2);
       expect(map.plate.props[d], `${d} props`).toBeDefined();
       // Every spot of a pod is beside one of that pod's buildings.

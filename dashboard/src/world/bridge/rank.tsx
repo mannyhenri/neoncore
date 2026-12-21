@@ -1,10 +1,11 @@
 /**
- * THE CAPTAIN'S RANK. A project's captain is promoted each time the project delivers an epic on or
- * before its date — a commendation (server lib/project-rewards.ts RANKS, rankFor):
+ * THE CAPTAIN'S RANK. A project's captain is promoted each time a goal the project serves is reached:
+ * its measure got to its target, by a check-in (server lib/project-rewards.ts RANKS, rankFor). Epics
+ * earn medals, not rank:
  *
  *   Captain → General → Commander → Admiral → President
  *
- * The rank is counted by the server from the project's own epics; nothing here awards one. This
+ * The rank is counted by the server from the goals' own records; nothing here awards one. This
  * file is how a rank LOOKS: the plate under the captain (stars and the title), and the costume.
  *
  * THE COSTUME: a captain sheet per rank, the same man and the same six cycles as his own
@@ -111,9 +112,9 @@ export function useProjectRank(projectId: string | null | undefined): ProjectRan
 
 /** What a rank's plate says when you point at it. */
 export function rankLine(rank: ProjectRank, name: string): string {
-  const n = rank.commendations;
-  const earned = n === 0 ? 'No commendation yet' : `${n} ${n === 1 ? 'epic' : 'epics'} delivered on or before ${n === 1 ? 'its' : 'their'} date`;
-  const next = rank.next ? `Next: ${rank.next.title}, at ${rank.next.at}.` : 'The highest rank.';
+  const n = rank.goals ?? 0;
+  const earned = n === 0 ? 'No goal reached yet' : `${n} ${n === 1 ? 'goal' : 'goals'} reached`;
+  const next = rank.next ? `Next: ${rank.next.title}, at ${rank.next.at} ${rank.next.at === 1 ? 'goal' : 'goals'} reached.` : 'The highest rank.';
   return `${name}: ${rank.title}. ${earned}. ${next}`;
 }
 

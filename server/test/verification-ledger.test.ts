@@ -2,7 +2,7 @@
  * THE VERIFICATION LEDGER — nothing the server did not run is ever labelled passed.
  *
  * THE SET (lib/verification-ledger.ts): every place a "this was verified" can come from.
- *   · server-run, 8: the 7 CHECK_SITES (iterated from the registry, so a new site is covered the day
+ *   · server-run, 9: the 8 CHECK_SITES (iterated from the registry, so a new site is covered the day
  *     it is added) + `contract-record` (a result the contract holds whose check_results row is gone).
  *   · claims, 6: checklist-review, checklist-confirmation, step-report, task-report, run-report,
  *     tester-report — each seeded here saying, in its own words, that everything passed.
@@ -181,9 +181,9 @@ function assertOnlyServerPasses(l: Ledger): number {
   return entries.length;
 }
 
-test('the set: every source produced an entry — 8 server-run, 6 claimed', () => {
+test('the set: every source produced an entry — 9 server-run, 6 claimed', () => {
   assert.equal(SERVER_SOURCES.length, CHECK_SITES.length + 1);
-  assert.equal(SERVER_SOURCES.length, 8);
+  assert.equal(SERVER_SOURCES.length, 9);
   assert.equal(CLAIM_SOURCES.length, 6);
   for (const site of CHECK_SITES) assert.ok((SERVER_SOURCES as readonly string[]).includes(site), `check site ${site} is not a ledger source`);
   const seen = new Set(entriesOf(ledgerFor(pilot.id)!).map((e) => e.source));

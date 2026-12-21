@@ -22,7 +22,7 @@ describe('the commendation', () => {
   });
 
   it.each(RANKS.map((r, index) => ({ title: r.title, index })))('the ladder at $title: every rank in order, this one lit, those below ticked', ({ index }) => {
-    const { container } = render(<RankLadder rank={{ index, id: RANKS[index].id, title: RANKS[index].title, commendations: index, next: null }} />);
+    const { container } = render(<RankLadder rank={{ index, id: RANKS[index].id, title: RANKS[index].title, goals: index, commendations: 0, next: null }} />);
     const steps = [...container.querySelectorAll('[data-rank-step]')];
     expect(steps.map((s) => s.getAttribute('data-rank-step'))).toEqual(RANKS.map((r) => r.id));
     expect(steps.map((s) => s.hasAttribute('data-current'))).toEqual(RANKS.map((_, i) => i === index));

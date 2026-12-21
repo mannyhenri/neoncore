@@ -17,15 +17,15 @@ vi.mock('../../lib/api', () => ({ api: { resolveBlockedStep: mocks.resolveBlocke
 vi.mock('../../lib/suiteApi', () => ({ suiteAction: mocks.suiteAction, SUITE_ACTIONS: ['run-anyway', 'back-to-work', 'run-on-base'] }));
 
 import {
-  suiteWords, suiteRepos, outcomeLine, SUITE_OUTCOMES, SuiteOutcome, SuiteRunning, SuiteChoice, SuiteConfig, SuiteHold,
-  type SuiteRepo,
+  suiteWords, suiteRepos, outcomeLine, securityLine, SUITE_OUTCOMES, SuiteOutcome, SuiteRunning, SuiteChoice, SuiteConfig, SuiteHold,
+  type SuiteRepo, type SuiteSecurity,
 } from '../SuiteStep';
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (file: string) => readFileSync(resolve(SRC, file), 'utf8');
 
 const repo = (over: Partial<SuiteRepo>): SuiteRepo => ({
-  home: 'neoncore', command: 'npm test', mode: 'delta', outcome: 'ran', passed: true, timedOut: false, exitCode: 0, durationMs: 12_300, ...over,
+  home: 'neoncore', command: 'npm test', mode: 'delta', outcome: 'ran', passed: true, timedOut: false, exitCode: 0, durationMs: 12_300, security: [], ...over,
 });
 
 describe('suite is a step type of its own at every site that switches on the type', () => {
@@ -151,6 +151,56 @@ describe('the outcome is read from the result text when the step has no record',
   });
   it('prefers the record', () => {
     expect(suiteRepos({ _suite: { repos: [repo({ home: 'from-record' })] } }, TEXT).map((r) => r.home)).toEqual(['from-record']);
+  });
+});
+
+/**
+ * THE SECURITY CHECKS OF A SUITE — the server runs them with the tests (lib/suite-step.ts) and
+ * writes one line each. Every verdict the server can write is a row here; each is read from the
+ * step record and from the result text, and each is shown under its repo.
+ */
+describe('the security checks the server ran with the suite', () => {
+  // [name, what the record carries, the line the server writes, the words shown]
+  const VERDICTS: [string, Partial<SuiteSecurity>, string, RegExp][] = [
+    ['passed', { passed: true, durationMs: 1200 }, 'PASSED in 1.2s', /^passed in 1\.2s$/],
+    ['failed', { passed: false, durationMs: 3400 }, 'FAILED (exit 1) in 3.4s', /^failed in 3\.4s$/],
+    ['timed out', { passed: false, timedOut: true, durationMs: 60_000 }, 'TIMED OUT in 1m 0s', /^timed out in 1m 0s$/],
+    ['reused', { passed: true, outcome: 'reused' }, 'PASSED, already passed on exactly this code (not run again)', /passed earlier on the same code/],
+    ['unchanged', { passed: false, outcome: 'unchanged' }, 'FAILED, nothing has changed since it last failed here (not run again)', /nothing changed since it last failed/],
+  ];
+  const check = (over: Partial<SuiteSecurity>): SuiteSecurity => ({ label: 'Secrets scan', command: 'gitleaks detect', outcome: 'ran', passed: true, timedOut: false, durationMs: 0, ...over });
+
+  it.each(VERDICTS)('%s: read from the record, shown under its repo', (_name, over, _line, words) => {
+    const c = check(over);
+    const read = suiteRepos({ _suite: { repos: [{ ...repo({}), security: [{ check: 'secrets', ...c }] }] } }, '')[0].security;
+    expect(read).toEqual([c]);
+    expect(securityLine(c)).toMatch(words);
+    render(<SuiteOutcome config={{ _suite: { repos: [repo({ security: [c] })] } }} result="" />);
+    const row = screen.getByTestId('suite-security');
+    expect(row.getAttribute('data-passed')).toBe(c.passed ? 'true' : 'false');
+    expect(row.textContent).toContain('Secrets scan');
+    expect(row.textContent).toContain('$ gitleaks detect');
+    expect(row.textContent).toMatch(new RegExp(words.source.replace(/[\^$]/g, '')));
+  });
+
+  it.each(VERDICTS)('%s: read from the result text when the step has no record', (_name, over, line) => {
+    const text = ['Suite run by the NeonCore server (no agent ran it).', '', '── web  (in /w/a)', '$ npm test', 'PASSED in 4.2s.', `Security · Secrets scan: ${line} — ran: gitleaks detect`].join('\n');
+    const r = suiteRepos({}, text)[0];
+    expect(r).toMatchObject({ outcome: 'ran', passed: true, command: 'npm test' });
+    expect(r.security).toEqual([check(over)]);
+  });
+
+  it('a repo with security checks and no test command: the tests are skipped, the checks are shown', () => {
+    const text = ['── api  (in /w/b)', "No test command is set for this repo in the project's check settings — not run.",
+      'Security · Secrets scan: PASSED in 0.4s — ran: gitleaks detect', 'Security · Dependency audit: FAILED (exit 1) in 2.0s — ran: npm audit --audit-level=high'].join('\n');
+    const r = suiteRepos({}, text)[0];
+    expect(r.outcome).toBe('skipped');
+    expect(r.security.map((c) => [c.label, c.passed, c.command])).toEqual([['Secrets scan', true, 'gitleaks detect'], ['Dependency audit', false, 'npm audit --audit-level=high']]);
+  });
+
+  it('a repo with no security check shows none', () => {
+    render(<SuiteOutcome config={{ _suite: { repos: [repo({})] } }} result="" />);
+    expect(screen.queryByTestId('suite-security')).toBeNull();
   });
 });
 

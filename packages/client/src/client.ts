@@ -849,6 +849,8 @@ export function createClient(config: ClientConfig = {}) {
   // Archived projects (off the map and the lists), and putting one away or back.
   getArchivedProjects: () => request<import('./types').Project[]>('/projects?archived=1'),
   setProjectArchived: (id: string, archived: boolean) => request<import('./types').Project>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify({ archived }) }),
+  // Project setup: every set-once setting, ready or not, and the stage a missing one blocks.
+  getProjectReadiness: (projectId: string) => request<import('./types').ProjectReadiness>(`/project-readiness/${projectId}`),
   getGoalProjects: (goalId?: string) =>
     request<import('./types').Project[]>(`/projects${goalId ? `?goalId=${goalId}` : ''}`),
   createProject: (data: { name: string; description?: string; goalId?: string | null; primaryRepo?: string; color?: string; cartridges?: string[]; epicQaGate?: boolean; planSync?: boolean }) =>
@@ -907,6 +909,61 @@ export function createClient(config: ClientConfig = {}) {
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/start`, { method: 'POST', body: JSON.stringify({ agentId }) }),
   stopEpic: (epicId: string) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/stop`, { method: 'POST' }),
 
+  // Goals above projects (/api/objectives)
+  getObjectives: () => request<{ objectives: import('./types').ObjectiveCard[]; unattached: { id: string; name: string; color: string }[] }>('/objectives'),
+  getObjective: (id: string) => request<import('./types').ObjectivePage>(`/objectives/${id}`),
+  createObjective: (fields: Partial<import('./types').ObjectiveSheet>) =>
+    request<{ objective: import('./types').Objective }>('/objectives', { method: 'POST', body: JSON.stringify(fields) }),
+  updateObjective: (id: string, fields: Partial<import('./types').ObjectiveSheet> & { status?: import('./types').ObjectiveStatus; measureCommand?: string }) =>
+    request<{ objective: import('./types').Objective }>(`/objectives/${id}`, { method: 'PUT', body: JSON.stringify(fields) }),
+  deleteObjective: (id: string) => request<{ ok: boolean }>(`/objectives/${id}`, { method: 'DELETE' }),
+  /** Attach an existing project: every epic ('all'), or only the epics chosen. */
+  attachObjectiveProject: (id: string, projectId: string, epicIds: 'all' | string[]) =>
+    request<import('./types').ObjectivePage>(`/objectives/${id}/projects`, { method: 'POST', body: JSON.stringify({ projectId, epicIds }) }),
+  detachObjectiveProject: (id: string, projectId: string) =>
+    request<import('./types').ObjectivePage>(`/objectives/${id}/projects/${projectId}`, { method: 'DELETE' }),
+  /** A new project for the goal; with a captain and an idea, its Mission Briefing starts with the goal already in it. */
+  createObjectiveProject: (id: string, input: { name: string; description?: string; agentId?: string; idea?: string }) =>
+    request<{ project: { id: string; name: string }; briefing: import('./types').Briefing | null }>(`/objectives/${id}/projects/new`, { method: 'POST', body: JSON.stringify(input) }),
+  getObjectiveServing: (projectId: string) => request<import('./types').ObjectiveServing>(`/objectives/project/${projectId}/serving`),
+  setEpicServes: (epicId: string, serves: boolean) =>
+    request<import('./types').ObjectiveServing>(`/objectives/epics/${epicId}`, { method: 'PUT', body: JSON.stringify({ serves }) }),
+  checkInObjective: (id: string, value: number, note = '') =>
+    request<{ objective: import('./types').Objective }>(`/objectives/${id}/checkins`, { method: 'POST', body: JSON.stringify({ value, note }) }),
+  runObjectiveMeasure: (id: string) => request<{ objective: import('./types').Objective }>(`/objectives/${id}/checkins/run`, { method: 'POST' }),
+  removeObjectiveRecommendation: (id: string, rid: string) =>
+    request<{ objective: import('./types').Objective }>(`/objectives/${id}/recommendations/${rid}`, { method: 'DELETE' }),
+  // The goal briefing with the captain
+  startObjectiveBriefing: (agentId: string, idea: string, objectiveId = '') =>
+    request<{ briefing: import('./types').ObjectiveBriefing; queued: boolean }>('/objectives/briefings', { method: 'POST', body: JSON.stringify({ agentId, idea, objectiveId }) }),
+  getObjectiveBriefing: (id: string) =>
+    request<{ briefing: import('./types').ObjectiveBriefing; reports: import('./types').ScoutReport[] }>(`/objectives/briefings/${id}`),
+  answerObjectiveBriefing: (id: string, answers: Record<string, { value?: string; delegated?: boolean }>, writeNow: boolean) =>
+    request<{ briefing: import('./types').ObjectiveBriefing }>(`/objectives/briefings/${id}/answers`, { method: 'POST', body: JSON.stringify({ answers, writeNow }) }),
+  /** Stop waiting for the scouts and ask the next round without their research. */
+  continueObjectiveBriefing: (id: string) =>
+    request<{ briefing: import('./types').ObjectiveBriefing }>(`/objectives/briefings/${id}/continue`, { method: 'POST' }),
+  retryObjectiveBriefing: (id: string, agentId?: string) =>
+    request<{ briefing: import('./types').ObjectiveBriefing }>(`/objectives/briefings/${id}/retry`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  saveObjectiveSheet: (id: string, sheet: Partial<import('./types').ObjectiveSheet>) =>
+    request<{ briefing: import('./types').ObjectiveBriefing }>(`/objectives/briefings/${id}/sheet`, { method: 'PUT', body: JSON.stringify({ sheet }) }),
+  commitObjectiveBriefing: (id: string) =>
+    request<{ objective: import('./types').Objective; briefing: import('./types').ObjectiveBriefing }>(`/objectives/briefings/${id}/commit`, { method: 'POST' }),
+  cancelObjectiveBriefing: (id: string) =>
+    request<{ briefing: import('./types').ObjectiveBriefing }>(`/objectives/briefings/${id}/cancel`, { method: 'POST' }),
+  // Scout reports: the market, the competition
+  startScoutReport: (target: { objectiveId: string } | { briefingId: string }, kind: import('./types').ScoutKind, agentId: string) =>
+    request<{ report: import('./types').ScoutReport; queued: boolean }>(
+      'objectiveId' in target ? `/objectives/${target.objectiveId}/reports` : `/objectives/briefings/${target.briefingId}/reports`,
+      { method: 'POST', body: JSON.stringify({ kind, agentId }) }),
+  getScoutReport: (id: string) => request<{ report: import('./types').ScoutReport }>(`/objectives/reports/${id}`),
+  retryScoutReport: (id: string, agentId?: string) =>
+    request<{ report: import('./types').ScoutReport }>(`/objectives/reports/${id}/retry`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  /** Recall a scout that is out. A briefing waiting only for it goes on. */
+  cancelScoutReport: (id: string) => request<{ report: import('./types').ScoutReport }>(`/objectives/reports/${id}/cancel`, { method: 'POST' }),
+  addScoutRecommendation: (reportId: string) =>
+    request<{ objective: import('./types').Objective }>(`/objectives/reports/${reportId}/recommend`, { method: 'POST' }),
+
   // Mission Briefing
   getBriefing: (projectId: string) => request<{ briefing: import('./types').Briefing | null }>(`/briefings/project/${projectId}`),
   startBriefing: (projectId: string, agentId: string, idea: string) =>
@@ -932,6 +989,17 @@ export function createClient(config: ClientConfig = {}) {
   getMockup: (id: string) => request<{ mockup: import('./types').Mockup }>(`/mockups/${id}`),
   approveMockup: (id: string) => request<{ mockup: import('./types').MockupSummary }>(`/mockups/${id}/approve`, { method: 'POST' }),
   compareMockup: (goalId: string) => request<{ comparison: import('./types').MockupComparison }>(`/mockups/feature/${goalId}/compare`, { method: 'POST' }),
+
+  // The Design stage as one set
+  getDesignAssets: (projectId: string) => request<import('./types').DesignAssets>(`/design-assets/${projectId}`),
+  commitDesign: (projectId: string) => request<import('./types').DesignCommit>(`/design-assets/${projectId}/commit`, { method: 'POST' }),
+  /** A page made outside NeonCore, loaded into the app, the design system or the architecture. */
+  loadDesignPage: (projectId: string, target: Exclude<import('./types').DesignLoadTarget, 'feature'>, name: string, html: string) =>
+    request<{ notes: string[]; assets: import('./types').DesignAssets }>(`/design-assets/${projectId}/load`, { method: 'POST', body: JSON.stringify({ target, name, html }) }),
+  removeDesignPage: (projectId: string, pageId: string) => request<{ assets: import('./types').DesignAssets }>(`/design-assets/${projectId}/pages/${pageId}`, { method: 'DELETE' }),
+  /** A screen made outside NeonCore, loaded as the feature's blueprint: it waits for review like a drawn one. */
+  loadMockup: (goalId: string, name: string, html: string) =>
+    request<{ mockup: import('./types').MockupSummary; notes: string[] }>(`/mockups/feature/${goalId}/load`, { method: 'POST', body: JSON.stringify({ name, html }) }),
 
   /** Passed QA (true) or not (false) — its done features move to Done on the Board. */
   setEpicQa: (epicId: string, passed: boolean) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}`, { method: 'PUT', body: JSON.stringify({ qaPassed: passed }) }),

@@ -530,6 +530,28 @@ describe('GoalPilotPanel — features side by side', () => {
     expect(calls.updateGoal[0]).toEqual([p.goalId, { status: 'achieved' }]);
   });
 
+  // Every reading of a branch's age the server can send (lib/branch-age.ts): young, old, none.
+  it.each([
+    ['opened today', { days: 0, old: false }, 'opened today', false],
+    ['one day', { days: 1, old: false }, 'open 1 day', false],
+    ['under the limit', { days: 2, old: false }, 'open 2 days', false],
+    ['at the limit', { days: 3, old: true }, 'open 3 days: past the 3-day limit', true],
+    ['weeks old', { days: 20, old: true }, 'open 20 days: past the 3-day limit', true],
+    ['no reading', null, '', false],
+  ] as const)('the workspace card says how long the branch has been open: %s', async (_name, age, words, old) => {
+    const p = { ...pilotIn('running'), branchAge: age ? { branch: 'feature/metered-billing', openedAt: '2026-12-01T10:00:00Z', limitDays: 3, ...age } : null, workspace: {
+      branch: 'feature/metered-billing', prsAt: null,
+      repos: [{ repoPath: '/demo/ledger-svc', worktreePath: '/demo/ledger-svc-feature-metered-billing', agentType: 'claude', base: 'main', pr: null, error: '', removed: false }],
+    } } as GoalPilot;
+    const view = await mount(p);
+    await view.findByTestId('workspace-card');
+    const el = view.queryByTestId('branch-age');
+    if (!age) { expect(el).toBeNull(); return; }
+    expect(el!.textContent).toBe(words);
+    expect(el!.getAttribute('data-old')).toBe(old ? 'true' : 'false');
+    expect(el!.className.includes('text-amber-300')).toBe(old);
+  });
+
   it('the workspace card says when the PRs will land', async () => {
     const p = { ...pilotIn('running'), workspace: {
       branch: 'feature/metered-billing', prsAt: null,

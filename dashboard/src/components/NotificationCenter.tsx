@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { focusIfIdle } from '../lib/focus';
 import type { PermissionRequest, StuckAlert, Agent, WorkflowNotification, NeedsYouItem } from '../types';
 import { projectHash, projectTabHash, UNFILED } from '../lib/projectSelection';
+import { goalsHash } from '../lib/goalsSelection';
 
 interface Props {
   pendingPermissions: PermissionRequest[];
@@ -181,10 +182,11 @@ function WorkflowNotificationItem({
 const NEEDS_YOU_LABEL: Record<NeedsYouItem['kind'], string> = {
   questions: 'Questions', plan: 'Plan', start: 'Start', tests: 'Tests', checklist: 'Checklist', cartridge: 'Cartridge',
   stopped: 'Stopped', run: 'Waiting', 'mark-done': 'Done?', 'merge-blocked': 'Merge', 'merge-yourself': 'Merge', 'qa-failed': 'QA failed', feedback: 'Feedback',
+  'measure-checkin': 'Check in', 'measure-flat': 'Not moving', 'tester-failed': 'Tester failed', 'branch-old': 'Old branch',
 };
 
 function NeedsYouRow({ item, onOpen, onDismiss }: { item: NeedsYouItem; onOpen: () => void; onDismiss?: () => void }) {
-  const link = !!item.goalId || (item.kind === 'feedback' && !!item.projectId);
+  const link = !!item.goalId || !!item.objectiveId || (item.kind === 'feedback' && !!item.projectId);
   return (
     <div className="relative">
       <button type="button" onClick={onOpen} disabled={!link} data-testid="needs-you-item"
@@ -207,7 +209,9 @@ function NeedsYouRow({ item, onOpen, onDismiss }: { item: NeedsYouItem; onOpen: 
 
 /** Open the feature the item is about. A run that is no feature's says what to do in its line. */
 function openNeedsYou(item: NeedsYouItem): void {
-  if (item.goalId) window.location.hash = projectHash(item.projectId || UNFILED, item.goalId);
+  // A measure to check in, or one that did not move, opens its goal (the Goals section).
+  if (item.objectiveId) window.location.hash = goalsHash({ screen: 'goal', goalId: item.objectiveId });
+  else if (item.goalId) window.location.hash = projectHash(item.projectId || UNFILED, item.goalId);
   // Tester feedback opens its project on the Testers tab.
   else if (item.kind === 'feedback' && item.projectId) window.location.hash = projectTabHash(item.projectId, 'testers');
 }

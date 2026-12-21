@@ -540,7 +540,7 @@ describe('WorldScene', () => {
     expect(document.querySelector('[data-structure="holo-table"]')).toBe(document.querySelector('[data-ambient="holo-table"]'));
   });
 
-  // ── The connections: project → zone, repo → building, feature → gate, confer → table ──────
+  // ── The connections: project → zone, repo → building, confer → table ──────
 
   const atlas = {
     id: 'p1', name: 'Atlas', color: '#2EE6D6', primaryRepo: '/code/gl-dev', createdAt: '2026-01-01T00:00:00Z',
@@ -625,7 +625,7 @@ describe('WorldScene', () => {
     extras.ready = false;
     extras.machines = [{ hostname: 'laptop', status: 'online' }];
     const { rerender } = render(scene([agent({ id: 'a', status: 'working' })]));
-    expect(document.querySelectorAll('.world-member, [data-gate]')).toHaveLength(0);
+    expect(document.querySelectorAll('.world-member')).toHaveLength(0);
     extras.ready = true;
     rerender(scene([agent({ id: 'a', status: 'working' })]));
     expect(document.querySelectorAll('.world-member')).toHaveLength(1);
@@ -633,33 +633,14 @@ describe('WorldScene', () => {
     expect(document.querySelector('[data-shuttle]'), 'agents already here did not just arrive').toBeNull();
   });
 
-  it('a district\'s gate is open while its project has a feature under way — it opens and closes frame by frame', () => {
-    vi.useFakeTimers();
-    try {
-      const gates = () => [...document.querySelectorAll<HTMLElement>('[data-gate]')];
-      const run = (ms: number) => { for (let t = 0; t < ms; t += 50) act(() => { vi.advanceTimersByTime(50); }); };
-      extras.projects = [atlas];
-      const { rerender } = render(scene([]));
-      // One gate per gated district, all closed: no project has a feature under way.
-      expect(gates()).toHaveLength(OUTPOST.structures.filter((st) => st.gate).length);
-      expect(gates().every((g) => g.dataset.gate === 'closed' && g.dataset.frame === '0')).toBe(true);
-
-      extras.projects = [{ ...atlas, featuresActive: 1 }];
-      rerender(scene([]));
-      const mine = () => gates().filter((g) => g.dataset.gate === 'open');
-      expect(mine().map((g) => g.dataset.district), 'only the project\'s own district opens').toEqual(['nw']);
-      const seen = new Set<string>();
-      for (let t = 0; t < 1500; t += 50) { seen.add(mine()[0].dataset.frame!); act(() => { vi.advanceTimersByTime(50); }); }
-      expect([...seen].sort()).toEqual(['0', '1', '2', '3']);
-      expect(mine()[0].dataset.frame).toBe('3');
-
-      extras.projects = [atlas];
-      rerender(scene([]));
-      run(1500);
-      expect(gates().every((g) => g.dataset.gate === 'closed' && g.dataset.frame === '0')).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
+  it('no district has a gate, whether or not its project has a feature under way', () => {
+    extras.projects = [atlas];
+    const { rerender } = render(scene([]));
+    const gates = () => document.querySelectorAll('[data-gate], [data-structure^="gate"]');
+    expect(gates()).toHaveLength(0);
+    extras.projects = [{ ...atlas, featuresActive: 1 }];
+    rerender(scene([]));
+    expect(gates()).toHaveLength(0);
   });
 
   it('the participants of a running confer gather at the commons table, and go back when it ends', () => {

@@ -12,7 +12,7 @@
  */
 import { FinalAnswerModal } from '../components/FinalAnswerModal';
 import { backgroundLines } from '../lib/agentStatus';
-import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SendOutcome } from '../lib/deliveryNotice';
 import type { Agent, AgentMode, Activity, PermissionRequest, StuckAlert, CommandAttachmentInput } from '../types';
@@ -65,10 +65,6 @@ const MOVING_PROPS: typeof AMBIENT_PROPS = THEME === 'scifi' ? AMBIENT_PROPS : {
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, scaleFor, clampCamera, homeCamera, zoomAt, panBy } from './camera';
 import type { Camera } from './camera';
 import { summarize, isReport, messageId, loadRead, markRead, isUnread } from './summary';
-import { available3D, buildScene3D, hasWebGL, prefersReducedMotion, readView3D, writeView3D } from './three/world3d';
-
-// THE SAME SCENE WITH MODELS (three/world3d.ts): opt-in, and loaded only when it is turned on.
-const World3D = lazy(() => import('./three/View3D'));
 
 interface WorldSceneProps {
   agents: Agent[];
@@ -181,13 +177,6 @@ function WorldSceneOn({
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(() => Date.now());
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  // 2D / 3D: offered only where this plate and theme have models and the browser can draw them;
-  // remembered in this browser; and given up for the session if the GPU context is lost.
-  const can3d = useMemo(() => available3D({ plateId: plate.id, theme: THEME, webgl: hasWebGL(), reducedMotion: prefersReducedMotion() }), [plate.id]);
-  const [want3d, setWant3d] = useState(readView3D);
-  const [lost3d, setLost3d] = useState(false);
-  const view3d = can3d && want3d && !lost3d;
-  const pick3d = (on: boolean) => { playUi('ui-tap'); setLost3d(false); setWant3d(on); writeView3D(on); };
   // An agent's card opening and closing each have their sound (lib/sound).
   const hadCardRef = useRef(false);
   useEffect(() => {
@@ -598,37 +587,6 @@ function WorldSceneOn({
   };
   const avatarHeight = Math.max(36, (stage?.height ?? 560) * AVATAR_SCALE * plate.figureScale);
 
-  // IN 3D the same records make a scene model (three/world3d.ts) and the models are drawn from it.
-  const scene3d = !view3d ? null : buildScene3D({
-    plate,
-    ready,
-    gateOpen: (st) => zones.some((z) => z.districts.includes(st.district ?? '') && z.features.active > 0),
-    shuttleDown: (st) => (service.get(st.on ?? '') ?? 0) > 0,
-    pods: !ready ? [] : zones.map((z) => {
-      const signal = pipelineSignal(extras.goals ?? [], z.projectId);
-      return {
-        district: z.districts[0],
-        name: z.name,
-        colour: z.color || ENGINE_COLOURS.claude.suit,
-        statue: settledDeliveries(extras.goals ?? [], z.projectId, tick) > 0,
-        freight: freightFor(featuresToDo(z.features)),
-        marker: signal ? (signal.tone === 'yellow' ? 'yellow' as const : 'green' as const) : null,
-        gaugeFrame: deadlineFor(extras.goals ?? [], z.projectId, tick)?.frames[0] ?? null,
-        pennant: pennantFrame(z.features.done, z.features.total),
-      };
-    }),
-    crew: shown.map((m) => {
-      const { home, custom, meet, rest, stands } = standFor(m);
-      const resting = m.status === 'idle' && m.attention === null && rest !== null;
-      const site = custom ? null : (meet ? plate.meet : plate.sites).find((x) => x.id === (meet ?? home).siteId) ?? null;
-      return {
-        key: m.key, name: m.name, character: cast.get(m.key) ?? '', x: stands.x, y: stands.y,
-        clip: animationFor(m, false, resting ? 'stand' : site?.work ?? 'stand', { seated: resting, workCycle: workCycleAt(m.key, tick) }),
-        faces: resting ? 1 as const : site?.faces ?? 1, status: m.status, attention: m.attention, engine: ENGINE_COLOURS[m.engine].suit,
-      };
-    }),
-  });
-
   return (
     <div
       ref={rootRef}
@@ -637,12 +595,7 @@ function WorldSceneOn({
       className="relative overflow-hidden bg-ink"
       style={{ height: size.h || undefined, minHeight: 420 }}
     >
-      {scene3d && (
-        <Suspense fallback={null}>
-          <World3D scene={scene3d} selectedKey={selectedKey} onSelect={(key) => setSelectedKey((k) => (k === key ? null : key))} onLost={() => setLost3d(true)} />
-        </Suspense>
-      )}
-      {!scene3d && <div className="absolute inset-0 isolate">
+      <div className="absolute inset-0 isolate">
         <div className="absolute" data-world-stage style={stage ?? { inset: 0 }}>
           <img
             src={plate.src}
@@ -663,11 +616,6 @@ function WorldSceneOn({
           {plate.structures.map((st) => {
             if (st.when === 'in-service') {
               return ready ? <ShuttleCraft key={st.id} st={st} online={(service.get(st.on ?? '') ?? 0) > 0} /> : null;
-            }
-            if (st.gate) {
-              // FEATURE → GATE: open while the district's project has a feature under way.
-              const open = zones.some((z) => z.districts.includes(st.district ?? '') && z.features.active > 0);
-              return ready ? <FeatureGate key={st.id} st={st} open={open} /> : null;
             }
             const moving = MOVING_PROPS[st.sprite];
             if (moving) {
@@ -848,7 +796,7 @@ function WorldSceneOn({
             );
           })}
         </div>
-      </div>}
+      </div>
 
       {answerFor && (
         <FinalAnswerModal agentId={answerFor.agentId} name={answerFor.name} onClose={() => { answerFor.onClose(); setAnswerFor(null); }} />
@@ -869,22 +817,7 @@ function WorldSceneOn({
       {/* FEATURES IN PROGRESS, in every sector — along the bottom, not on the map. */}
       <FeatureHud features={features} projects={extras.projects ?? []} goals={extras.goals ?? []} />
 
-      {can3d && (
-        <div role="group" aria-label="How the map is drawn" data-view-switch className={`absolute right-3 flex items-center gap-1 p-1 rounded-xl border border-white/[0.1] bg-[rgba(10,16,32,0.92)] ${view3d ? 'bottom-3' : 'bottom-[60px]'}`}>
-          {([false, true] as const).map((on) => (
-            <button key={String(on)} type="button" aria-pressed={view3d === on} onClick={() => pick3d(on)}
-              title={on ? 'Models: drag to turn, right-drag to move, scroll to zoom' : 'Sprites'}
-              className={`h-8 px-2.5 rounded-lg font-display text-[12px] font-bold tracking-[0.08em] ${view3d === on ? 'bg-neon-500/20 text-neon-100 shadow-[inset_0_0_0_1px_rgba(90,174,255,0.7)]' : 'text-gray-300 hover:bg-white/[0.06]'}`}>
-              {on ? '3D' : '2D'}
-            </button>
-          ))}
-        </div>
-      )}
-      {lost3d && want3d && (
-        <div role="status" className="absolute bottom-[104px] right-3 px-3 py-1.5 rounded-[10px] border border-white/[0.14] bg-[rgba(10,16,32,0.9)] text-[12px] text-gray-300">3D could not be drawn here — showing sprites</div>
-      )}
-
-      {!view3d && <div role="group" aria-label="Zoom" className="absolute bottom-3 right-3 flex items-center gap-1 p-1 rounded-xl border border-white/[0.1] bg-[rgba(10,16,32,0.92)]">
+      <div role="group" aria-label="Zoom" className="absolute bottom-3 right-3 flex items-center gap-1 p-1 rounded-xl border border-white/[0.1] bg-[rgba(10,16,32,0.92)]">
         <button
           onClick={() => zoomBy(1 / ZOOM_STEP)}
           disabled={!cam || cam.zoom <= MIN_ZOOM}
@@ -909,9 +842,9 @@ function WorldSceneOn({
         >
           +
         </button>
-      </div>}
+      </div>
 
-      {!view3d && customSpots.size > 0 && (
+      {customSpots.size > 0 && (
         <button
           onClick={resetSpots}
           className="absolute bottom-3 right-[132px] h-9 px-3 rounded-[10px] border border-white/[0.14] bg-[rgba(10,16,32,0.9)] text-[12px] font-semibold text-gray-300 hover:text-gray-100"
@@ -987,7 +920,7 @@ function WorldSceneOn({
           className="absolute z-float overflow-y-auto rounded-[16px] border border-white/[0.14] p-3 shadow-[0_18px_40px_rgba(0,0,0,0.55)]"
           // 90% so the map shows through. A background alpha, NOT `opacity`: opacity would make
           // a stacking context and trap the card's own dialogs under the top bar.
-          style={{ ...(view3d ? { ...cardPlace(undefined, stage, size, avatarHeight), left: undefined, right: 8, top: 56 } : cardPlace(standsAt.get(selected.key), stage, size, avatarHeight)), background: 'rgba(10, 16, 32, 0.9)' }}
+          style={{ ...cardPlace(standsAt.get(selected.key), stage, size, avatarHeight), background: 'rgba(10, 16, 32, 0.9)' }}
         >
           <div className="flex items-center justify-between gap-3 mb-3">
             <h2 className="font-display text-lg font-semibold text-gray-100 truncate">{selected.name}</h2>
@@ -1280,40 +1213,6 @@ function ShuttleCraft({ st, online }: { st: WorldStructure; online: boolean }) {
         }}
       />
     </>
-  );
-}
-
-// ── The gate ───────────────────────────────────────────────────────────────────────────
-
-/** Milliseconds per frame of the gate opening or closing. */
-const GATE_FRAME_MS = 220;
-
-/**
- * FEATURE → GATE. The gate into a district is shut (red) while its project has no feature
- * under way and open (green) while it has one. It moves one drawn frame at a time when that
- * changes; a gate that is already open when the scene opens is simply open.
- */
-function FeatureGate({ st, open }: { st: WorldStructure; open: boolean }) {
-  const [frame, setFrame] = useState(open ? 3 : 0);
-  useEffect(() => {
-    const goal = open ? 3 : 0;
-    if (frame === goal) return;
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setFrame(goal); return; }
-    const t = setTimeout(() => setFrame((f) => f + (goal > f ? 1 : -1)), GATE_FRAME_MS);
-    return () => clearTimeout(t);
-  }, [open, frame]);
-  return (
-    <img
-      data-structure={st.id}
-      data-gate={open ? 'open' : 'closed'}
-      data-district={st.district}
-      data-frame={frame}
-      src={KIT[`gate-${frame}` as KitName].src}
-      alt=""
-      draggable={false}
-      className="absolute select-none pointer-events-none max-w-none"
-      style={{ left: `${st.x * 100}%`, top: `${st.y * 100}%`, width: `${st.w * 100}%`, transform: 'translate(-50%, -100%)', zIndex: Math.round(st.y * 1000) }}
-    />
   );
 }
 

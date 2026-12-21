@@ -109,9 +109,11 @@ export function plannerCandidates(agents: Agent[], preferRepos: string[] = []): 
   // A cartridge in Manual mode stops for a person on every command — reading a repo included — so
   // one that can work unattended is offered first. It stays in the list: it is still a valid choice.
   const attended = (a: Agent) => (a.mode === 'manual' ? 1 : 0);
+  // Among equals, one that is free now: a busy one takes the request only after its current work.
+  const free = (a: Agent) => (a.status === 'working' ? 1 : 0);
   return agents
     .filter((a) => a.status !== 'offline')
-    .sort((x, y) => inProject(x) - inProject(y) || attended(x) - attended(y) || rank(x) - rank(y)
+    .sort((x, y) => inProject(x) - inProject(y) || attended(x) - attended(y) || rank(x) - rank(y) || free(x) - free(y)
       || String(y.lastSeen ?? '').localeCompare(String(x.lastSeen ?? '')));
 }
 

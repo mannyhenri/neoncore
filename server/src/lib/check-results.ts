@@ -70,7 +70,7 @@ try { db.exec("ALTER TABLE check_results ADD COLUMN changed_paths TEXT NOT NULL 
 db.prepare('DELETE FROM check_results WHERE at < ?').run(new Date(Date.now() - 90 * 24 * 3600_000).toISOString());
 
 /** Every place the server runs a check command. A new one is added HERE, and test/check-reuse.test.ts fails until it is covered. */
-export const CHECK_SITES = ['baseline', 'stage', 'retest', 'epic', 'qa-command', 'suite', 'test-build'] as const;
+export const CHECK_SITES = ['baseline', 'stage', 'retest', 'epic', 'qa-command', 'suite', 'test-build', 'security'] as const;
 export type CheckSite = typeof CHECK_SITES[number];
 
 export interface CheckOutcome extends CommandRun {

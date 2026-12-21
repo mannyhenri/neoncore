@@ -1,6 +1,6 @@
 /**
  * HOW THIS PROJECT IS CHECKED — the command that runs each repo's tests, the quick version that runs
- * only what a change touches, what NeonCore leaves out when it decides whether anything changed, how
+ * only what a change touches, the security checks run with them (a secrets scan, a dependency audit), what NeonCore leaves out when it decides whether anything changed, how
  * long a test run may take, and whether tests reviewed by the AI that wrote them may lock by themselves.
  *
  * Every repo of the project is listed, with or without a command: a repo with none is simply not run.
@@ -13,6 +13,7 @@ export function CheckSettings({ projectId }: { projectId: string }) {
   const [data, setData] = useState<CheckSettingsPayload | null>(null);
   const [loadErr, setLoadErr] = useState('');
   const [repos, setRepos] = useState<Record<string, RepoCommands>>({});
+  const [security, setSecurity] = useState<Record<string, Record<string, string>>>({});
   const [ignore, setIgnore] = useState<string[]>([]);
   const [entry, setEntry] = useState('');
   const [minutes, setMinutes] = useState('5');
@@ -24,8 +25,13 @@ export function CheckSettings({ projectId }: { projectId: string }) {
   const take = useCallback((d: CheckSettingsPayload) => {
     setData(d);
     const all: Record<string, RepoCommands> = {};
-    for (const r of [...new Set([...d.knownRepos, ...Object.keys(d.settings.repos)])]) all[r] = d.settings.repos[r] ?? { testCommand: '', deltaTestCommand: '' };
+    const sec: Record<string, Record<string, string>> = {};
+    for (const r of [...new Set([...d.knownRepos, ...Object.keys(d.settings.repos), ...Object.keys(d.settings.security)])]) {
+      all[r] = d.settings.repos[r] ?? { testCommand: '', deltaTestCommand: '' };
+      sec[r] = Object.fromEntries(d.securityChecks.map((c) => [c.id, d.settings.security[r]?.[c.id] ?? '']));
+    }
     setRepos(all);
+    setSecurity(sec);
     setIgnore(d.settings.ignore);
     setMinutes(String(Math.round(d.settings.suiteTimeoutMs / 6000) / 10));
     setAutoLock(d.settings.sameEngineAutoLock);
@@ -39,6 +45,7 @@ export function CheckSettings({ projectId }: { projectId: string }) {
   }, [projectId, take]);
 
   const edit = (repo: string, patch: Partial<RepoCommands>) => { setSaved(false); setRepos((cur) => ({ ...cur, [repo]: { ...cur[repo], ...patch } })); };
+  const editSecurity = (repo: string, check: string, value: string) => { setSaved(false); setSecurity((cur) => ({ ...cur, [repo]: { ...cur[repo], [check]: value } })); };
   const addEntry = () => {
     const v = entry.trim();
     if (!v) return;
@@ -54,8 +61,14 @@ export function CheckSettings({ projectId }: { projectId: string }) {
   const save = () => run(() => {
     const out: Record<string, RepoCommands> = {};
     for (const [r, c] of Object.entries(repos)) if (c.testCommand.trim()) out[r] = { testCommand: c.testCommand.trim(), deltaTestCommand: c.deltaTestCommand.trim() };
+    // Sent for every repo, with a test command or without: a security check does not need one.
+    const sec: Record<string, Record<string, string>> = {};
+    for (const [r, c] of Object.entries(security)) {
+      const set = Object.entries(c).map(([k, v]) => [k, v.trim()] as const).filter(([, v]) => v);
+      if (set.length) sec[r] = Object.fromEntries(set);
+    }
     const ms = Math.round((Number(minutes) || 0) * 60_000);
-    return projectChecksApi.saveSettings(projectId, { repos: out, ignore, suiteTimeoutMs: ms > 0 ? ms : data!.suiteTimeoutDefaultMs, sameEngineAutoLock: autoLock });
+    return projectChecksApi.saveSettings(projectId, { repos: out, security: sec, ignore, suiteTimeoutMs: ms > 0 ? ms : data!.suiteTimeoutDefaultMs, sameEngineAutoLock: autoLock });
   });
 
   if (loadErr) return <section className={card}><h3 className={heading}>How this project is checked</h3><p className={errorText} role="alert">Could not load the check settings: {loadErr}</p></section>;
@@ -87,7 +100,17 @@ export function CheckSettings({ projectId }: { projectId: string }) {
                 onChange={(e) => edit(r, { deltaTestCommand: e.target.value })} />
               <p className={`${hint} mt-1`}>Runs only the tests a change touches. Write <code className="text-gray-300">{'{base}'}</code> where the starting point goes.</p>
             </div>
+            {data.securityChecks.map((c) => (
+              <div key={c.id}>
+                <label className={label} htmlFor={`sec-${c.id}-${r}`}>{c.label} command <span className="text-gray-500 font-normal">— optional</span></label>
+                <input id={`sec-${c.id}-${r}`} aria-label={`${c.label} command for ${repoName(r)}`} className={mono} value={security[r]?.[c.id] ?? ''} placeholder={c.example}
+                  onChange={(e) => editSecurity(r, c.id, e.target.value)} />
+              </div>
+            ))}
           </div>
+          {data.securityChecks.length > 0 && (
+            <p className={hint}>NeonCore runs the security commands itself with the tests, and counts each in the feature's proof. One that fails sends the work back, like a failed test.</p>
+          )}
         </div>
       ))}
 

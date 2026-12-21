@@ -102,7 +102,7 @@ Enforced by the last two tests in `designGuard.test.ts`.
 
 **Idle agents stand at their building — until they have been idle for 30 minutes.** Then they walk to the ONE bench, on the pond's north bank, and sit facing the water; new work sends them back. The bench has two seats (three put the figures and panels on top of each other): the two idle longest have them, anyone else stays standing where they are. "Idle since" is the agent's last activity when the map first sees it idle, and the moment it turned idle after that. A seated agent's unread answer is a small **Finished** chip (hover for the summary, click to read). Dragging is yours to keep: the spot you drop an agent on is where it stays, working or idle, until you double-click it home.
 
-**What the records put on the map** (`world/props.ts`; each pod has three fixed spots in `sites.ts props`, clear of its work spots, buildings, gate and of each other — checked pair by pair):
+**What the records put on the map** (`world/props.ts`; each pod has three fixed spots in `sites.ts props`, clear of its work spots, buildings and of each other — checked pair by pair):
 
 | Prop | What it says |
 |---|---|
@@ -126,27 +126,12 @@ Enforced by the last two tests in `designGuard.test.ts`.
 | Project | ONE district, named on a plate — its agents are never split | oldest project first; repos share buildings when there are more repos than buildings (`zones.ts planZones`) |
 | Repo of a project | a building; named on a plate only while it has no character on the map | `zones.ts` |
 | Agent | works beside its repo's building and stands there when idle; no project → unclaimed land | `zones.ts placeByZone`, sticky |
-| Feature under way | the district's gate opens (4 frames), shuts when none is | `featuresActive > 0` (`FeatureGate`) |
 | Running confer | its participants stand at the commons table — only when they come from different pods (or no pod); a confer inside one project stays in its pod | `meeting.ts` |
 | Machine | a landing pad named after it (no shuttle parked there) | `fleet.ts padsFor`, sticky; online = runner says so OR an agent is live on it |
 | Cartridge launched | the shuttle flies in and lands on the machine's pad, the new agent steps out of the landing zone and walks to its building, the shuttle leaves | `WorldScene` `service`, `ShuttleCraft` |
 | Session ends | the agent walks back to its machine's pad, the shuttle lands for it and leaves | `DepartingFigure` |
 
-### The World in 3D — first pass (V2.2.0)
-
-The Agents scene has a second renderer: the same records drawn with models instead of sprites (`src/world/three/`). It is **opt-in** — a `2D / 3D` switch at the scene's bottom right, remembered in this browser (`neoncore.world.3d`) — and the sprites stay the default and the fallback.
-
-- **Where it is offered.** Only where it can be drawn whole: the sci-fi theme's home plate, a browser with WebGL 2, and no reduced-motion preference (`available3D`). Anywhere else there is no switch and the scene is the sprites. A lost GPU context, or a model that will not load, goes back to sprites and says so.
-- **Same names, same rule.** A kit sprite `greenhouse` is `/world3d/kit/greenhouse.glb`; a character `pilot` is `/world3d/crew/pilot.glb` with one clip per cycle of `anim.ts`, named exactly so. The models are made outside the app (`designs/3d-assets/`) and never drawn in code: a name with no model draws nothing. Effects (`burst`, `dust`, `flame`) have no model.
-- **One scene model.** `buildScene3D` (`three/world3d.ts`) turns the plate and the records into nodes, crew and labels with no renderer in sight; `View3D.tsx` only draws it. Positions are the plate's own fractions converted to metres (`toWorld`), so `sites.ts` stays the one table.
-- **The look is the concept art's.** A sunset sky, warm haze toward the horizon, a low warm sun with shadows, and mesas and rock arches standing far off (`backdropModels`). The camera opens low and wide over the map. Night Glass is everything laid over the picture: name tags and signpost names are DOM panels over the canvas, never text in WebGL; a neon ring marks the selected figure and a pulsing ember ring one that needs you; the frame fades to the page colour at its edges.
-- **The ground is one model.** Grass, clay roads, rock shelves, trees, crystals and the pond are a single generated model (`/world3d/terrain/terrain-outpost.glb`), scaled so the plate's fractions land on its roads and clearings (`FORESHORTENING` is measured from that fit, not chosen). A height grid made with it (`terrain-outpost.height.json`) is what everything stands on; `world3d.test.ts` holds every structure, work site, meeting spot, seat and signpost to level ground, with the two raised spots named there. Crew are drawn at `CREW_SCALE`, buildings at `BUILDING_SCALE`, and a crew spot inside a building's footprint is moved out in front of it.
-- **The map has no edge.** The terrain model stops; the picture does not. A grassy bank runs from the model's rim down to the land around (`terrainBounds`, held to the model by `world3d.test.ts`), the same meadow rolls on from there, and it is dressed with the terrain's own things — generated trees, crystals and rock outcrops (`surroundings`, a fixed seed, so it never rearranges) — out to the mesas, two lines of hazed hills, and a sky dome whose horizon colour IS the haze. Nothing wide may stand between the map and the viewer.
-- **Lit from the front.** The sun is low and in front of the crew, a soft light comes from wherever the viewer is, and the sunset behind is only a rim: a face turned to the camera can always be read. Colours are shown as painted (neutral tone mapping), not through a filmic curve.
-- **What moves, and what it means.** `motionOf` names the kit models that move by themselves: the **ship** comes down out of the far sky on its thrusters, raises dust, settles, and leaves the same way when its record goes (`shuttleFlight`; one already down when you open the page is simply there); the **meeting table** projects — rings turn about its globe, motes rise, its light breathes; the **heater** burns; the **fountain** throws water; the **pond** is a moving sheet with ripples, cut from the water mask in the terrain's grid file. A crew member says its state without words (`crewCue`): **working** — sparks where it works; **waiting** — a glass bubble with three dots beside its head; **needs you** — a bouncing ember `!` disc, and it turns to face you; **stuck** — an ember warning triangle, shaking. Idle shows nothing. These are the only ember marks in the scene besides the ring.
-- **One model per look, not per frame.** Where the sprite kit has several frames of one thing, the frames share a model (`KIT_ALIAS`): a gate is shut or open, a gauge is empty, half or full, a pennant is plain or starred.
-- **Cost.** three.js is in its own chunk, loaded only when 3D is turned on (`world3d.test.ts` holds this). One canvas, 30 frames a second, none while the tab is hidden, pixel ratio capped at 1.5.
-- **Not in this pass.** The other maps and the fantasy theme; dragging a figure; the overhead panel's detail (task, approve / deny — they are on the card); the brow-wipe when a task finishes; the shuttle's flight and the gate's opening (they appear and change at once); second-pod signposts, repo and machine name plates, medals, bursts and ambient motion. The terrain and the simple props are blockouts. Still to be made to the concept: the crew are the first-pass figures, not the suited astronauts of the concept art; the pond has no stone rim; and these kit models are still hand-built stand-ins, none of them drawn on the home plate: `airlock-0..3`, `cell-full/half/low`, `light-arch`, `lamp`, `beacon`, `sign`, `crew-banners`, `medal`, `insignia`.
+**No district gates, and no 3D view.** The gates were taken off every map and the 3D renderer was taken out of the dashboard on 20 Dec 2026, both at the owner's word: the scene is drawn with sprites only (`maps.test.ts` holds both). The gate sprites are still in the kit, unplaced. The concept art and the models made for the 3D pass are kept in `designs/3d-concepts` and `designs/3d-assets`, outside the app; the 3D code is in git history (commit `6a008bc6`).
 
 ## Layout
 
@@ -395,7 +380,7 @@ it lists each requirement with its count and a bar. Unlocked, it reads "★ New 
 | Fantasy | The village | The great hall — four chambers round the rune dais | Lagoon isles — islands joined by bridges |
 
 A new map is the same world charted onto another painted terrain (`sites.ts charted`): the same
-buildings, gates, work spots, bench, pond and landing pad by id, each given a position read off the
+buildings, work spots, bench, pond and landing pad by id, each given a position read off the
 art, so every rule that holds on the home map (spacing, props clear of figures, nobody on the landing
 field) is checked on all six by the same tests. The isles add two pods (`withSixPods`: districts
 `p5`, `p6`), so a sector there holds six projects, or leaves a crowded project a neighbouring island.

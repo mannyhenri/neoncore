@@ -511,6 +511,37 @@ const sites: Site[] = [
       assert.equal(executed(), 3);
     },
   },
+  {
+    // The security checks the server runs with the suite (lib/suite-step.ts, SECURITY_CHECKS): each
+    // command by the same rule as the suite's own — red is not run again unchanged, green is reused.
+    site: 'security',
+    twice: async () => {
+      const { runSuite } = await import('../src/lib/suite-step.ts');
+      const { saveCheckSettings, checkSettings, SECURITY_CHECKS } = await import('../src/lib/project-checks.ts');
+      for (const check of SECURITY_CHECKS) {
+        const repo = gitRepo();
+        const projectId = `cr-sec-${++n}`;
+        db.prepare(`INSERT INTO projects (id, name, description, primary_repo, color, created_at, updated_at) VALUES (?,?,'',?,'#fff',?,?)`)
+          .run(projectId, `P${n}`, repo, '2026-01-01', '2026-01-01');
+        const CMD = `${NODE} -e "process.exit(require('fs').existsSync('clean-${check}.txt')?0:1)"`;
+        const security = { ...Object.fromEntries(SECURITY_CHECKS.map((c) => [c, ''])), [check]: CMD } as Record<(typeof SECURITY_CHECKS)[number], string>;
+        saveCheckSettings(projectId, { security: { [repo]: security } });
+        const targets = [{ checkout: repo, home: repo.toLowerCase(), commands: null, security }];
+        const suite = (force = false) => runSuite(targets, { projectId, settings: checkSettings(projectId), force, accessFor: spy });
+        const executed = () => ran.filter((r) => r.repo === repo && r.command === CMD).length;
+        const one = async (force = false) => { const res = await suite(force); return { passed: res.passed, outcome: res.repos[0].security.find((s) => s.check === check)!.outcome }; };
+        assert.deepEqual(await one(), { passed: false, outcome: 'ran' });
+        assert.deepEqual(await one(), { passed: false, outcome: 'unchanged' });
+        assert.equal(executed(), 1, `a failed ${check} check was executed again on an unchanged tree`);
+        fs.writeFileSync(path.join(repo, `clean-${check}.txt`), '1');
+        assert.deepEqual(await one(), { passed: true, outcome: 'ran' });
+        assert.deepEqual(await one(), { passed: true, outcome: 'reused' });
+        assert.equal(executed(), 2);
+        assert.deepEqual(await one(true), { passed: true, outcome: 'ran' });
+        assert.equal(executed(), 3);
+      }
+    },
+  },
 ];
 
 test('the sites under test are the complete set of places the server runs a check', () => {

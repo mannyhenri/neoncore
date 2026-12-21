@@ -94,7 +94,7 @@ export function defaultBranchOf(repo: string): string {
  */
 export function createFeatureWorkspace(pilot: GoalPilot, repos: { repoPath: string; agentType: string }[]): FeatureWorkspace {
   const branch = featureBranchFor(pilot);
-  const out: FeatureWorkspace = { branch, repos: [], prsAt: null, mergedAt: null, cleanedAt: null };
+  const out: FeatureWorkspace = { branch, createdAt: new Date().toISOString(), repos: [], prsAt: null, mergedAt: null, cleanedAt: null };
   for (const r of repos) {
     if (!fs.existsSync(path.join(r.repoPath, '.git'))) {
       throw new Error(`${path.basename(r.repoPath)} is not a git repository, so it cannot get its own branch — untick "own branch" to run the feature in place`);

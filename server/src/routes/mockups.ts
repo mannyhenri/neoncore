@@ -7,15 +7,16 @@
 import { Router, type Response } from 'express';
 import { asyncRoute } from '../lib/async-route.js';
 import {
-  MockupError, getMockup, currentMockup, summary, requestMockup, approveMockup, skipMockup, submitMockup,
+  MockupError, getMockup, currentMockup, summary, requestMockup, approveMockup, skipMockup, submitMockup, loadMockup,
 } from '../lib/mockups.js';
+import { DesignPageError } from '../lib/design-pages.js';
 import { cartridgeExists } from '../lib/cartridge-exists.js';
 import { mockupComparison, compareWithMockup, comparisonShot, startMockupComparisons } from '../lib/qa/mockup-compare.js';
 
 const router = Router();
 
 function fail(res: Response, err: unknown): void {
-  if (err instanceof MockupError) { res.status(err.status).json({ error: err.message }); return; }
+  if (err instanceof MockupError || err instanceof DesignPageError) { res.status(err.status).json({ error: err.message }); return; }
   console.error('[mockups]', err);
   res.status(500).json({ error: 'the mockup could not be updated' });
 }
@@ -37,6 +38,11 @@ router.post('/feature/:goalId', (req, res) => {
 
 router.post('/feature/:goalId/skip', (req, res) => {
   try { const m = skipMockup(req.params.goalId); res.json({ mockup: m ? summary(m) : null }); } catch (err) { fail(res, err); }
+});
+
+/** A screen made outside NeonCore, loaded as the feature's blueprint: { name, html }. */
+router.post('/feature/:goalId/load', (req, res) => {
+  try { const out = loadMockup(req.params.goalId, req.body); res.json({ mockup: summary(out.mockup), notes: out.notes }); } catch (err) { fail(res, err); }
 });
 
 /** Compare now: the built page beside the approved mockup (advisory). */

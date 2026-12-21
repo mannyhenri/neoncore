@@ -17,13 +17,14 @@ import { formatSpent } from './captainState';
 import { compactTokens, coreHeat, coreLevel, engineerAnim, flowGauges, quartermasterAnim, quotaOf, taskGauges, HEAT_LINE, USAGE_CHANGED } from './deckState';
 
 /** The screens that are decks, and the backdrop each one stands on. */
-export const DECK_VIEWS = ['projects', 'workflows', 'tasks', 'tokens', 'qa'] as const;
+export const DECK_VIEWS = ['goals', 'projects', 'workflows', 'tasks', 'tokens', 'qa'] as const;
 export type DeckView = (typeof DECK_VIEWS)[number];
 export const isDeckView = (v: string): v is DeckView => (DECK_VIEWS as readonly string[]).includes(v);
 
 /** The `.bridge` scope and the drawn backdrop for a deck. */
 export function deckProps(view: DeckView): { className: string; style?: React.CSSProperties } {
-  const plate = DECK_ART.backdrops[view] ?? null;
+  // Goals are agreed on the bridge: the same deck plate as Projects.
+  const plate = DECK_ART.backdrops[view === 'goals' ? 'projects' : view] ?? null;
   return {
     className: 'bridge',
     style: plate ? { backgroundImage: `linear-gradient(rgba(5,9,20,0.12), rgba(5,9,20,0.5) 38%, rgba(5,9,20,0.72)), url(${plate})` } : undefined,

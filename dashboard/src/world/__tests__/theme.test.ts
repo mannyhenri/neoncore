@@ -91,8 +91,8 @@ describe('themes', () => {
     expect(ids(other.structures)).toEqual(ids(base.structures));
     expect(ids(other.sites)).toEqual(ids(base.sites));
     expect(ids(other.meet)).toEqual(ids(base.meet));
-    // Same roles: a building is a building, a gate a gate, the pad the pad — only where they stand differs.
-    const role = (s: (typeof base.structures)[number]) => `${s.id}|${s.district}|${Boolean(s.building)}|${Boolean(s.gate)}|${Boolean(s.flat)}|${s.when ?? ''}|${s.on ?? ''}|${s.sprite}`;
+    // Same roles: a building is a building, the pad the pad — only where they stand differs.
+    const role = (s: (typeof base.structures)[number]) => `${s.id}|${s.district}|${Boolean(s.building)}|${Boolean(s.flat)}|${s.when ?? ''}|${s.on ?? ''}|${s.sprite}`;
     expect(other.structures.map(role).sort()).toEqual(base.structures.map(role).sort());
     const work = (s: (typeof base.sites)[number]) => `${s.id}|${s.at ?? ''}|${s.district ?? ''}|${s.work}|${s.faces}`;
     expect(other.sites.map(work).sort()).toEqual(base.sites.map(work).sort());

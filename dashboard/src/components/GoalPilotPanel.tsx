@@ -1225,6 +1225,7 @@ export function WorkspaceCard({ pilot, busy, act }: { pilot: GoalPilot; busy: bo
   const open = live.filter((r) => r.pr?.state === 'open');
   const mergedNotCleaned = live.some((r) => r.pr?.state === 'merged');
   const into = [...new Set(open.map((r) => r.base))].join(', ');
+  const age = pilot.branchAge ?? null;
   const status = ws.cleanedAt ? 'merged — worktrees, branch and cartridges removed'
     : open.length ? `${open.length} PR${open.length === 1 ? '' : 's'} ready — ${ws.mergeMyself ? 'left for you to merge' : 'merged when you mark the feature done'}`
     : ws.prsAt ? '' : 'a worktree and a cartridge per repo; the PRs open when the pipeline finishes';
@@ -1234,6 +1235,12 @@ export function WorkspaceCard({ pilot, busy, act }: { pilot: GoalPilot; busy: bo
         <div className="text-[13px] text-gray-300">
           Own branch <span className="font-mono text-violet-200">{ws.branch}</span>
           {status && <span className={ws.cleanedAt ? 'text-emerald-400' : open.length ? 'text-amber-300' : 'text-gray-500'}> — {status}</span>}
+          {age && (
+            <span data-testid="branch-age" data-old={age.old ? 'true' : 'false'} title={`Opened ${new Date(age.openedAt).toLocaleString()}`}
+              className={age.old ? 'ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300' : 'ml-2 text-[12px] text-gray-500'}>
+              {age.days === 0 ? 'opened today' : `open ${age.days} day${age.days === 1 ? '' : 's'}`}{age.old ? `: past the ${age.limitDays}-day limit` : ''}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {open.length > 0 && !confirming && (

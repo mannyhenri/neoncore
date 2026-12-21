@@ -134,11 +134,11 @@ test('a waiting epic is blocked until what it waits on is delivered — and offe
   assert.deepEqual(epicOf(p, second).blockedBy, [empty]);
 });
 
-test('commendations: one per epic delivered on or before its date — the captain\'s rank and the named medals for 0 to 11 of them', () => {
+test('commendations: one per epic delivered on or before its date — named medals for 0 to 26 of them, and NO promotion', () => {
   assert.deepEqual(RANKS.map((r) => r.title), ['Captain', 'General', 'Commander', 'Admiral', 'President']);
   const family = REWARD_FAMILIES.find((f) => f.id === 'commend')!;
-  assert.deepEqual(family.tiers, [1, 2, 3, 4, 10], 'one medal per promotion, and the Order of the Fleet at ten');
-  assert.deepEqual(COMMENDATION_NAMES, ["General's Star", "Commander's Cross", "Admiral's Anchor", 'Presidential Medal', 'Order of the Fleet']);
+  assert.deepEqual(family.tiers, [1, 2, 3, 4, 10, 25], 'the Order of the Fleet at ten, the Legion at twenty-five');
+  assert.deepEqual(COMMENDATION_NAMES, ["General's Star", "Commander's Cross", "Admiral's Anchor", 'Presidential Medal', 'Order of the Fleet', 'Legion of the Fleet']);
   const p = project('Gridlight');
   // What does NOT count: late, undated, unfinished, empty.
   const late = createEpic(p, { name: 'Late', targetDate: '2026-11-01' }).id; feature(p, late, '2026-11-02');
@@ -147,20 +147,40 @@ test('commendations: one per epic delivered on or before its date — the captai
   createEpic(p, { name: 'Empty', targetDate: '2026-12-30' });
   assert.equal(rewardCounts(p, NOW)!.commend, 0);
   assert.equal(rewardCounts(p, NOW)!.epics, 2, 'they are still epics delivered');
-  for (let k = 0; k <= 11; k++) {
+  for (let k = 0; k <= 26; k++) {
     if (k > 0) { const e = createEpic(p, { name: `On time ${k}`, targetDate: '2026-11-20' }).id; feature(p, e, '2026-11-19'); }
     const r = projectRewards(p, NOW)!;
-    const want = Math.min(k, RANKS.length - 1);
     assert.equal(rewardCounts(p, NOW)!.commend, k, `${k} commendations`);
-    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.commendations], [want, RANKS[want].id, RANKS[want].title, k], `${k}: rank`);
-    assert.deepEqual(r.rank.next, want < RANKS.length - 1 ? { title: RANKS[want + 1].title, at: want + 1 } : null, `${k}: next`);
-    assert.deepEqual(rankFor(k), r.rank);
+    // Epics earn medals, not rank: however many are on time, the captain stays a Captain until a goal is reached.
+    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.goals, r.rank.commendations], [0, 'captain', 'Captain', 0, k], `${k}: rank`);
+    assert.deepEqual(r.rank.next, { title: 'General', at: 1 }, `${k}: next`);
     const medals = r.families.find((f) => f.id === 'commend')!;
-    assert.deepEqual(medals.tiers.map((t) => t.earned), [1, 2, 3, 4, 10].map((t) => k >= t), `${k}: medals`);
+    assert.deepEqual(medals.tiers.map((t) => t.earned), [1, 2, 3, 4, 10, 25].map((t) => k >= t), `${k}: medals`);
     // Each medal has its name, and says what earned it.
     assert.deepEqual(medals.tiers.map((t) => t.name), COMMENDATION_NAMES, `${k}: names`);
-    assert.deepEqual(medals.tiers.map((t) => t.label), [1, 2, 3, 4, 10].map((n, i) => `Gridlight — ${COMMENDATION_NAMES[i]}: ${n} ${n === 1 ? 'epic' : 'epics'} delivered on or before ${n === 1 ? 'its' : 'their'} date`));
+    assert.deepEqual(medals.tiers.map((t) => t.label), [1, 2, 3, 4, 10, 25].map((n, i) => `Gridlight — ${COMMENDATION_NAMES[i]}: ${n} ${n === 1 ? 'epic' : 'epics'} delivered on or before ${n === 1 ? 'its' : 'their'} date`));
   }
   // Another project's commendations are its own.
   assert.equal(projectRewards(project('Fresh'), NOW)!.rank.title, 'Captain');
+});
+
+test('the captain\'s rank: one promotion per GOAL the project reached, for 0 to 6 of them', () => {
+  const p = project('Ranked');
+  const serve = (status: string) => {
+    const id = `ep-o-${++n}`;
+    db.prepare(`INSERT INTO objectives (id, name, status, created_at, updated_at) VALUES (?,?,?,?,?)`).run(id, `Goal ${n}`, status, 'x', 'x');
+    db.prepare(`INSERT INTO objective_service (objective_id, project_id, at) VALUES (?,?,?)`).run(id, p, 'x');
+  };
+  // A goal the project serves that is not reached, or was dropped, promotes nobody.
+  serve('active'); serve('dropped');
+  for (let k = 0; k <= 6; k++) {
+    if (k > 0) serve('reached');
+    const r = projectRewards(p, NOW)!;
+    const want = Math.min(k, RANKS.length - 1);
+    assert.equal(rewardCounts(p, NOW)!.goal, k, `${k} goals reached`);
+    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.goals], [want, RANKS[want].id, RANKS[want].title, k], `${k}: rank`);
+    assert.deepEqual(r.rank.next, want < RANKS.length - 1 ? { title: RANKS[want + 1].title, at: want + 1 } : null, `${k}: next`);
+    assert.deepEqual(rankFor(k, 0), r.rank);
+    assert.deepEqual(r.families.find((f) => f.id === 'goal')!.tiers.map((t) => t.earned), [1, 2, 3, 4].map((t) => k >= t), `${k}: medals`);
+  }
 });

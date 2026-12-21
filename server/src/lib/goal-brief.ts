@@ -27,6 +27,7 @@
 import db from '../db.js';
 import { autonomyBriefLine } from './goal-pm.js';
 import { agentIdsForRepo } from './resolve-agent.js';
+import { objectiveBlockForFeature } from './objective-link.js';
 
 /**
  * Capped because the brief competes for context with the memory block and the work standard,
@@ -154,8 +155,14 @@ export function buildGoalBrief(goalId: string): string {
 
   if (sections.length === 0) return '';
 
+  // The goal the executives agreed on, and its measure (lib/objectives.ts): it goes FIRST and is never
+  // the part that is cut, so every task knows which number its work is meant to move. A feature whose
+  // epic does not serve the goal is told nothing.
+  const serves = objectiveBlockForFeature(goalId);
+  const room = GOAL_BRIEF_MAX_CHARS - (serves ? serves.length + 1 : 0);
   const brief = `[NeonCore goal — the work you are doing belongs to this]\n${sections.join('\n')}`;
-  return brief.length > GOAL_BRIEF_MAX_CHARS ? `${brief.slice(0, GOAL_BRIEF_MAX_CHARS - 1)}…` : brief;
+  const cut = brief.length > room ? `${brief.slice(0, room - 1)}…` : brief;
+  return serves ? `${serves}\n${cut}` : cut;
 }
 
 /** The brief for whatever goal owns this cartridge — '' when it is not on one. */

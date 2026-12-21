@@ -238,7 +238,7 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
                 STACKED, one under the other — side by side they ran over the chart's title. */}
             {toolbar && <div data-roadmap-toolbar className="self-stretch mb-auto pt-1 flex flex-col items-start gap-2 [&>*]:max-w-full">{toolbar}</div>}
             <DeckSprite sheet={captainSheet(DECK_ART.sheets.captain, rank?.id)} cycle={officerAnim(chart.totals)} fps={4} height={officerH} />
-            {/* His rank: one promotion per epic delivered on or before its date (bridge/rank.tsx). */}
+            {/* His rank: one promotion per goal reached (bridge/rank.tsx). */}
             {rank && <div className="mt-1"><RankPlate rank={rank} name={project.name} /></div>}
           </div>
 

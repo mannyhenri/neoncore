@@ -9,6 +9,7 @@ import { pilotsInPhase, stagesOf } from './goal-pilot.js';
 import { liveCartridge } from './goal-pilot-runner.js';
 import { agentIdForRepoAndType } from './resolve-agent.js';
 import { workflowNeedsAttention } from './workflow-attention.js';
+import { branchAge, type BranchAge } from './branch-age.js';
 
 export interface ActiveFeature {
   pilotId: string;
@@ -25,6 +26,8 @@ export interface ActiveFeature {
   /** For a feature on its own branch: each worktree and the repo it is a worktree of. */
   worktrees: { worktreePath: string; repoPath: string }[];
   branch: string;
+  /** How long its own branch has been open, and whether that is too long. Null with no open branch. */
+  branchAge: BranchAge | null;
 }
 
 const live = (id: string | undefined) => {
@@ -61,6 +64,7 @@ export function activeFeatures(): ActiveFeature[] {
       agentIds: [...agents],
       worktrees: ws ? ws.repos.filter((r) => !r.removed).map((r) => ({ worktreePath: r.worktreePath, repoPath: r.repoPath })) : [],
       branch: ws?.branch ?? '',
+      branchAge: branchAge(pilot),
     };
   });
 }

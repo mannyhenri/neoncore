@@ -37,8 +37,12 @@ import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, tabFro
 import { TestersTab } from './TestersTab';
 import { featureStatus, nextUp, anyInFlight, TONE_PILL, TONE_DOT, type FeatureStatus } from '../lib/featureStatus';
 import { progressView, healthView } from '../lib/goalRollup';
-import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ArchitectureTab, ChecksTab, RefreshFromCode, REFRESH_INITIAL } from './ProjectHub';
-import { DesignSystemTab } from './DesignSystemTab';
+import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ChecksTab, RefreshFromCode, REFRESH_INITIAL } from './ProjectHub';
+import { DesignStage } from './DesignStage';
+import { ProjectSetup } from './ProjectSetup';
+import { GoalStage, MeasureStage, ServesGoalStrip, StageDoors, StageRail, useServing } from './ProjectStages';
+import { pageFromTab, designPartFromTab, stageReadings, type ProjectPage, type DesignPart } from '../lib/projectStages';
+import { useNeedsYou } from '../hooks/useNeedsYou';
 import { SegMeter, PageTitle, AiWorkingBar } from './SectionTitle';
 
 const primaryBtn = 'h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
@@ -461,7 +465,9 @@ export function ProjectPicker() {
 
 // ── the project: its features ─────────────────────────────────────────────────
 
-function FeatureRow({ feature, index, count, highlight, waits = [] }: { feature: Goal; index: number; count: number; highlight: boolean;
+function FeatureRow({ feature, index, count, highlight, waits = [], noGoal = false }: { feature: Goal; index: number; count: number; highlight: boolean;
+  /** Its project serves a goal and this feature's epic does not (lib/projectStages.ts). */
+  noGoal?: boolean;
   /** What it waits on before it can be marked done (NeedsFirst.tsx). */
   waits?: string[] }) {
   const { openFeature, moveFeature } = useProjects();
@@ -495,6 +501,7 @@ function FeatureRow({ feature, index, count, highlight, waits = [] }: { feature:
         {st.key === 'thinking' && <AiWorkingBar label={st.label} cells={16} className="mt-2 max-w-[240px]" />}
         {st.key !== 'done' && <WaitsOn names={waits} className="mt-1" />}
       </button>
+      {noGoal && <span data-no-goal title="Its epic does not serve the project's goal" className="hidden sm:inline-flex font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">No goal</span>}
       <StatusPill status={st} className="hidden sm:inline-flex" />
       <button
         type="button"
@@ -574,19 +581,6 @@ function AddFeatures({ projectId, empty }: { projectId: string; empty: boolean }
   );
 }
 
-type ProjectTab = 'design' | 'features' | 'spec' | 'roadmap' | 'changelog' | 'architecture' | 'checks' | 'testers';
-const PROJECT_TABS: { key: ProjectTab; label: string; hint: string }[] = [
-  // The roadmap comes first: it is where the project is planned (vision → epics → features) before anything is built.
-  { key: 'roadmap', label: 'Roadmap', hint: 'Vision → epics → features on a timeline — plan here first; what you add is in Features too' },
-  { key: 'design', label: 'Design system', hint: 'The project\'s colours, type and components — what every feature is built to' },
-  { key: 'features', label: 'Features', hint: 'The same features as the roadmap, in build order — start the next one here' },
-  { key: 'spec', label: 'Spec', hint: 'What the product does, and whether it\'s proven: every feature\'s intent beside what was verified' },
-  { key: 'changelog', label: 'Changelog', hint: 'What shipped, by release' },
-  { key: 'architecture', label: 'Architecture', hint: 'How it\'s built: a page with diagrams, drawn from the planner notes and the code' },
-  { key: 'checks', label: 'Checks & test builds', hint: 'How the project is tested, where the time went, and builds for a tester' },
-  { key: 'testers', label: 'Testers', hint: 'Let people try the app and send feedback from inside it — you decide what each piece becomes' },
-];
-
 /** "Already in the product": features that existed before NeonCore (generated from the codebase). */
 function ExistingFeatures({ list, onOpenSpec }: { list: Goal[]; onOpenSpec: () => void }) {
   const [open, setOpen] = useState(false);
@@ -624,10 +618,17 @@ function ProjectDetail({ project }: { project: Project }) {
   };
   // What each feature waits on before it can be marked done (NeedsFirst.tsx).
   const waits = useProjectWaits(project.id, version);
-  const [tab, setTab] = useState<ProjectTab>(() => (typeof window !== 'undefined' && tabFromHash(window.location.hash) === 'testers' ? 'testers' : 'features'));
-  // A link to a tab (a Needs-you feedback item) switches to it, also while the project is already open.
+  // The stage on screen (lib/projectStages.ts). Build is where the work is picked up, so it opens there.
+  const [tab, setTab] = useState<ProjectPage>(() => (typeof window !== 'undefined' ? pageFromTab(tabFromHash(window.location.hash)) : null) ?? 'build');
+  // The part of Design on screen: the app, the design system or the architecture. A link can name one.
+  const [designPart, setDesignPart] = useState<DesignPart>(() => (typeof window !== 'undefined' ? designPartFromTab(tabFromHash(window.location.hash)) : null) ?? 'app');
+  // A link to a stage (a Needs-you feedback item; an older tab link) switches to it, also while the project is already open.
   useEffect(() => {
-    const onHash = () => { const t = tabFromHash(window.location.hash); if (t && PROJECT_TABS.some((x) => x.key === t)) setTab(t as ProjectTab); };
+    const onHash = () => {
+      const name = tabFromHash(window.location.hash);
+      const t = pageFromTab(name); if (t) setTab(t);
+      const part = designPartFromTab(name); if (part) setDesignPart(part);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -641,6 +642,21 @@ function ProjectDetail({ project }: { project: Project }) {
   const done = mine.filter((f) => featureStatus(f).key === 'done').length;
   const myTasks = tasks.filter((t) => t.projectId === project.id);
   const activeTasks = myTasks.filter((t) => ['queued', 'claimed', 'in_progress'].includes(t.status));
+  // The goal this project serves, what waits on a person at each stage, and how much of Setup is ready.
+  const { serving, setServing } = useServing(project.id, version);
+  const { items: needs } = useNeedsYou(version);
+  const readings = stageReadings({ projectId: project.id, features: mine, needs, serving });
+  const [setup, setSetup] = useState<{ ready: number; total: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setSetup(null);
+    try {
+      Promise.resolve(api.getProjectReadiness?.(project.id))
+        .then((x) => { if (alive && x && typeof x.total === 'number') setSetup({ ready: x.ready, total: x.total }); })
+        .catch(() => { /* the rail just says Setup */ });
+    } catch { /* none shown */ }
+    return () => { alive = false; };
+  }, [project.id, version]);
 
   return (
     // data-stage-head: how many of the first blocks are the page's HEAD — they sit beside the captain (index.css).
@@ -668,6 +684,7 @@ function ProjectDetail({ project }: { project: Project }) {
           </div>
           {archiveError && <p data-archive-error className="basis-full text-[13px] text-ember-300">{archiveError}</p>}
         </div>
+        <ServesGoalStrip serving={serving} />
       </div>
 
       {/* Repos & cartridges */}
@@ -695,31 +712,25 @@ function ProjectDetail({ project }: { project: Project }) {
       {/* What the project has earned so far — counted from its own records. */}
       <ProjectRewards project={project} version={version} />
 
-      {/* The project's views: the list you build from, and the documents it becomes. */}
-      <div role="tablist" aria-label="Project views" className="flex items-center gap-1 p-1 rounded-xl bg-gl-surface/70 border border-white/[0.08] overflow-x-auto w-fit max-w-full">
-        {PROJECT_TABS.map((t) => (
-          <button key={t.key} onClick={() => setTab(t.key)} title={t.hint} aria-current={tab === t.key ? 'page' : undefined}
-            className={`h-9 px-4 rounded-lg text-[13px] font-semibold whitespace-nowrap transition-colors ${
-              tab === t.key ? 'bg-neon-500/20 text-neon-50 shadow-[inset_0_0_0_1px_rgba(90,174,255,0.6)]' : 'text-gray-400 hover:text-gray-200'
-            }`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* The project's stages, in the order the work moves; Setup and the reference documents beside them. */}
+      <StageRail page={tab} onPage={setTab} readings={readings} setup={setup} />
 
-      {tab === 'design' && <DesignSystemTab project={project} />}
-      {tab !== 'features' && tab !== 'design' && tab !== 'checks' && <DocsBar project={project} onChanged={refresh} />}
-      {(tab === 'spec' || tab === 'changelog' || tab === 'architecture') && (
-        <RefreshFromCode key={tab} project={project} agents={agents} version={version} onChanged={refresh} initial={REFRESH_INITIAL[tab]} />
+      {tab === 'goal' && <GoalStage project={project} serving={serving} version={version} onServing={setServing} onPlan={() => setTab('plan')} />}
+      {tab === 'measure' && <MeasureStage serving={serving} delivered={done} you={readings.find((x) => x.stage === 'measure')?.you ?? 0} />}
+      {tab === 'setup' && <ProjectSetup project={project} version={version} onGoStage={(st) => { const p = pageFromTab(st); if (p) setTab(p); }} />}
+      {tab === 'design' && <DesignStage project={project} agents={agents} repos={repos} features={all} version={version} onChanged={refresh} part={designPart} onPart={setDesignPart} />}
+      {(tab === 'prove' || tab === 'release') && <StageDoors />}
+      {(tab === 'plan' || tab === 'release' || tab === 'testers' || tab === 'spec') && <DocsBar project={project} onChanged={refresh} />}
+      {(tab === 'spec' || tab === 'release') && (
+        <RefreshFromCode key={tab} project={project} agents={agents} version={version} onChanged={refresh} initial={REFRESH_INITIAL[tab === 'release' ? 'changelog' : tab]} />
       )}
       {tab === 'spec' && <SpecTab project={project} version={version} onOpenFeature={openById} />}
-      {tab === 'roadmap' && <RoadmapTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
-      {tab === 'changelog' && <ChangelogTab project={project} version={version} onChanged={refresh} />}
-      {tab === 'architecture' && <ArchitectureTab project={project} version={version} onChanged={refresh} />}
-      {tab === 'checks' && <ChecksTab project={project} />}
+      {tab === 'plan' && <RoadmapTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
+      {tab === 'release' && <ChangelogTab project={project} version={version} onChanged={refresh} />}
+      {tab === 'prove' && <ChecksTab project={project} />}
       {tab === 'testers' && <TestersTab project={project} agents={agents} />}
 
-      {tab === 'features' && (<>
+      {tab === 'build' && (<>
       {/* The features */}
       <div>
         <div className="flex items-end justify-between gap-2 mb-2">
@@ -747,7 +758,7 @@ function ProjectDetail({ project }: { project: Project }) {
 
         <div className="flex flex-col gap-2">
           {mine.map((f, i) => (
-            <FeatureRow key={f.id} feature={f} index={i} count={mine.length} highlight={!busy && next?.id === f.id} waits={waits.get(f.id)} />
+            <FeatureRow key={f.id} feature={f} index={i} count={mine.length} highlight={!busy && next?.id === f.id} waits={waits.get(f.id)} noGoal={!!serving?.objective && serving.features[f.id] === false} />
           ))}
         </div>
         <div className="mt-2">
@@ -757,8 +768,8 @@ function ProjectDetail({ project }: { project: Project }) {
           <p className="text-[12px] text-gray-500 mt-2">
             Picking up a product that already exists?{' '}
             <button onClick={() => setTab('spec')} className="text-neon-400 hover:text-neon-300">✦ Document what it already does, and the backlog the code points at</button>
-            {' · '}<button onClick={() => setTab('architecture')} className="text-neon-400 hover:text-neon-300">its architecture</button>
-            {' · '}<button onClick={() => setTab('changelog')} className="text-neon-400 hover:text-neon-300">its changelog</button>.
+            {' · '}<button onClick={() => { setDesignPart('architecture'); setTab('design'); }} className="text-neon-400 hover:text-neon-300">its architecture</button>
+            {' · '}<button onClick={() => setTab('release')} className="text-neon-400 hover:text-neon-300">its changelog</button>.
           </p>
         )}
         <ExistingFeatures list={existing} onOpenSpec={() => setTab('spec')} />

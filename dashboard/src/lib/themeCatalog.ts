@@ -45,7 +45,7 @@ export function assetsFor(base: ThemeId): ThemeAsset[] {
   const costumes = costumesFor(base);
   for (const r of RANKS.slice(1)) {
     const s = costumes[r.id];
-    if (s) add({ path: s.src, title: `The captain — ${r.title}'s uniform`, group: 'Captain', kind: 'image', fit: 'sheet', grid: deckGrid(s), note: 'Worn from this rank on (an epic delivered on time per rank).' });
+    if (s) add({ path: s.src, title: `The captain — ${r.title}'s uniform`, group: 'Captain', kind: 'image', fit: 'sheet', grid: deckGrid(s), note: 'Worn from this rank on (a goal reached per rank).' });
   }
   for (const [name, s] of Object.entries(pack.decks.sheets)) {
     if (!s || name === 'captain' || name.startsWith('captain-')) continue;

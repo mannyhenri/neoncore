@@ -13,7 +13,7 @@
  * hardcodes `claimed`. test/verification-ledger.test.ts drives every source below and holds this.
  *
  * ── THE SET OF SOURCES ──────────────────────────────────────────────────────────────────
- * Server-run (SERVER_SOURCES, 8): the 7 CHECK_SITES, plus `contract-record` — a baseline or
+ * Server-run (SERVER_SOURCES, 9): the 8 CHECK_SITES, plus `contract-record` — a baseline or
  * verification result the contract still holds whose `check_results` row is gone (that table is a
  * 90-day working record) or predates it.
  * Claims (CLAIM_SOURCES, 6): checklist-review (agent) · checklist-confirmation (human) ·

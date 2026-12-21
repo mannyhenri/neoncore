@@ -43,11 +43,13 @@ const CHILDREN: [string, string, string][] = [
 ];
 
 const OWNED = [
-  'briefings', 'check_results', 'delivery_profiles', 'design_requests', 'design_systems', 'epic_qa_runs', 'epics',
+  'briefings', 'check_results', 'delivery_profiles', 'design_pages', 'design_requests', 'design_systems', 'epic_qa_runs', 'epics',
   'payload_publications', 'plan_sync_base', 'project_changelog', 'project_check_settings', 'project_imports',
   'test_build_artifacts', 'test_builds', 'tester_answers', 'tester_briefs', 'tester_failures', 'tester_feedback',
-  'tester_groups', 'tester_hub_links', 'tester_previews', 'tester_projects', 'tester_releases', 'tester_sim_sessions',
+  'tester_groups', 'tester_hub_links', 'tester_previews', 'tester_projects', 'tester_releases', 'tester_signoffs', 'tester_sim_sessions',
   'testers', 'project_cartridges', 'qa_target_setups',
+  // Which goals the project served: with the project gone there is no captain to hold the rank.
+  'objective_service',
 ];
 
 /**

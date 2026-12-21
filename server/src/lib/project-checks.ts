@@ -6,6 +6,10 @@
  *     change affects, with `{base}` where the commit to compare against goes — `vitest --changed {base}`,
  *     `jest --changedSince={base}`, `nx affected --base={base}`). NeonCore never guesses which tests a
  *     change affects: the project's own tool does, or the full command runs.
+ *   · per repo of the project: one command per SECURITY_CHECKS entry (a secrets scan, a dependency
+ *     audit). The server runs them with the suite (lib/suite-step.ts) as the `security` check site,
+ *     so each is a passed/failed entry of the feature's ledger — not an agent's word. A repo may
+ *     have these and no test command.
  *   · `ignore`: paths left out of the fingerprint (lib/check-results.ts). EMPTY by default — a path is
  *     only ever ignored because the person said so.
  *   · `suiteTimeoutMs`: how long a suite may run (5 minutes unless set, never more than 30).
@@ -36,14 +40,28 @@ db.exec(`
   );
 `);
 
+// { [repoPath]: { secrets, audit } } — the security commands the server runs with the suite.
+try { db.exec("ALTER TABLE project_check_settings ADD COLUMN security_commands TEXT NOT NULL DEFAULT '{}'"); } catch { /* already there */ }
+
 export const SUITE_TIMEOUT_DEFAULT_MS = 5 * 60_000;
 /** What the settings screen offers as a first ignore entry — offered, never applied by itself. */
 export const SUGGESTED_IGNORE = ['.neoncore/**'];
 
 export interface RepoCommands { testCommand: string; deltaTestCommand: string }
+
+/** The security checks the server runs per repo, with the suite. One command each; '' = not set. */
+export const SECURITY_CHECKS = ['secrets', 'audit'] as const;
+export type SecurityCheck = (typeof SECURITY_CHECKS)[number];
+export type SecurityCommands = Record<SecurityCheck, string>;
+export const SECURITY_CHECK_LABEL: Record<SecurityCheck, string> = { secrets: 'Secrets scan', audit: 'Dependency audit' };
+/** What the settings screen shows in an empty field — an example, never applied by itself. */
+export const SECURITY_CHECK_EXAMPLE: Record<SecurityCheck, string> = { secrets: 'gitleaks detect --no-banner', audit: 'npm audit --audit-level=high' };
+
 export interface CheckSettings {
   projectId: string;
   repos: Record<string, RepoCommands>;
+  /** Per repo, the security commands the server runs with the suite. A repo is listed when it has at least one. */
+  security: Record<string, SecurityCommands>;
   ignore: string[];
   suiteTimeoutMs: number;
   sameEngineAutoLock: boolean;
@@ -73,6 +91,18 @@ function normalizeRepos(raw: unknown): Record<string, RepoCommands> {
   return out;
 }
 
+function normalizeSecurity(raw: unknown): Record<string, SecurityCommands> {
+  const out: Record<string, SecurityCommands> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [repo, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = normalizeRepoPath(repo);
+    const c = (v ?? {}) as Record<string, unknown>;
+    const commands = Object.fromEntries(SECURITY_CHECKS.map((check) => [check, clean(c[check])])) as SecurityCommands;
+    if (key && SECURITY_CHECKS.some((check) => commands[check])) out[key] = commands;
+  }
+  return out;
+}
+
 export function clampSuiteTimeout(ms: unknown): number {
   const n = Number(ms);
   if (!Number.isFinite(n) || n <= 0) return SUITE_TIMEOUT_DEFAULT_MS;
@@ -84,6 +114,7 @@ export function checkSettings(projectId: string): CheckSettings {
   return {
     projectId,
     repos: normalizeRepos(json(r?.repos, {})),
+    security: normalizeSecurity(json(r?.security_commands, {})),
     ignore: (json<unknown[]>(r?.ignore_paths, [])).map(validIgnorePath).filter((p): p is string => !!p),
     suiteTimeoutMs: clampSuiteTimeout(r?.suite_timeout_ms),
     sameEngineAutoLock: r ? Number(r.same_engine_autolock) !== 0 : true,
@@ -91,7 +122,7 @@ export function checkSettings(projectId: string): CheckSettings {
 }
 
 export interface CheckSettingsPatch {
-  repos?: unknown; ignore?: unknown; suiteTimeoutMs?: unknown; sameEngineAutoLock?: unknown;
+  repos?: unknown; security?: unknown; ignore?: unknown; suiteTimeoutMs?: unknown; sameEngineAutoLock?: unknown;
   /** One-click "ignore these paths": added to the list, nothing removed. */
   addIgnore?: unknown;
 }
@@ -102,15 +133,16 @@ export function saveCheckSettings(projectId: string, patch: CheckSettingsPatch):
   const ignore = [...new Set([...(patch.ignore !== undefined ? list(patch.ignore) : cur.ignore), ...list(patch.addIgnore)])].slice(0, 200);
   const next = {
     repos: patch.repos !== undefined ? normalizeRepos(patch.repos) : cur.repos,
+    security: patch.security !== undefined ? normalizeSecurity(patch.security) : cur.security,
     ignore,
     suiteTimeoutMs: patch.suiteTimeoutMs !== undefined ? clampSuiteTimeout(patch.suiteTimeoutMs) : cur.suiteTimeoutMs,
     sameEngineAutoLock: patch.sameEngineAutoLock !== undefined ? !!patch.sameEngineAutoLock : cur.sameEngineAutoLock,
   };
-  db.prepare(`INSERT INTO project_check_settings (project_id, repos, ignore_paths, suite_timeout_ms, same_engine_autolock, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?)
-              ON CONFLICT(project_id) DO UPDATE SET repos = excluded.repos, ignore_paths = excluded.ignore_paths,
+  db.prepare(`INSERT INTO project_check_settings (project_id, repos, security_commands, ignore_paths, suite_timeout_ms, same_engine_autolock, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(project_id) DO UPDATE SET repos = excluded.repos, security_commands = excluded.security_commands, ignore_paths = excluded.ignore_paths,
                 suite_timeout_ms = excluded.suite_timeout_ms, same_engine_autolock = excluded.same_engine_autolock, updated_at = excluded.updated_at`)
-    .run(projectId, JSON.stringify(next.repos), JSON.stringify(next.ignore), next.suiteTimeoutMs, next.sameEngineAutoLock ? 1 : 0, new Date().toISOString());
+    .run(projectId, JSON.stringify(next.repos), JSON.stringify(next.security), JSON.stringify(next.ignore), next.suiteTimeoutMs, next.sameEngineAutoLock ? 1 : 0, new Date().toISOString());
   return checkSettings(projectId);
 }
 

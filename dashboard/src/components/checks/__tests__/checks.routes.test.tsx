@@ -56,9 +56,14 @@ const seen = new Set<string>();
 let calls: Call[] = [];
 let routes: Record<string, (body: any) => Answer> = {};
 
+/** The security checks as the server offers them (GET /checks `securityChecks`; the set is lib/project-checks.ts SECURITY_CHECKS). */
+const SECURITY = [
+  { id: 'secrets', label: 'Secrets scan', example: 'gitleaks detect --no-banner' },
+  { id: 'audit', label: 'Dependency audit', example: 'npm audit --audit-level=high' },
+];
 const settings = (over: Record<string, unknown> = {}) => ({
-  settings: { projectId: 'p1', repos: { '/r/web': { testCommand: 'npm test', deltaTestCommand: '' } }, ignore: ['docs/**'], suiteTimeoutMs: 300_000, sameEngineAutoLock: false, ...over },
-  suggestedIgnore: ['.neoncore/**'], knownRepos: ['/r/web', '/r/api'], suiteTimeoutDefaultMs: 300_000, suiteTimeoutMaxMs: 1_800_000,
+  settings: { projectId: 'p1', repos: { '/r/web': { testCommand: 'npm test', deltaTestCommand: '' } }, security: { '/r/web': { secrets: 'gitleaks detect', audit: '' } }, ignore: ['docs/**'], suiteTimeoutMs: 300_000, sameEngineAutoLock: false, ...over },
+  suggestedIgnore: ['.neoncore/**'], knownRepos: ['/r/web', '/r/api'], securityChecks: SECURITY, suiteTimeoutDefaultMs: 300_000, suiteTimeoutMaxMs: 1_800_000,
 });
 const totals = (wallMs = 0, agentActiveMs = 0, waitingMs = 0) => ({ wallMs, agentActiveMs, waitingMs, steps: wallMs ? 4 : 0, unknownSteps: 0 });
 const stats = (kind: string, id: string) => ({
@@ -143,6 +148,30 @@ const press = (name: RegExp | string) => fireEvent.click(screen.getByRole('butto
 const type = (label: RegExp | string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('A — check settings', () => {
+  // The set is the server's: every security check it offers, for every repo of the project.
+  it.each(SECURITY.flatMap((c) => ['web', 'api'].map((r) => [c.label, r, c] as const)))('%s for %s: shown with the saved command, and what is typed is saved', async (label, repo, c) => {
+    render(<CheckSettings projectId="p1" />);
+    const input = await screen.findByLabelText(`${label} command for ${repo}`) as HTMLInputElement;
+    expect(input.value).toBe(repo === 'web' && c.id === 'secrets' ? 'gitleaks detect' : '');
+    expect(input.placeholder).toBe(c.example);
+    type(`${label} command for ${repo}`, `run-${c.id}`);
+    press('Save check settings');
+    await waitFor(() => expect(last('PUT', '/api/projects/p1/checks')).toBeTruthy());
+    const sent = last('PUT', '/api/projects/p1/checks')!.body as { repos: Record<string, unknown>; security: Record<string, Record<string, string>> };
+    expect(sent.security[`/r/${repo}`][c.id]).toBe(`run-${c.id}`);
+    // A security check needs no test command: api has none and its check is still sent.
+    expect(Object.keys(sent.repos)).toEqual(['/r/web']);
+  });
+
+  it('a security command that is cleared is not sent', async () => {
+    render(<CheckSettings projectId="p1" />);
+    await screen.findByLabelText('Secrets scan command for web');
+    type('Secrets scan command for web', '  ');
+    press('Save check settings');
+    await waitFor(() => expect(last('PUT', '/api/projects/p1/checks')).toBeTruthy());
+    expect((last('PUT', '/api/projects/p1/checks')!.body as { security: unknown }).security).toEqual({});
+  });
+
   it('shows every repo of the project and saves what was typed', async () => {
     render(<CheckSettings projectId="p1" />);
     expect(screen.getByText(/Loading/)).toBeTruthy();
@@ -159,6 +188,7 @@ describe('A — check settings', () => {
     await waitFor(() => expect(last('PUT', '/api/projects/p1/checks')).toBeTruthy());
     expect(last('PUT', '/api/projects/p1/checks')!.body).toEqual({
       repos: { '/r/web': { testCommand: 'npm test', deltaTestCommand: 'vitest --changed {base}' }, '/r/api': { testCommand: 'npm run test:api', deltaTestCommand: '' } },
+      security: { '/r/web': { secrets: 'gitleaks detect' } },
       ignore: ['docs/**', 'tmp/**'], suiteTimeoutMs: 720_000, sameEngineAutoLock: true,
     });
     await screen.findByText(/Saved/);

@@ -111,7 +111,7 @@ test('tester page: the 7 things asked for', async (t) => {
     assert.deepEqual([...doc.querySelectorAll('h2')].filter((h) => h.textContent === 'All feedback and bugs').length, 1, 'one list, not two');
     assert.ok(!left.contains($('#feed')), 'the list is not under what to test');
     assert.equal(doc.querySelectorAll('main > .cols ~ *').length, 0, 'nothing is left below the two columns');
-    assert.equal(right.querySelectorAll('#feed > .card').length, 4, 'every item of feedback is drawn in the right column');
+    assert.equal(right.querySelectorAll('#feed .card').length, 4, 'every item of feedback is drawn in the right column');
 
     // THE WIDTH. Every rule that sizes the page's one container (main), and the columns in it.
     const css = HTML.slice(HTML.indexOf('<style>'), HTML.indexOf('</style>'));
@@ -148,8 +148,10 @@ test('tester page: the 7 things asked for', async (t) => {
 
   await t.test('7 · everyone\'s feedback in one list, newest first; "Me too" and "Didn\'t experience this" on the others\'', async () => {
     assert.doesNotMatch(text(), /Issues other testers found|Your items/);
-    const cards = [...$('#feed')!.children] as HTMLElement[];
+    // The settled one ('grp-3', fixed) is folded under "Finished (1)", after the open ones.
+    const cards = [...$('#feed')!.querySelectorAll('.card')] as HTMLElement[];
     assert.deepEqual(cards.map((c) => c.getAttribute('data-id')), ['grp-1', 'f-mine', 'f:fb-2', 'grp-3']);
+    assert.equal($('#feed')!.querySelector('[data-finished="1"] .card')!.getAttribute('data-id'), 'grp-3');
     assert.match(cards[0].textContent!, /I added a skill and the list stayed empty/, 'what the other tester wrote');
     assert.match(cards[0].textContent!, /2 testers/);
     assert.match(cards[1].textContent!, /Yours/);

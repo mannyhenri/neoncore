@@ -8,6 +8,9 @@ import { dirname, resolve } from 'node:path';
  * The label is DERIVED from the root package.json at build time, so the two cannot disagree.
  * "Please make sure we see the full version on the app" (2026-12-16): V<major>.<minor>.<patch>.
  * 2.2.0 (2026-12-19): the Agents scene can be drawn in 3D (src/world/three/).
+ * 2.2.1 (2026-12-21): a goal's research comes before its number (the scouts go out once the outcome
+ * is agreed), the goal brief page for executives, the tester's sign-off, and the watcher that fails
+ * a request its cartridge never answered.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
@@ -30,6 +33,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.2.0');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.2.1');
   });
 });

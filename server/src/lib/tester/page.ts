@@ -2,7 +2,8 @@
  * THE TESTER'S PAGE — /api/t/<key>/p/<token>. Two columns: what to test on the left, the
  * Feedback/Bug Form on the right. The left column is made to stay short however many features
  * there are: "Use the app" (the standing app, previews.ts) on top, then one row per feature,
- * grouped — New for you · You tested · Earlier · Also running. A row opens to its steps, its
+ * grouped — New for you · You tested · Signed off · Earlier · Also running. A round the tester signed off
+ * (lib/tester/signoff.ts) and a report that is settled fold away; nothing is deleted. A row opens to its steps, its
  * questions, the link that opens it as them, and a feedback box of its own.
  * Below the form, in that right column, all feedback and bugs: their own items and what became of
  * each (groups.ts itemStatus, the owner's questions with a reply box), and every other tester's, to
@@ -70,6 +71,9 @@ ol.steps{margin:0;padding-left:22px;color:var(--t2);display:flex;flex-direction:
 .rowhead:focus-visible{outline:2px solid var(--neon);outline-offset:4px;border-radius:8px}
 .rowend{display:inline-flex;align-items:center;gap:10px}.chev{color:var(--t3);transition:transform .15s}.open>.rowhead .chev{transform:rotate(180deg)}
 h3.group{font-size:12px;font-family:inherit;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--t3);margin-top:8px}h3.group:first-child{margin-top:0}
+details.fold>summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--t3);list-style:none}
+details.fold>summary::-webkit-details-marker{display:none}details.fold>summary:after{content:'▾';transition:transform .15s}details.fold[open]>summary:after{transform:rotate(180deg)}
+details.fold>summary:focus-visible{outline:2px solid var(--neon);outline-offset:4px;border-radius:8px}details.fold>.stack{margin-top:4px}
 .q{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
 .choice{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 14px;cursor:pointer;color:var(--t2)}
 .choice input{margin:0;accent-color:var(--neon)}.choice:has(input:checked){background:rgba(90,174,255,.2);color:#EAF3FF;box-shadow:inset 0 0 0 1px rgba(90,174,255,.6)}
@@ -181,12 +185,23 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     if (now !== true && at && at.tagName === 'TEXTAREA' && feed.contains(at)) return;
     Promise.all([get('/items', null), get('/issues', null)]).then(function (got) {
       if (!got[0] && !got[1]) { feed.textContent = ''; feed.appendChild(el('p', 'meta', 'Could not load the feedback.')); return; }
-      var all = ((got[0] || {}).items || []).map(function (it) { return { id: it.id, at: it.createdAt, card: mineCard(it) }; })
-        .concat(((got[1] || {}).issues || []).map(function (it) { return { id: it.groupId, at: it.at, card: otherCard(it) }; }));
+      var all = ((got[0] || {}).items || []).map(function (it) { return { id: it.id, at: it.createdAt, finished: it.finished === true, card: mineCard(it) }; })
+        .concat(((got[1] || {}).issues || []).map(function (it) { return { id: it.groupId, at: it.at, finished: it.open === false, card: otherCard(it) }; }));
       all.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+      var wasOpen = !!(feed.querySelector('details.fold') || {}).open;
       feed.textContent = '';
       if (!all.length) { feed.appendChild(el('p', 'meta', 'Nothing reported yet. Be the first.')); return; }
-      all.forEach(function (x) { x.card.setAttribute('data-id', x.id); feed.appendChild(x.card); });
+      // Settled reports fold into one line at the end: still there, out of the way.
+      var done = all.filter(function (x) { return x.finished; });
+      all.forEach(function (x) { x.card.setAttribute('data-id', x.id); if (!x.finished) feed.appendChild(x.card); });
+      if (done.length === all.length) feed.appendChild(el('p', 'meta', 'Nothing is open. Everything reported so far is settled.'));
+      if (done.length) {
+        var fold = el('details', 'fold'), inner = el('div', 'stack');
+        fold.setAttribute('data-finished', String(done.length)); fold.open = wasOpen;
+        fold.appendChild(el('summary', '', 'Finished (' + done.length + ')'));
+        done.forEach(function (x) { inner.appendChild(x.card); });
+        fold.appendChild(inner); feed.appendChild(fold);
+      }
     });
   }
   loadFeed(true); setInterval(loadFeed, 30000);
@@ -216,7 +231,7 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     return { card: card, body: body, open: function () { set(true); } };
   }
   function roundRow(rd, pv) {
-    var r = rowCard('g:' + rd.goalId, rd.feature, rd.answered ? 'answered' : 'plain', rd.answered ? 'You answered this' : rd.writing ? 'Steps on the way' : 'To test', !rd.answered), c = r.body;
+    var r = rowCard('g:' + rd.goalId, rd.feature, rd.answered || rd.signedOff ? 'answered' : 'plain', rd.signedOff ? 'Signed off' : rd.answered ? 'You answered this' : rd.writing ? 'Steps on the way' : 'To test', !rd.answered && !rd.signedOff), c = r.body;
     if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
     if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'); tr.appendChild(link('Open it to test', rd.link)); c.appendChild(tr); }
     if (pv) phoneButtons(c, pv);
@@ -257,6 +272,24 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
         .catch(function (e) { sb.disabled = false; sm.className = 'err'; sm.textContent = e.message; });
     };
     sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr);
+    // SIGN-OFF: "I am done with this one, it works for me." Only once it is answered and none of their
+    // own reports about it is still open; "Reopen" takes it back. A signed-off round folds away.
+    if (rd.answered || rd.signedOff) {
+      var so = el('div', 'q'), sor = el('div', 'row'), som = el('span', 'meta'), held = rd.openItems || 0;
+      var sob = el('button', rd.signedOff ? 'btn ghost' : 'btn', rd.signedOff ? 'Reopen' : 'Sign off: it works for me'); sob.type = 'button';
+      so.setAttribute('data-signoff', rd.goalId);
+      so.appendChild(el('div', 'label', rd.signedOff ? 'You signed this off. Found something after all? Reopen it.'
+        : held ? (held === 1 ? '1 report of yours about this is still open.' : held + ' reports of yours about this are still open.') + ' You can sign off once ' + (held === 1 ? 'it is' : 'they are') + ' settled.'
+        : 'Done with this one? Signing off tells the team it works for you and clears it from your list.'));
+      sob.disabled = !rd.signedOff && held > 0;
+      sob.onclick = function () {
+        sob.disabled = true;
+        post('/rounds/' + encodeURIComponent(rd.goalId) + '/signoff', rd.signedOff ? { deliveryKey: rd.deliveryKey, undo: true } : { deliveryKey: rd.deliveryKey })
+          .then(function () { openRows['g:' + rd.goalId] = false; loadRounds(); })
+          .catch(function (e) { sob.disabled = false; som.className = 'err'; som.textContent = e.message; });
+      };
+      sor.appendChild(sob); sor.appendChild(som); so.appendChild(sor); c.appendChild(so);
+    }
     // Feedback about this feature. It names the feature and no build: the server knows which version it is tested on.
     var fb = el('div', 'q'), ft = el('textarea'), fr = el('div', 'row'), fs = el('button', 'btn ghost', 'Send feedback'), fm = el('span', 'meta');
     fb.setAttribute('data-feedback', rd.goalId); fs.type = 'button';
@@ -278,6 +311,7 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     if (timed === true && at && at.tagName === 'TEXTAREA' && box.contains(at)) { clearTimeout(loadRounds.again); loadRounds.again = setTimeout(function () { loadRounds(true); }, 20000); return; }
     Promise.all([get('/rounds', {}), get('/previews', {})]).then(function (got) {
       var rs = got[0].rounds || [], earlier = got[0].earlier || [], ps = (got[1].previews || []).filter(function (p) { return /^https?:/.test(p.link); });
+      var wasOpen = !!(box.querySelector('details.fold') || {}).open;
       box.textContent = '';
       // USE THE APP: the app as it is today, to look around in — not something to test.
       var app = document.getElementById('app'), standing = ps.filter(function (p) { return p.standing; })[0];
@@ -292,7 +326,8 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
       function group(words) { box.appendChild(el('h3', 'group', words)); }
       // Every round opens the newest version that has its feature; a preview some round opens, or that is a round's own, is not listed again.
       var byId = {}, shown = {}; ps.forEach(function (p) { byId[p.id] = p; });
-      var fresh = rs.filter(function (rd) { return !rd.answered; }), tested = rs.filter(function (rd) { return rd.answered; });
+      var signed = rs.filter(function (rd) { return rd.signedOff; }), live = rs.filter(function (rd) { return !rd.signedOff; });
+      var fresh = live.filter(function (rd) { return !rd.answered; }), tested = live.filter(function (rd) { return rd.answered; });
       [['New for you', fresh], ['You tested', tested]].forEach(function (g) {
         if (!g[1].length) return;
         group(g[0]);
@@ -304,6 +339,15 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
           box.appendChild(r.card);
         });
       });
+      // SIGNED OFF: done with, folded into one line. Each can be reopened.
+      if (signed.length) {
+        if (!live.length) box.appendChild(el('p', 'meta', 'Nothing left to test. You signed off everything you were given.'));
+        var sf = el('details', 'fold'), si = el('div', 'stack');
+        sf.setAttribute('data-signed-off', String(signed.length)); sf.open = wasOpen;
+        sf.appendChild(el('summary', '', 'Signed off (' + signed.length + ')'));
+        signed.forEach(function (rd) { shown[rd.previewId] = shown[rd.ownPreviewId] = true; si.appendChild(roundRow(rd, byId[rd.previewId]).card); });
+        sf.appendChild(si); box.appendChild(sf);
+      }
       // EARLIER: what they were given before and nothing runs any more. Named, with nothing to open.
       if (earlier.length) group('Earlier');
       earlier.forEach(function (e) {

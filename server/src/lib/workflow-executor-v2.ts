@@ -42,6 +42,7 @@ import {
 } from './session-ledger.js';
 import { agentReportOf } from './workflow-loop.js';
 import { suitePlan, runSuite, mergeBase, type SuiteResult } from './suite-step.js';
+import { SECURITY_CHECKS, SECURITY_CHECK_LABEL } from './project-checks.js';
 import { suiteWordingForAgent } from './suite-wording.js';
 import { isServerRunConfig } from './server-run.js';
 import { repoAccessFor, NO_FINGERPRINT, type RepoAccess } from './repo-access.js';
@@ -1390,9 +1391,13 @@ async function executeQualityGate(step: WorkflowStep): Promise<void> {
   // A suite step whose other half is the Work Standard Check: the server already ran the suite on
   // this code and it passed — the auditor is told so, and told not to run it again.
   const suiteGreen = (step.executorConfig._suiteGreen as string) || '';
+  // A repo with security commands and no test command: the server ran those, the tests are still the gate's.
+  const securityGreen = (step.executorConfig._securityGreen as string) || '';
   const suiteBlock = suiteGreen
     ? `[THE FULL SUITE ALREADY PASSED on exactly this code — the NeonCore server ran it. Do not run it again; audit the work.]\n${suiteGreen}\n\n---\n\n`
-    : '';
+    : securityGreen
+      ? `[THE SECURITY CHECKS ALREADY PASSED on exactly this code — the NeonCore server ran them. Do not run them again. The project has no test command set, so the tests are still yours to run.]\n${securityGreen}\n\n---\n\n`
+      : '';
 
   const depContext = gatherDependencyContext(step, ledger);
   // Name where a FAIL sends the work. A retry otherwise resets only the gate's direct
@@ -1446,14 +1451,14 @@ function agentGateOf(step: WorkflowStep): { gateType: string; maxRetries: number
 }
 
 /** Is this step being run by the server right now (or about to be), rather than judged by an agent? */
-function runsOnServer(step: WorkflowStep): boolean {
-  if (step.executorType === 'suite') return suitePlan(step.id).serverRun;
+function runsOnServer(step: WorkflowStep, what: 'serverRun' | 'testRun' = 'serverRun'): boolean {
+  if (step.executorType === 'suite') return suitePlan(step.id)[what];
   // A plain test gate in a project that has a test command: asking an agent to run the suite is
   // exactly the instruction the project's settings retire.
   if (step.executorType !== 'quality-gate') return false;
   const cfg = step.executorConfig;
   if (((cfg.gateType as string) || 'test') !== 'test' || (cfg.customPrompt as string)) return false;
-  return suitePlan(step.id).serverRun;
+  return suitePlan(step.id)[what];
 }
 
 /** Suite steps whose command is executing in THIS process. A `running` one not in here was cut off by a restart. */
@@ -1487,6 +1492,10 @@ function suiteRecord(res: SuiteResult): Record<string, unknown> {
       ...(r.reusedAt ? { reusedAt: r.reusedAt } : {}),
       passed: r.passed, timedOut: r.timedOut, exitCode: r.exitCode, durationMs: r.durationMs,
       changedFiles: r.changedFiles, changedPaths: r.changedPaths.slice(0, 20),
+      security: r.security.map((c) => ({
+        check: c.check, label: SECURITY_CHECK_LABEL[c.check], command: c.command, outcome: c.outcome, ...(c.reusedAt ? { reusedAt: c.reusedAt } : {}),
+        passed: c.passed, timedOut: c.timedOut, exitCode: c.exitCode, durationMs: c.durationMs,
+      })),
     })),
   };
 }
@@ -1495,11 +1504,14 @@ function suiteRecord(res: SuiteResult): Record<string, unknown> {
  * A suite step. Where a repo of the run has a test command, the SERVER runs it — no prompt, no
  * cartridge — and the result is read as a gate verdict: green completes, red goes back to the work
  * with the output. Where none has, the step is the agent gate it replaced, dispatched as before.
+ * A repo's security commands run here too, with or without a test command: red goes back to the
+ * work like a red suite; green with no test command hands the tests to the agent gate.
  */
 async function executeSuiteStep(step: WorkflowStep): Promise<void> {
   const plan = suitePlan(step.id);
-  if (!plan.serverRun || !plan.settings) {
-    if (!step.executorId || step.executorId === '__deferred__') {
+  const noCartridge = !step.executorId || step.executorId === '__deferred__';
+  if (!plan.serverRun || !plan.settings || (!plan.testRun && noCartridge)) {
+    if (noCartridge) {
       throw new Error(`Step "${step.name}" has no cartridge assigned and the project has no test command for the server to run. Set one in the project's check settings, or pick a cartridge.`);
     }
     step.executorConfig = writeConfig(step.id, (cfg) => { const { _serverSuite, ...rest } = cfg; void _serverSuite; return { ...rest, _asAgentGate: true }; });
@@ -1510,27 +1522,35 @@ async function executeSuiteStep(step: WorkflowStep): Promise<void> {
   runningSuites.add(step.id);
   try {
     const force = step.executorConfig._force === true;
-    step.executorConfig = writeConfig(step.id, (cfg) => { const { _asAgentGate, _suiteGreen, ...rest } = cfg; void _asAgentGate; void _suiteGreen; return { ...rest, _serverSuite: true }; });
+    step.executorConfig = writeConfig(step.id, (cfg) => { const { _asAgentGate, _suiteGreen, _securityGreen, ...rest } = cfg; void _asAgentGate; void _suiteGreen; void _securityGreen; return { ...rest, _serverSuite: true }; });
     // Nothing is dispatched: no prompt for the session guard to chase, no cartridge that owes a report.
     db.prepare("UPDATE workflow_steps SET dispatched_prompt = '', dispatch_agent_id = '', dispatch_session_id = '' WHERE id = ?").run(step.id);
     const startedAt = (db.prepare('SELECT started_at FROM workflow_steps WHERE id = ?').get(step.id) as { started_at?: string } | undefined)?.started_at ?? null;
-    const named = plan.targets.filter((t) => t.commands);
+    const named = plan.targets.filter((t) => t.commands || SECURITY_CHECKS.some((c) => t.security?.[c]));
     emitStepLog(step.workflowId, step.id, step.name,
-      `Running the suite on the server in ${named.length} repo${named.length === 1 ? '' : 's'}${force ? ' (run anyway)' : ''} — no cartridge is asked`, 'info');
+      `Running the ${plan.testRun ? 'suite' : 'security checks'} on the server in ${named.length} repo${named.length === 1 ? '' : 's'}${force ? ' (run anyway)' : ''} — no cartridge is asked`, 'info');
 
-    const res = await runSuite(plan.targets, { projectId: plan.projectId, settings: plan.settings, force });
+    const res = await runSuite(plan.targets, { projectId: plan.projectId, pilotId: plan.pilotId, settings: plan.settings, force });
 
     // The step was cancelled, skipped or restarted while the command ran: this result is not its verdict.
     const row = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(step.id) as Record<string, unknown> | undefined;
     if (!row || row.status !== 'running' || ((row.started_at as string | null) ?? null) !== startedAt) return;
     writeConfig(step.id, (cfg) => { const { _force, ...rest } = cfg; void _force; return { ...rest, _suite: suiteRecord(res) }; });
     for (const r of res.repos) {
-      if (r.outcome === 'skipped') continue;
-      emitStepLog(step.workflowId, step.id, step.name,
-        `${r.home}: ${r.outcome === 'reused' ? 'passed earlier on exactly this code — not run again'
-          : r.outcome === 'unchanged' ? 'failed, and nothing changed since — not run again'
-          : `${r.passed ? 'passed' : r.timedOut ? 'timed out' : 'failed'} in ${(r.durationMs / 1000).toFixed(1)}s (${r.mode})`}`,
-        r.passed ? 'success' : 'warn');
+      if (r.outcome !== 'skipped') {
+        emitStepLog(step.workflowId, step.id, step.name,
+          `${r.home}: ${r.outcome === 'reused' ? 'passed earlier on exactly this code — not run again'
+            : r.outcome === 'unchanged' ? 'failed, and nothing changed since — not run again'
+            : `${r.passed ? 'passed' : r.timedOut ? 'timed out' : 'failed'} in ${(r.durationMs / 1000).toFixed(1)}s (${r.mode})`}`,
+          r.passed ? 'success' : 'warn');
+      }
+      for (const c of r.security) {
+        emitStepLog(step.workflowId, step.id, step.name,
+          `${r.home} · ${SECURITY_CHECK_LABEL[c.check]}: ${c.outcome === 'reused' ? 'passed earlier on exactly this code — not run again'
+            : c.outcome === 'unchanged' ? 'failed, and nothing changed since — not run again'
+            : `${c.passed ? 'passed' : c.timedOut ? 'timed out' : 'failed'} in ${(c.durationMs / 1000).toFixed(1)}s`}`,
+          c.passed ? 'success' : 'warn');
+      }
     }
     const fresh = normalizeStep(db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(step.id) as Record<string, unknown>);
     const allSteps = (db.prepare('SELECT * FROM workflow_steps WHERE workflow_id = ?').all(step.workflowId) as Record<string, unknown>[]).map(normalizeStep);
@@ -1556,6 +1576,17 @@ async function executeSuiteStep(step: WorkflowStep): Promise<void> {
         return { ...rest, _asAgentGate: true, _suiteGreen: res.text.slice(0, 1500) };
       });
       emitStepLog(step.workflowId, step.id, step.name, 'The suite is green — now the Work Standard Check on the work itself', 'info');
+      await executeQualityGate(fresh);
+      return;
+    }
+    // Green security checks in a project with no test command: that is not a green suite. The
+    // tests are the agent gate's, as they were before — it is told what the server already ran.
+    if (res.passed && !plan.testRun) {
+      fresh.executorConfig = writeConfig(step.id, (cfg) => {
+        const { _serverSuite, ...rest } = cfg; void _serverSuite;
+        return { ...rest, _asAgentGate: true, _securityGreen: res.text.slice(0, 1500) };
+      });
+      emitStepLog(step.workflowId, step.id, step.name, 'The security checks are green — no test command is set, so a cartridge runs the tests', 'info');
       await executeQualityGate(fresh);
       return;
     }
@@ -1608,7 +1639,7 @@ export function runSuiteOnBase(stepId: string): CoverageActionResult {
   if (!row) return { ok: false, error: 'Step not found' };
   const step = normalizeStep(row);
   const plan = suitePlan(stepId);
-  if (!plan.serverRun || !plan.settings) return { ok: false, error: 'No repo of this run has a test command for the server to run' };
+  if (!plan.testRun || !plan.settings) return { ok: false, error: 'No repo of this run has a test command for the server to run' };
   if (baseRuns.has(stepId)) return { ok: false, error: 'The suite is already running on the base commit' };
   baseRuns.add(stepId);
   const settings = plan.settings;
@@ -2683,7 +2714,7 @@ function saveMark(step: WorkflowStep, mark: FreshSessionMark): void {
 function freshSessionReason(step: WorkflowStep): string | null {
   if (!FRESH_SESSION_TYPES.has(step.executorType || '')) return null;
   // The server runs it: there is no session to clear.
-  if ((step.executorType === 'suite' || step.executorType === 'quality-gate') && runsOnServer(step)) return null;
+  if ((step.executorType === 'suite' || step.executorType === 'quality-gate') && runsOnServer(step, 'testRun')) return null;
   const agentId = dispatchTargets(step)[0];
   const ledger = agentId ? sessionLedger(agentId) : null;
   if (!ledger) return null;

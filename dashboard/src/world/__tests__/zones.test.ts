@@ -18,7 +18,7 @@ const project = (i: number, repos: string[], over: Record<string, unknown> = {})
 });
 
 describe('zones', () => {
-  it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: every building has a work spot, every gate guards a district, and there is a place to meet', ({ plate }) => {
+  it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: every building has a work spot, and there is a place to meet', ({ plate }) => {
     const buildings = plate.structures.filter((s) => s.building);
     expect(buildings.length).toBeGreaterThanOrEqual(4);
     for (const b of buildings) {
@@ -26,9 +26,6 @@ describe('zones', () => {
       expect(plate.sites.filter((s) => s.at === b.id).length, `${b.id} needs a work spot`).toBeGreaterThanOrEqual(1);
     }
     for (const s of plate.sites) if (s.at) expect(buildings.map((b) => b.id), `${s.id} is at an unknown building`).toContain(s.at);
-    const withBuildings = [...new Set(buildings.map((b) => b.district))];
-    const gated = plate.structures.filter((s) => s.gate).map((s) => s.district);
-    expect(gated.sort(), 'one gate per district that can hold a project').toEqual([...withBuildings].sort());
     expect(plate.sites.some((s) => !s.at), 'land for agents of no project').toBe(true);
     expect(plate.meet.length).toBeGreaterThanOrEqual(4);
     const pads = plate.structures.filter((s) => s.sprite === 'pad');

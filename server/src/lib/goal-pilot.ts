@@ -283,6 +283,8 @@ export interface Staffing {
 /** A feature that runs on its own branch: a worktree + cartridge per repo (lib/feature-workspace.ts). */
 export interface FeatureWorkspace {
   branch: string;
+  /** When the branch and its worktrees were cut (lib/branch-age.ts). Absent on one cut before this was recorded. */
+  createdAt?: string;
   repos: {
     /** The real repo (the project's). */
     repoPath: string;

@@ -6,10 +6,11 @@
  * `__tests__/views.registry.test.ts` iterates this list, so a view cannot be added without a
  * switch in the view bar, a title and a working surface.
  */
-export const VIEWS = ['projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage'] as const;
+export const VIEWS = ['goals', 'projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage'] as const;
 export type View = (typeof VIEWS)[number];
 
 export const VIEW_TITLE: Record<View, string> = {
+  goals: 'Goals',
   projects: 'Projects',
   agents: 'Agents',
   workflows: 'Workflows',
@@ -37,4 +38,10 @@ export function readAgentsLayout(): AgentsLayout {
 
 export function writeAgentsLayout(layout: AgentsLayout): void {
   try { localStorage.setItem(LAYOUT_KEY, layout); } catch { /* the choice just won't persist */ }
+}
+
+/** A screen asks for another view to be opened (a project's Prove stage opening QA): App listens. */
+export const OPEN_VIEW_EVENT = 'neoncore:open-view';
+export function openView(view: View): void {
+  window.dispatchEvent(new CustomEvent<View>(OPEN_VIEW_EVENT, { detail: view }));
 }

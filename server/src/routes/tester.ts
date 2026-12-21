@@ -34,6 +34,7 @@ import { checkFix } from '../lib/tester/checks.js';
 import { roundsForTester, earlierForTester, answerRound, roundsView, groupReach, setBriefByOwner, rewriteBrief, submitBrief } from '../lib/tester/briefs.js';
 import { getTesterRequest } from '../lib/tester/classify.js';
 import { othersIssues, confirmIssue, confirmationsOf } from '../lib/tester/confirm.js';
+import { roundsWithSignoff, signOff, undoSignOff, signoffOf, isFinished } from '../lib/tester/signoff.js';
 import { testingNow } from '../lib/tester/presence.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, ensureStanding, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode, deliveryOf, deliverPreview } from '../lib/tester/hub.js';
@@ -192,6 +193,8 @@ export function publicItem(f: Feedback, token = '') {
   const status = itemStatus(f);
   return {
     id: f.id, note: f.note, url: f.url, createdAt: f.createdAt, status, statusWords: STATUS_WORDS[status],
+    /** Needs nothing more from anyone: the page folds it away. */
+    finished: isFinished(status),
     title: g && g.kind !== 'noise' ? g.title : f.note.slice(0, 60),
     ownerNote: g && (status === 'wont_fix' || status === 'answered') ? g.note : '',
     /** "Fixed — please check": exactly the delivery that has the fix (else the live preview of its feature). */
@@ -234,11 +237,13 @@ testerPublicRouter.get('/:key/p/:token/rounds', (req: KeyedRequest, res) => {
   res.json({
     // What they were given before and nothing runs any more — listed, without a link.
     earlier: earlierForTester(p.projectId, t.id),
-    rounds: roundsForTester(p.projectId, t.id).map((r) => ({
+    rounds: roundsWithSignoff(p.projectId, t.id).map((r) => ({
       goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.open.kind, writing: r.writing,
       // What they open is the newest version with this feature's code; `ownPreviewId` is the feature's own preview.
       link: deliveryLink(r.open, p.projectId, token, personalUrl(p.key, token)), previewId: r.open.previewId, ownPreviewId: r.delivery.previewId,
       intro: r.intro, steps: r.steps, questions: r.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind })), answered: r.answered, answers: r.answers,
+      // Signed off: folded away on the page. `openItems`: their own reports that hold the sign-off back.
+      signedOff: r.signedOff, openItems: r.openItems,
     })),
   });
 });
@@ -249,6 +254,18 @@ testerPublicRouter.post('/:key/p/:token/rounds/:goalId/answers', (req: KeyedRequ
   if (req.testerProject!.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
   if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
   try { res.json(answerRound(req.testerProject!.projectId, t.id, param(req, 'goalId'), req.body)); } catch (err) { fail(res, err); }
+});
+
+/** "I am done with this one" (lib/tester/signoff.ts); `undo` takes it back. */
+testerPublicRouter.post('/:key/p/:token/rounds/:goalId/signoff', (req: KeyedRequest, res) => {
+  const t = personal(req);
+  if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
+  if (req.testerProject!.revokedAt) { res.status(410).json({ error: 'testing for this app was turned off' }); return; }
+  if (rateLimited(`tester:${t.id}`, LIMITS.testerPerHour)) { res.status(429).json({ error: 'too many answers in the last hour' }); return; }
+  try {
+    const fn = (req.body as { undo?: unknown } | undefined)?.undo ? undoSignOff : signOff;
+    res.json(fn(req.testerProject!.projectId, t.id, param(req, 'goalId'), req.body));
+  } catch (err) { fail(res, err); }
 });
 
 /** Issues OTHER testers found (lib/tester/confirm.ts): title, feature, how many hit it — no names, no words. */
@@ -463,7 +480,7 @@ export function projectView(projectId: string) {
     planner: plannerFor(projectId),
     testers: listTesters(projectId).map((t) => ({ ...t, link: personalUrl(p.key, t.token), items: feedbackOfTester(t.id).length })),
     groups, items: items.map(ownerItem),
-    rounds: roundsView(projectId),
+    rounds: roundsView(projectId).map((r) => ({ ...r, signoff: signoffOf(projectId, r.goalId) })),
     previews: listPreviews(projectId).map((pv) => ({ ...pv, link: previewLink(pv, p), testing: testingNow(pv.id) })),
     hubCode: p.revokedAt ? '' : hubCode(testerBase(), p.key, publishKeyOf(projectId)),
     // What the project's repo holds, so the Builds settings offer only what the project is (null = no repo on this Mac).

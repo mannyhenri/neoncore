@@ -72,14 +72,26 @@ function epicQa(projectId: string, statuses: string[]): void {
     finishEpicRun(run.id, { status: st as 'passed', checks: [], summary: '' });
   });
 }
+/** A goal (lib/objectives.ts) the project served, in `status`. */
+function goalServed(projectId: string, status: string): void {
+  const id = randomUUID();
+  db.prepare(`INSERT INTO objectives (id, name, status, created_at, updated_at) VALUES (?,?,?,?,?)`).run(id, `Goal ${++n}`, status, 'x', 'x');
+  db.prepare(`INSERT INTO objective_service (objective_id, project_id, at) VALUES (?,?,?)`).run(id, projectId, 'x');
+}
 const counts = (p: string) => rewardCounts(p, NOW)!;
 const family = (p: string, id: string) => projectRewards(p, NOW)!.families.find((f) => f.id === id)!;
 
-test('the families: thirteen of them, each with rising thresholds and words for one and for many', () => {
+test('the families: sixteen of them, each with rising thresholds and words for one and for many', () => {
   // NeonCore 2.0, "Keep the game": "Add new medals for a completed briefing, a shipped MVP, and QA passed on the first try."
-  assert.deepEqual(REWARD_FAMILIES.map((f) => f.id), ['features', 'epics', 'releases', 'bugs', 'qa', 'clean', 'streak', 'ontime', 'fastfix', 'commend', 'briefing', 'mvp', 'firsttry']);
+  assert.deepEqual(REWARD_FAMILIES.map((f) => f.id), ['features', 'epics', 'releases', 'bugs', 'qa', 'clean', 'streak', 'ontime', 'fastfix', 'commend', 'briefing', 'mvp', 'firsttry', 'epicstreak', 'epicqa', 'goal']);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'features')!.tiers, [1, 5, 10, 25, 50, 75, 100]);
-  assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epics')!.tiers, [1, 5, 10, 25]);
+  // Goals above projects: the rank moved from epics to goals, so epics earn more medals of their own.
+  assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epics')!.tiers, [1, 3, 5, 10, 25, 50]);
+  assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'commend')!.tiers, [1, 2, 3, 4, 10, 25]);
+  assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epicstreak')!.tiers, [2, 3, 5]);
+  assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epicqa')!.tiers, [1, 5, 10, 25]);
+  // One medal per promotion: a goal reached is what moves the captain's rank.
+  assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'goal')!.tiers, [1, 2, 3, 4]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'bugs')!.tiers, [1, 5, 10, 25, 50, 100]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'qa')!.tiers, [5, 25, 50, 100]);
   for (const f of REWARD_FAMILIES) {
@@ -119,6 +131,13 @@ test('every tier of every family is earned exactly when its count reaches the th
         if (fam.id === 'mvp' && count > 0) mvp(p, 2, 2);
         if (fam.id === 'firsttry') for (let k = 0; k < count; k++) epicQa(p, ['passed']);
         if (fam.id === 'commend') for (let k = 0; k < count; k++) feature(p, { doneOn: '2026-10-01', epicId: createEpic(p, { name: `E${k}`, targetDate: '2026-10-01' }).id });
+        // On time one after the other, each delivered a day later than the last.
+        if (fam.id === 'epicstreak') for (let k = 0; k < count; k++) feature(p, { doneOn: `2026-10-${String(k + 1).padStart(2, '0')}`, epicId: createEpic(p, { name: `E${k}`, targetDate: '2026-10-28' }).id });
+        if (fam.id === 'epicqa') for (let k = 0; k < count; k++) {
+          const e = createEpic(p, { name: `E${k}` }).id; feature(p, { doneOn: '2026-10-01', epicId: e });
+          db.prepare(`UPDATE epics SET qa_passed_at = '2026-10-02T10:00:00Z' WHERE id = ?`).run(e);
+        }
+        if (fam.id === 'goal') for (let k = 0; k < count; k++) goalServed(p, 'reached');
         const f = family(p, fam.id);
         assert.equal(f.count, count, `${fam.id} count for ${count}`);
         assert.equal(f.tiers[i].earned, count >= threshold, `${fam.id} tier ${threshold} at ${count}`);
@@ -151,7 +170,9 @@ test('what does NOT count, for each family', () => {
   briefings(p, 1, 'vision'); briefings(p, 1, 'cancelled');                                       // a briefing not launched
   mvp(p, 1, 2);                                                                                   // half the MVP delivered
   epicQa(p, ['failed', 'passed']); epicQa(p, ['error', 'passed']); epicQa(p, ['unverified']);     // passed, but not the first time
-  assert.deepEqual(counts(p), { features: 3, epics: 0, releases: 0, bugs: 1, qa: 0, clean: 0, streak: 0, ontime: 0, fastfix: 0, commend: 0, briefing: 0, mvp: 0, firsttry: 0 });
+  goalServed(p, 'active'); goalServed(p, 'dropped');                                              // served, not reached
+  db.prepare(`INSERT INTO objectives (id, name, status, created_at, updated_at) VALUES ('rw-elsewhere', 'Reached by others', 'reached', 'x', 'x')`).run();   // reached, never served by this project
+  assert.deepEqual(counts(p), { features: 3, epics: 0, releases: 0, bugs: 1, qa: 0, clean: 0, streak: 0, ontime: 0, fastfix: 0, commend: 0, briefing: 0, mvp: 0, firsttry: 0, epicstreak: 0, epicqa: 0, goal: 0 });
 });
 
 test('the streak is the LONGEST run of clean deliveries in order of delivery — a gap ends a run, it does not erase it', () => {
@@ -162,6 +183,14 @@ test('the streak is the LONGEST run of clean deliveries in order of delivery —
   const c = counts(p);
   assert.deepEqual([c.features, c.clean, c.streak], [8, 6, 3]);
   assert.deepEqual(family(p, 'streak').tiers.map((t) => t.earned), [true, false, false]);
+});
+
+test('the epic streak is the LONGEST run of epics on time in order of delivery — a late one ends a run', () => {
+  const p = project('EpicStreaky');
+  // on time, on time, late, on time, on time, on time, undated
+  const targets = ['2026-10-28', '2026-10-28', '2026-10-01', '2026-10-28', '2026-10-28', '2026-10-28', ''];
+  [4, 0, 6, 2, 1, 5, 3].forEach((i) => feature(p, { doneOn: `2026-10-${String(i + 2).padStart(2, '0')}`, epicId: createEpic(p, { name: `E${i}`, targetDate: targets[i] }).id }));
+  assert.deepEqual([counts(p).epics, counts(p).commend, counts(p).epicstreak], [7, 5, 3]);
 });
 
 test('every project is listed, oldest first, each with its own counts', () => {

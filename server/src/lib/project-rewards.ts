@@ -4,7 +4,7 @@
  * always exactly as true as the records are.
  *
  *   features   features delivered                                   1 · 5 · 10 · 25 · 50 · 75 · 100
- *   epics      epics delivered (every feature of the epic)          1 · 5 · 10 · 25
+ *   epics      epics delivered (every feature of the epic)          1 · 3 · 5 · 10 · 25 · 50
  *   releases   releases shipped (a version cut in the changelog)       1 · 5 · 10 · 25
  *   bugs       bugs fixed through Triage (merged, or released)      1 · 5 · 10 · 25 · 50 · 100
  *   qa         QA runs finished against the project's app           5 · 25 · 50 · 100
@@ -12,8 +12,11 @@
  *              passing on NeonCore's own evidence
  *   streak     the longest run of clean deliveries in a row         3 · 5 · 10
  *   ontime     features delivered on or before their target date    5 · 10 · 25
- *   commend    COMMENDATIONS: epics delivered on or before their date  1 · 2 · 3 · 4 · 10 — named (COMMENDATION_NAMES);
- *              the first four are each a promotion (RANKS)
+ *   commend    COMMENDATIONS: epics delivered on or before their date  1 · 2 · 3 · 4 · 10 · 25 — named (COMMENDATION_NAMES)
+ *   epicstreak the longest run of epics delivered on time in a row   2 · 3 · 5
+ *   epicqa     epics whose QA passed                                  1 · 5 · 10 · 25
+ *   goal       GOALS REACHED: goals the project served whose measure  1 · 2 · 3 · 4 — each one is a promotion (RANKS)
+ *              reached its target, by a check-in (lib/objectives.ts)
  *   fastfix    bugs taken from report to pull request within an     1 · 5 · 10
  *              hour
  *   briefing   Mission Briefings completed (launched to the roadmap) 1 · 3 · 10
@@ -28,10 +31,11 @@ import { chartOf } from './roadmap.js';
 import { pilotsForGoal } from './goal-pilot.js';
 import { storedGoalReport } from './goal-pilot-report.js';
 import { normalizeRepoPath } from './resolve-agent.js';
+import { objectivesReachedForProject } from './objective-link.js';
 
 export const REWARD_FAMILIES = [
   { id: 'features', label: 'Features delivered', one: 'feature delivered', many: 'features delivered', tiers: [1, 5, 10, 25, 50, 75, 100] },
-  { id: 'epics', label: 'Epics delivered', one: 'epic delivered', many: 'epics delivered', tiers: [1, 5, 10, 25] },
+  { id: 'epics', label: 'Epics delivered', one: 'epic delivered', many: 'epics delivered', tiers: [1, 3, 5, 10, 25, 50] },
   { id: 'releases', label: 'Releases shipped', one: 'release shipped', many: 'releases shipped', tiers: [1, 5, 10, 25] },
   { id: 'bugs', label: 'Bugs fixed', one: 'bug fixed', many: 'bugs fixed', tiers: [1, 5, 10, 25, 50, 100] },
   { id: 'qa', label: 'QA runs', one: 'QA run', many: 'QA runs', tiers: [5, 25, 50, 100] },
@@ -39,21 +43,27 @@ export const REWARD_FAMILIES = [
   { id: 'streak', label: 'Clean streak', one: 'clean delivery in a row', many: 'clean deliveries in a row', tiers: [3, 5, 10] },
   { id: 'ontime', label: 'On time', one: 'feature delivered on time', many: 'features delivered on time', tiers: [5, 10, 25] },
   { id: 'fastfix', label: 'Fast fixes', one: 'bug fixed within the hour', many: 'bugs fixed within the hour', tiers: [1, 5, 10] },
-  { id: 'commend', label: 'Commendations', one: 'epic delivered on or before its date', many: 'epics delivered on or before their date', tiers: [1, 2, 3, 4, 10] },
+  { id: 'commend', label: 'Commendations', one: 'epic delivered on or before its date', many: 'epics delivered on or before their date', tiers: [1, 2, 3, 4, 10, 25] },
   // NeonCore 2.0, "Keep the game": a completed briefing, a shipped MVP, QA passed on the first try.
   { id: 'briefing', label: 'Mission Briefings', one: 'briefing completed', many: 'briefings completed', tiers: [1, 3, 10] },
   { id: 'mvp', label: 'MVP shipped', one: 'MVP shipped', many: 'MVPs shipped', tiers: [1] },
   { id: 'firsttry', label: 'QA first try', one: 'epic passed QA on the first try', many: 'epics passed QA on the first try', tiers: [1, 5, 10] },
+  // Goals above projects: the rank moved from epics to goals, and epics got more medals of their own.
+  { id: 'epicstreak', label: 'Epic streak', one: 'epic on time in a row', many: 'epics on time in a row', tiers: [2, 3, 5] },
+  { id: 'epicqa', label: 'Epics through QA', one: 'epic passed its QA', many: 'epics passed their QA', tiers: [1, 5, 10, 25] },
+  { id: 'goal', label: 'Goals reached', one: 'goal reached', many: 'goals reached', tiers: [1, 2, 3, 4] },
 ] as const;
 export type RewardFamilyId = (typeof REWARD_FAMILIES)[number]['id'];
 export const FAST_FIX_MS = 60 * 60_000;
-/** The commendation medals, by tier: the first four come with a promotion, the fifth at ten. */
-export const COMMENDATION_NAMES = ["General's Star", "Commander's Cross", "Admiral's Anchor", 'Presidential Medal', 'Order of the Fleet'] as const;
+/** The commendation medals, by tier. They are medals for epics; they no longer promote (see RANKS). */
+export const COMMENDATION_NAMES = ["General's Star", "Commander's Cross", "Admiral's Anchor", 'Presidential Medal', 'Order of the Fleet', 'Legion of the Fleet'] as const;
 
 /**
- * THE CAPTAIN'S RANK. Every commendation — an epic delivered on or before its date — promotes the
- * project's captain one rank, up to the last. The rank is the project's own: it is counted from its
- * epics like every other reward, never set by hand, and a project that has earned none has a Captain.
+ * THE CAPTAIN'S RANK. Every GOAL REACHED — a goal the project served whose measure got to its target,
+ * by a check-in (lib/objectives.ts) — promotes the project's captain one rank, up to the last. Epics
+ * earn medals, not rank: a goal is what the executives agreed on, so a promotion is slow and means the
+ * number moved. The rank is counted from the records, never set by hand, and a project that has
+ * reached no goal has a Captain.
  */
 export const RANKS = [
   { id: 'captain', title: 'Captain' },
@@ -66,14 +76,16 @@ export type RankId = (typeof RANKS)[number]['id'];
 export interface ProjectRank {
   /** 0 = Captain. */
   index: number; id: RankId; title: string;
-  /** Epics delivered on or before their date. */
+  /** Goals the project served that were reached: what the rank is counted from. */
+  goals: number;
+  /** Epics delivered on or before their date (medals, not rank). */
   commendations: number;
-  /** The next rank and how many commendations it takes, or null at the top. */
+  /** The next rank and how many goals reached it takes, or null at the top. */
   next: { title: string; at: number } | null;
 }
-export function rankFor(commendations: number): ProjectRank {
-  const index = Math.min(Math.max(0, Math.floor(commendations)), RANKS.length - 1);
-  return { index, id: RANKS[index].id, title: RANKS[index].title, commendations, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null };
+export function rankFor(goals: number, commendations = 0): ProjectRank {
+  const index = Math.min(Math.max(0, Math.floor(goals)), RANKS.length - 1);
+  return { index, id: RANKS[index].id, title: RANKS[index].title, goals, commendations, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null };
 }
 
 export interface RewardFamily {
@@ -87,7 +99,7 @@ export interface ProjectRewards {
   projectId: string; name: string; color: string;
   families: RewardFamily[];
   earned: number; total: number;
-  /** The captain's rank, from the project's commendations (RANKS). */
+  /** The captain's rank, from the goals the project reached (RANKS). */
   rank: ProjectRank;
 }
 
@@ -146,6 +158,12 @@ export function rewardCounts(projectId: string, now = Date.now()): Record<Reward
     ? (db.prepare(`SELECT COUNT(*) AS n FROM epics e WHERE e.project_id = ? AND (
          SELECT r.status FROM epic_qa_runs r WHERE r.epic_id = e.id ORDER BY r.started_at, r.rowid LIMIT 1) = 'passed'`).get(projectId) as { n: number }).n : 0;
 
+  // Epics on time in a row, in the order they were delivered.
+  let epicstreak = 0; let epicRun = 0;
+  for (const e of chart.epics.filter((x) => x.deliveredAt).sort((a, b) => (a.deliveredAt ?? '').localeCompare(b.deliveredAt ?? '') || a.id.localeCompare(b.id))) {
+    epicRun = e.onTime ? epicRun + 1 : 0; epicstreak = Math.max(epicstreak, epicRun);
+  }
+
   return {
     features: delivered.length,
     releases,
@@ -157,6 +175,9 @@ export function rewardCounts(projectId: string, now = Date.now()): Record<Reward
     fastfix,
     commend: chart.epics.filter((e) => e.onTime).length,
     briefing, mvp, firsttry,
+    epicstreak,
+    epicqa: chart.epics.filter((e) => e.qa === 'passed').length,
+    goal: objectivesReachedForProject(projectId),
   };
 }
 
@@ -180,7 +201,7 @@ export function projectRewards(projectId: string, now = Date.now()): ProjectRewa
     projectId: project.id, name: project.name, color: project.color, families,
     earned: families.reduce((n, f) => n + f.tiers.filter((t) => t.earned).length, 0),
     total: families.reduce((n, f) => n + f.tiers.length, 0),
-    rank: rankFor(counts.commend),
+    rank: rankFor(counts.goal, counts.commend),
   };
 }
 
@@ -215,8 +236,8 @@ export function worldProgress(now = Date.now()): { totals: Record<RewardFamilyId
   for (const p of db.prepare('SELECT id FROM projects').all() as { id: string }[]) {
     const c = rewardCounts(p.id, now);
     if (!c) continue;
-    // Across projects a count adds up — except the streak, which is the best any one project has.
-    for (const f of REWARD_FAMILIES) totals[f.id] = f.id === 'streak' ? Math.max(totals[f.id], c[f.id]) : totals[f.id] + c[f.id];
+    // Across projects a count adds up — except the streaks, which are the best any one project has.
+    for (const f of REWARD_FAMILIES) totals[f.id] = f.id === 'streak' || f.id === 'epicstreak' ? Math.max(totals[f.id], c[f.id]) : totals[f.id] + c[f.id];
   }
   const maps = NEW_MAPS.map((m) => {
     const requirements: MapRequirement[] = (Object.entries(m.requires) as [RewardFamilyId, number][]).map(([family, target]) => {

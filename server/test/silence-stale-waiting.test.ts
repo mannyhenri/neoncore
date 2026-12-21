@@ -31,6 +31,7 @@ import { qaRequestWentSilent, sweepQaRequests, setQaSender, requestsOf } from '.
 import { triageRequestWentSilent } from '../src/lib/triage/dispatch.ts';
 import { designRequestWentSilent } from '../src/lib/design-request.ts';
 import { testerRequestWentSilent } from '../src/lib/tester/classify.ts';
+import { cartridgeWentSilent } from '../src/lib/request-silence.ts';
 import { createTarget, createTest, getRun, resultsOf } from '../src/lib/qa/store.ts';
 import { startRun, submitQaResult, qaSettled } from '../src/lib/qa/engine.ts';
 import { setQaRunner } from '../src/lib/qa/runner.ts';
@@ -58,6 +59,7 @@ const RULES: Record<string, Probe> = {
   triageRequestWentSilent: (a, d, now) => triageRequestWentSilent(asReq(a, d), now),
   designRequestWentSilent: (a, d, now) => designRequestWentSilent(asReq(a, d), now),
   testerRequestWentSilent: (a, d, now) => testerRequestWentSilent(asReq(a, d), now),
+  cartridgeWentSilent: (a, d, now) => cartridgeWentSilent(a, d, now),
 };
 
 function rulesInTheCode(): string[] {

@@ -68,8 +68,8 @@ export function ProjectRewards({ project, version = 0 }: { project: Pick<Project
                     </span>
                   ))}
                 </div>
-                {/* The commendations promote the captain: his ladder, the current rank lit. */}
-                {f.id === 'commend' && rewards.rank && <div className="mt-2"><RankLadder rank={rewards.rank} /></div>}
+                {/* Goals reached promote the captain: his ladder, the current rank lit. */}
+                {f.id === 'goal' && rewards.rank && <div className="mt-2"><RankLadder rank={rewards.rank} /></div>}
                 <div role="progressbar" aria-label={`${f.label}: progress to the next medal`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
                   className="mt-2 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                   <span className="block h-full bg-neon-400 transition-[width] duration-500" style={{ width: `${pct}%` }} />

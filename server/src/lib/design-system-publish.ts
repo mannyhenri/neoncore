@@ -60,22 +60,59 @@ export function finalizeProject(projectId: string, now = new Date().toISOString(
   return keepServerPart(projectId, { system }, now);
 }
 
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe', timeout: 60_000 }).trim();
-const firstLine = (e: unknown) => {
+export const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe', timeout: 60_000 }).trim();
+export const firstLine = (e: unknown) => {
   const err = e as { stderr?: string | Buffer; message?: string };
   const text = String(err.stderr || err.message || e).trim().split('\n').filter(Boolean);
   // git says the useful thing last ("! [rejected] …", "fatal: …").
   return (text.find((l) => /fatal:|error:|rejected|denied/i.test(l)) ?? text[text.length - 1] ?? 'git failed').slice(0, 300);
 };
 
+/** Why nothing can be committed in this folder ('' when it is a git repository of its own, on this machine). */
+export function repoProblem(repoPath: string): string {
+  if (!repoPath || !fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) return 'This folder is not on this machine';
+  let top = '';
+  try { top = git(repoPath, 'rev-parse', '--show-toplevel'); } catch { return 'Not a git repository'; }
+  if (fs.realpathSync(top) !== fs.realpathSync(repoPath)) return 'This folder is inside another repository, not a repository itself';
+  return '';
+}
+
+/**
+ * ONE commit of exactly `paths`, on the branch that is checked out, pushed to its upstream (never
+ * forced). Whatever else is modified or staged in the repo stays as it was. Throws when git does.
+ */
+export function commitAndPush(repoPath: string, paths: string[], subject: string, body: string): Omit<RepoResult, 'repoPath'> {
+  const res = { status: 'failed' as RepoResult['status'], detail: '', branch: '', commit: '' };
+  try { res.branch = git(repoPath, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch { res.branch = ''; }
+  git(repoPath, 'add', '--', ...paths);
+  let changed = true;
+  try { git(repoPath, 'diff', '--cached', '--quiet', '--', ...paths); changed = false; } catch { changed = true; }
+  // `-- paths` commits these paths only: anything else that was staged stays staged, uncommitted.
+  if (changed) git(repoPath, 'commit', '-m', subject, '-m', body, '--', ...paths);
+  try { res.commit = git(repoPath, 'rev-parse', '--short', 'HEAD'); } catch { res.commit = ''; }
+
+  let upstream = '';
+  try { upstream = git(repoPath, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'); } catch { upstream = ''; }
+  if (!upstream) {
+    return { ...res, status: changed ? 'committed' : 'unchanged', detail: changed ? `Committed on ${res.branch || 'the current branch'}; it has no upstream, so nothing was pushed` : 'Already up to date (this branch has no upstream)' };
+  }
+  let ahead = 0;
+  try { ahead = Number(git(repoPath, 'rev-list', '--count', `${upstream}..HEAD`)) || 0; } catch { ahead = changed ? 1 : 0; }
+  if (!changed && ahead === 0) return { ...res, status: 'unchanged', detail: `Already up to date on ${upstream}` };
+  try {
+    git(repoPath, 'push');
+    return { ...res, status: 'pushed', detail: `${changed ? 'Committed and pushed' : 'Pushed'} to ${upstream}` };
+  } catch (e) {
+    return { ...res, status: changed ? 'committed' : 'failed', detail: `${changed ? 'Committed, but the push' : 'The push'} was refused: ${firstLine(e)}` };
+  }
+}
+
 /** Put the system in one repo: write, commit exactly those files, push. Never throws. */
 export function publishToRepo(repoPath: string, spec: DesignSystemSpec): RepoResult {
   const res: RepoResult = { repoPath, status: 'failed', detail: '', branch: '', commit: '' };
   try {
-    if (!fs.existsSync(repoPath) || !fs.statSync(repoPath).isDirectory()) return { ...res, detail: 'This folder is not on this machine' };
-    let top = '';
-    try { top = git(repoPath, 'rev-parse', '--show-toplevel'); } catch { return { ...res, detail: 'Not a git repository' }; }
-    if (fs.realpathSync(top) !== fs.realpathSync(repoPath)) return { ...res, detail: 'This folder is inside another repository, not a repository itself' };
+    const problem = repoProblem(repoPath);
+    if (problem) return { ...res, detail: problem };
 
     const paths: string[] = [];
     for (const f of filesOf(spec)) {
@@ -94,31 +131,7 @@ export function publishToRepo(repoPath: string, spec: DesignSystemSpec): RepoRes
       if (after !== before) fs.writeFileSync(abs, after);
       paths.push(name);
     }
-
-    try { res.branch = git(repoPath, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch { res.branch = ''; }
-    git(repoPath, 'add', '--', ...paths);
-    let changed = true;
-    try { git(repoPath, 'diff', '--cached', '--quiet', '--', ...paths); changed = false; } catch { changed = true; }
-    if (changed) {
-      // `-- paths` commits these paths only: anything else that was staged stays staged, uncommitted.
-      git(repoPath, 'commit', '-m', `chore(design-system): ${spec.name} v${spec.version}`, '-m', 'Generated by NeonCore from the project\'s design system. Do not edit design-system/ by hand.', '--', ...paths);
-    }
-    try { res.commit = git(repoPath, 'rev-parse', '--short', 'HEAD'); } catch { res.commit = ''; }
-
-    let upstream = '';
-    try { upstream = git(repoPath, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'); } catch { upstream = ''; }
-    if (!upstream) {
-      return { ...res, status: changed ? 'committed' : 'unchanged', detail: changed ? `Committed on ${res.branch || 'the current branch'}; it has no upstream, so nothing was pushed` : 'Already up to date (this branch has no upstream)' };
-    }
-    let ahead = 0;
-    try { ahead = Number(git(repoPath, 'rev-list', '--count', `${upstream}..HEAD`)) || 0; } catch { ahead = changed ? 1 : 0; }
-    if (!changed && ahead === 0) return { ...res, status: 'unchanged', detail: `Already up to date on ${upstream}` };
-    try {
-      git(repoPath, 'push');
-      return { ...res, status: 'pushed', detail: `${changed ? 'Committed and pushed' : 'Pushed'} to ${upstream}` };
-    } catch (e) {
-      return { ...res, status: changed ? 'committed' : 'failed', detail: `${changed ? 'Committed, but the push' : 'The push'} was refused: ${firstLine(e)}` };
-    }
+    return { repoPath, ...commitAndPush(repoPath, paths, `chore(design-system): ${spec.name} v${spec.version}`, 'Generated by NeonCore from the project\'s design system. Do not edit design-system/ by hand.') };
   } catch (e) {
     return { ...res, detail: firstLine(e) };
   }

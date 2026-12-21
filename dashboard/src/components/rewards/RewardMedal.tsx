@@ -42,6 +42,12 @@ export const REWARD_ICONS: Record<RewardFamilyId, string> = {
   mvp: 'M12 3c3 2.2 4.5 5.5 4.5 9l-2 3h-5l-2-3c0-3.5 1.5-6.8 4.5-9zM9.5 15l-2 3.5M14.5 15l2 3.5M12 15v5M3 21h18M12 8.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3z',
   // A bullseye hit dead centre: QA passed on the first try.
   firsttry: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 7a5 5 0 110 10 5 5 0 010-10zM12 11a1 1 0 110 2 1 1 0 010-2zM16 8l4-4M18 4h2v2',
+  // Three peaks in a row: epics delivered on time, one after the other.
+  epicstreak: 'M2 19l4.5-8 3 5 3-9 3 9 3-5L22 19H2zM12 7V3l3 1.2L12 5.4',
+  // A peak under a shield's tick: an epic through its QA.
+  epicqa: 'M3 20l6-9 3.5 5L15 12l6 8H3zM12 2.5l4 1.6v2.6c0 2.2-1.6 3.9-4 4.8-2.4-.9-4-2.6-4-4.8V4.1l4-1.6zM10.3 6.6l1.3 1.3 2.2-2.4',
+  // The target, hit, with a flag planted: a goal reached.
+  goal: 'M12 4a8.5 8.5 0 108.5 8.5M12 8.5a4 4 0 104 4M12 12.5l8-8M17 3.5h3.5V7',
 };
 
 export function RewardMedal({ family, tier, threshold, earned, label, size = 44 }: {

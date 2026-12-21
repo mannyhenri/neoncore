@@ -20,6 +20,7 @@ const aside = SRC.slice(SRC.indexOf('<aside'), SRC.indexOf('</aside>'));
 
 /** What renders each view's working surface inside <main>. */
 const SURFACE: Record<(typeof VIEWS)[number], RegExp> = {
+  goals: /<GoalsWorkspace/,
   projects: /<ProjectsWorkspace/,
   agents: /<WorldScene/,
   workflows: /<WorkflowPanel/,
@@ -32,7 +33,7 @@ const SURFACE: Record<(typeof VIEWS)[number], RegExp> = {
 
 describe('the view registry', () => {
   it('has exactly the V3 views and QA, Triage, Workflows among them', () => {
-    expect([...VIEWS]).toEqual(['projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage']);
+    expect([...VIEWS]).toEqual(['goals', 'projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage']);
     expect(Object.keys(SURFACE).sort()).toEqual([...VIEWS].sort());
   });
 

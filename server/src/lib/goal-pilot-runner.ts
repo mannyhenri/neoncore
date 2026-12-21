@@ -28,6 +28,7 @@
  * scoping, this stage's focus, and what the earlier stages produced — is the run's launch
  * context, which the workflow's first step receives (lib/workflow-context.ts).
  */
+import { branchAge, type BranchAge } from './branch-age.js';
 import { pilotEventKind } from './notification-kind.js';
 import path from 'path';
 import { randomUUID } from 'crypto';
@@ -1260,6 +1261,8 @@ export interface StageView extends PilotStage {
 
 export interface PilotView extends GoalPilot {
   goalName: string;
+  /** How long the feature's own branch has been open, and whether that is too long (lib/branch-age.ts). Null with no open branch. */
+  branchAge: BranchAge | null;
   /** The process it runs (lib/feature-tiers.ts): its size, the tier it runs now, and what that tier does. */
   process: { size: string; tier: string; summary: string };
   /** The project the feature belongs to ('' for an old-style goal). */
@@ -1306,6 +1309,7 @@ export function pilotView(pilot: GoalPilot): PilotView {
   return {
     ...pilot,
     goalName: g?.name ?? '',
+    branchAge: branchAge(pilot),
     projectId: g?.project_id ?? '',
     projectName: g?.project_name ?? '',
     plannerName: agentName(pilot.plannerAgentId),

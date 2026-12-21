@@ -17,6 +17,8 @@ import { ProjectsProvider, ProjectPicker, ProjectsWorkspace } from './components
 import { BridgeCaptain, BridgeGauges } from './world/bridge/Bridge';
 import { EngineerPost, FlowGauges, CorePost, TokenGauges, QuartermasterPost, TaskGauges, deckProps, isDeckView } from './world/bridge/Decks';
 import { isProjectsHash } from './lib/projectSelection';
+import { isGoalsHash } from './lib/goalsSelection';
+import { GoalsWorkspace } from './components/goals/GoalsWorkspace';
 import { TasksPage } from './components/TasksPage';
 import { GuideModal } from './components/GuideModal';
 import { ServerPicker } from './components/ServerPicker';
@@ -30,7 +32,7 @@ import type { AgentType, Activity, VirtualCartridge } from './types';
 import { IS_DEMO } from './lib/api';
 import { setDemoEnabled, resetDemoData } from './lib/demoMode';
 import { WorldScene } from './world/WorldScene';
-import { VIEW_TITLE, AGENTS_LAYOUTS, readAgentsLayout, writeAgentsLayout } from './lib/views';
+import { VIEW_TITLE, VIEWS, OPEN_VIEW_EVENT, AGENTS_LAYOUTS, readAgentsLayout, writeAgentsLayout } from './lib/views';
 import type { View, AgentsLayout } from './lib/views';
 
 /** One entry of the left view bar (Projects · Agents · Workflows · Tasks · Tokens). */
@@ -121,17 +123,21 @@ export default function App() {
      addressing the view that renders it is only half a link: `#goal/<id>` in a fresh tab
      otherwise opens Agents with the goal selected in a pane nobody is showing. */
   const [activeView, setActiveView] = useState<View>(
-    () => (typeof window !== 'undefined' && isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
+    () => (typeof window === 'undefined' ? 'agents' : isGoalsHash(window.location.hash) ? 'goals' : isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
   );
 
   // The same link, followed while the app is already open, arrives as hashchange instead of
   // a load — so the view has to move here too, or a notification click silently does nothing.
   useEffect(() => {
     const onHash = () => {
-      if (isProjectsHash(window.location.hash)) setActiveView('projects');
+      if (isGoalsHash(window.location.hash)) setActiveView('goals');
+      else if (isProjectsHash(window.location.hash)) setActiveView('projects');
     };
+    // A screen that opens another (a project's Prove stage opening QA): lib/views.ts openView.
+    const onOpen = (e: Event) => { const v = (e as CustomEvent<View>).detail; if ((VIEWS as readonly string[]).includes(v)) setActiveView(v); };
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    window.addEventListener(OPEN_VIEW_EVENT, onOpen);
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener(OPEN_VIEW_EVENT, onOpen); };
   }, []);
   // V3: the Agents screen is a scene by default. The list of cartridge cards is still one
   // click away (and remembered), because a scene is the wrong tool when you need to read
@@ -185,12 +191,16 @@ export default function App() {
   return (
     <div className="min-h-full text-gray-100 bg-ink flex flex-col md:flex-row">
       {/* THE VIEW BAR. Night Glass moves navigation out of the top bar into a slim left bar
-          (a bottom tab bar below md), Projects first, then Agents (still the default view).
+          (a bottom tab bar below md), Goals first, then Projects, then Agents (still the default view).
           Guide and Settings are chrome, so they sit at the bar's foot. */}
       <nav
         aria-label="Views"
         className="order-last md:order-first fixed md:sticky bottom-0 md:top-0 inset-x-0 md:inset-x-auto z-hud md:h-screen md:w-[76px] flex-shrink-0 flex md:flex-col items-center justify-around md:justify-start gap-2 px-2 py-2 md:py-[18px] border-t md:border-t-0 md:border-r border-white/[0.08] bg-gray-950"
       >
+        <NavItem active={activeView === 'goals'} onClick={() => setActiveView('goals')} label="Goals">
+          {/* A destination with its course ring: what the executives agreed on, above the projects that serve it. */}
+          <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></svg>
+        </NavItem>
         <NavItem active={activeView === 'projects'} onClick={() => setActiveView('projects')} label="Projects">
           <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
         </NavItem>
@@ -287,7 +297,10 @@ export default function App() {
         style={isDeckView(activeView) ? deckProps(activeView).style : undefined}
       >
         <main className="space-y-5 min-w-0">
-          {activeView === 'projects' ? (
+          {activeView === 'goals' ? (
+            /* Goals: what the executives agreed on, above the projects that serve them (components/goals). */
+            <GoalsWorkspace agents={agents} />
+          ) : activeView === 'projects' ? (
             <>
               {/* The Projects bridge: the captain stands at the left, full size, across the picker's
                   bar and the head of the project's page — which both move over to make room for him

@@ -21,7 +21,9 @@ import { deleteProjectCascade } from '../lib/project-delete.js';
 import { cleanQaCommand } from '../lib/qa/epic-qa-store.js';
 import { ensureQaTarget } from '../lib/qa/target-setup.js';
 import '../lib/roadmap.js';   // its migrations add projects.qa_command
-import { checkSettings, saveCheckSettings, SUGGESTED_IGNORE, SUITE_TIMEOUT_DEFAULT_MS } from '../lib/project-checks.js';
+import {
+  checkSettings, saveCheckSettings, SECURITY_CHECKS, SECURITY_CHECK_EXAMPLE, SECURITY_CHECK_LABEL, SUGGESTED_IGNORE, SUITE_TIMEOUT_DEFAULT_MS,
+} from '../lib/project-checks.js';
 import { RUN_TIMEOUT_MAX_MS } from '../lib/repo-access.js';
 import { syncPlan, planSyncStatus } from '../lib/plan-sync.js';
 import { documentText, DocumentError } from '../lib/document-text.js';
@@ -495,7 +497,7 @@ router.post('/:id/imports', (req, res) => {
   res.status(202).json({ import: getImport(imp.id), queued: false });
 });
 
-// ─── Check settings: test commands per repo, the ignore list, the suite timeout ───
+// ─── Check settings: test and security commands per repo, the ignore list, the suite timeout ───
 // (lib/project-checks.ts). Nothing here is filled in for the person: the ignore list is empty
 // until they add to it, and `suggestedIgnore` is only what the screen offers.
 const checksPayload = (projectId: string) => {
@@ -506,7 +508,9 @@ const checksPayload = (projectId: string) => {
     settings,
     suggestedIgnore: SUGGESTED_IGNORE.filter((s) => !settings.ignore.includes(s)),
     // Repos the screen can offer a row for: the project's own, its cartridges', and any already configured.
-    knownRepos: [...new Set([p?.primary_repo ?? '', ...cartridgeRepos, ...Object.keys(settings.repos)].filter(Boolean))],
+    knownRepos: [...new Set([p?.primary_repo ?? '', ...cartridgeRepos, ...Object.keys(settings.repos), ...Object.keys(settings.security)].filter(Boolean))],
+    // The security checks a repo can be given a command for — the screen draws one field per entry.
+    securityChecks: SECURITY_CHECKS.map((id) => ({ id, label: SECURITY_CHECK_LABEL[id], example: SECURITY_CHECK_EXAMPLE[id] })),
     suiteTimeoutDefaultMs: SUITE_TIMEOUT_DEFAULT_MS,
     suiteTimeoutMaxMs: RUN_TIMEOUT_MAX_MS,
   };
@@ -526,7 +530,10 @@ router.put('/:id/checks', (req, res) => {
   if (b.repos !== undefined && (!b.repos || typeof b.repos !== 'object' || Array.isArray(b.repos))) {
     return res.status(400).json({ error: 'repos must be an object of { "<repo path>": { testCommand, deltaTestCommand } }' });
   }
-  saveCheckSettings(req.params.id, { repos: b.repos, ignore: b.ignore, addIgnore: b.addIgnore, suiteTimeoutMs: b.suiteTimeoutMs, sameEngineAutoLock: b.sameEngineAutoLock });
+  if (b.security !== undefined && (!b.security || typeof b.security !== 'object' || Array.isArray(b.security))) {
+    return res.status(400).json({ error: `security must be an object of { "<repo path>": { ${SECURITY_CHECKS.join(', ')} } }` });
+  }
+  saveCheckSettings(req.params.id, { repos: b.repos, security: b.security, ignore: b.ignore, addIgnore: b.addIgnore, suiteTimeoutMs: b.suiteTimeoutMs, sameEngineAutoLock: b.sameEngineAutoLock });
   res.json(checksPayload(req.params.id));
 });
 

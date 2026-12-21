@@ -465,6 +465,44 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       },
     },
     {
+      name: 'neoncore_submit_goal_sheet',
+      description:
+        'Answer a NeonCore goal briefing request you were given (its header reads "[NeonCore goal briefing request …]"): an interview with the executives that turns what they want into ONE goal with a measure. Submit EITHER the next round of questions — questions:[{id, topic:"outcome|why-now|measure|baseline|target|date|owner|non-goals", text, why, suggested:"<your best answer>"}], at most 5, none already asked — OR the goal sheet: sheet:{name, why, measure, unit, startValue, targetValue, targetDate:"YYYY-MM-DD", owner, doc:"<Markdown>"}. A sheet needs a name, a measure and a target value. When the request says to write the sheet now, only the sheet is accepted. Add message:"<one line to the room>". Change nothing in any repo. If rejected, the reply says why — fix it and submit again.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'The request id from the header of the request you were given' },
+          result: {
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+              questions: { type: 'array', items: { type: 'object', properties: {
+                id: { type: 'string' }, topic: { type: 'string' }, text: { type: 'string' }, why: { type: 'string' }, suggested: { type: 'string' },
+              }, required: ['text'] } },
+              sheet: { type: 'object', properties: {
+                name: { type: 'string' }, why: { type: 'string' }, measure: { type: 'string' }, unit: { type: 'string' },
+                startValue: { type: 'number' }, targetValue: { type: 'number' }, targetDate: { type: 'string' }, owner: { type: 'string' }, doc: { type: 'string' },
+              } },
+            },
+          },
+        },
+        required: ['requestId', 'result'],
+      },
+    },
+    {
+      name: 'neoncore_submit_scout_report',
+      description:
+        'File a NeonCore scout report you were asked for (its header reads "[NeonCore scout report request …]"): research on the market or the competition for one goal. Submit result:{message, summary, findings:[{title, detail, source:"<the web address you read it at>", readOn:"YYYY-MM-DD"}], contacts:[{name, class:"direct|adjacent|substitute", strongAt, gap, price, source, readOn}] (competition reports), recommendation}. Every finding and contact carries the source you actually read and the date; one without a source is kept and marked UNVERIFIED, so never invent a source. Change nothing in any repo. If rejected, the reply says why — fix it and submit again.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'The request id from the header of the request you were given' },
+          result: { type: 'object', description: 'The report: message, summary, findings, contacts (competition), recommendation' },
+        },
+        required: ['requestId', 'result'],
+      },
+    },
+    {
       name: 'neoncore_submit_mockup',
       description:
         'Answer a NeonCore mockup request you were given (its header reads "[NeonCore mockup request …]"): a mockup of ONE feature, drawn before it is built, on the project\'s design system (its CSS is in the request). Submit {html:"<ONE self-contained HTML page: every screen and state the feature adds, labelled; inline <style> only, NO <script>, nothing external>", pagePath:"<the app path where it will live, e.g. /settings/export, or \'\'>", canvasUrl:"<https link to a Claude design artifact if you published one, or \'\'>", notes:"<one or two lines for the person>"}. The person approves it and the build agents build to it. Change nothing in the repo. If rejected, the reply says why — fix it and submit again.',
@@ -914,6 +952,32 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     } catch (err) {
       log(`submit_briefing rejected: ${err}`);
       return text(`Mission briefing ${requestId} was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_submit_goal_sheet') {
+    const { requestId, result } = args as { requestId?: string; result?: unknown };
+    if (!requestId) return text('ERROR: requestId is required.');
+    try {
+      const out = await post(`/api/objectives/briefings/${requestId}/submit`, { result }) as { status?: string; questions?: number };
+      return text(out?.status === 'sheet'
+        ? `Goal briefing ${requestId}: the goal sheet was accepted — the room reviews it next.`
+        : `Goal briefing ${requestId}: ${out?.questions ?? 0} question(s) accepted — the room answers them next.`);
+    } catch (err) {
+      log(`submit_goal_sheet rejected: ${err}`);
+      return text(`Goal briefing ${requestId} was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_submit_scout_report') {
+    const { requestId, result } = args as { requestId?: string; result?: unknown };
+    if (!requestId) return text('ERROR: requestId is required.');
+    try {
+      await post(`/api/objectives/reports/${requestId}/submit`, { result });
+      return text(`Scout report ${requestId}: filed — the person reads it next.`);
+    } catch (err) {
+      log(`submit_scout_report rejected: ${err}`);
+      return text(`Scout report ${requestId} was NOT filed. ${err}`);
     }
   }
 

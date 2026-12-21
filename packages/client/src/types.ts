@@ -156,11 +156,18 @@ export interface ActiveFeature {
   /** For a feature on its own branch: each worktree and the repo it is a worktree of. */
   worktrees: { worktreePath: string; repoPath: string }[];
   branch: string;
+  /** How long its own branch has been open. Null with no open branch. */
+  branchAge?: BranchAge | null;
 }
+
+/** How long a feature's own branch has been open (server lib/branch-age.ts). `old` = at or past `limitDays`. */
+export interface BranchAge { branch: string; openedAt: string; days: number; old: boolean; limitDays: number }
 
 /** A feature that runs on its own branch (server lib/feature-workspace.ts). */
 export interface FeatureWorkspace {
   branch: string;
+  /** When the branch was cut. Absent on one cut before this was recorded. */
+  createdAt?: string;
   repos: {
     repoPath: string;
     worktreePath: string;
@@ -730,6 +737,8 @@ export interface GoalPilot {
   id: string;
   goalId: string;
   goalName: string;
+  /** How long the feature's own branch has been open. Null with no open branch. */
+  branchAge?: BranchAge | null;
   /** The process it runs: its size, the tier it runs now (raised by a failed check), and what that tier does. */
   process?: { size: string; tier: string; summary: string };
   /** 'fast' or 'pipeline' (server lib/goal-pilot.ts laneOf). On the fast lane a size's process does not run. */
@@ -944,6 +953,19 @@ export interface PortfolioSummary {
   fraction: number | null;
   byCategory: CategorySpend[];
 }
+
+// ── Project setup: one readiness list (server lib/project-readiness.ts) ───────
+export type ReadinessStage = 'goal' | 'plan' | 'design' | 'build' | 'prove' | 'testers' | 'release' | 'measure';
+export interface ReadinessItem {
+  key: string; label: string; ready: boolean;
+  /** What is set, or what is missing. */
+  detail: string;
+  /** The stage that cannot be done properly while this is missing. */
+  blocks: ReadinessStage;
+  /** What to do about it, in one line. */
+  hint: string;
+}
+export interface ProjectReadiness { projectId: string; items: ReadinessItem[]; ready: number; total: number }
 
 export interface Project {
   /** When it was archived ('' = in use): off the map and the lists until restored. */
@@ -1665,15 +1687,15 @@ export interface DesignPublished { version: number; at: string; repos: DesignRep
 
 
 /** Project rewards (server lib/project-rewards.ts): thresholds a project's own counts have passed. */
-export type RewardFamilyId = 'features' | 'epics' | 'releases' | 'bugs' | 'qa' | 'clean' | 'streak' | 'ontime' | 'fastfix' | 'commend' | 'briefing' | 'mvp' | 'firsttry';
+export type RewardFamilyId = 'features' | 'epics' | 'releases' | 'bugs' | 'qa' | 'clean' | 'streak' | 'ontime' | 'fastfix' | 'commend' | 'briefing' | 'mvp' | 'firsttry' | 'epicstreak' | 'epicqa' | 'goal';
 export interface RewardFamily {
   id: RewardFamilyId; label: string; count: number;
   tiers: { threshold: number; earned: boolean; label: string; /** A medal with a name of its own (commendations). */ name?: string }[];
   /** The next threshold to reach, or null when every tier is earned. */
   next: number | null;
 }
-/** The captain's rank: one promotion per commendation — an epic delivered on or before its date (server RANKS). */
-export interface ProjectRank { index: number; id: string; title: string; commendations: number; next: { title: string; at: number } | null }
+/** The captain's rank: one promotion per GOAL the project reached (server RANKS). Epics on time earn medals, not rank. */
+export interface ProjectRank { index: number; id: string; title: string; /** Goals reached. */ goals: number; commendations: number; next: { title: string; at: number } | null }
 export interface ProjectRewards { projectId: string; name: string; color: string; families: RewardFamily[]; earned: number; total: number; rank?: ProjectRank }
 /** A new map the whole outfit can unlock (server lib/project-rewards.ts worldProgress). */
 export interface MapRequirement { family: RewardFamilyId; label: string; count: number; target: number; met: boolean }
@@ -1692,9 +1714,13 @@ export interface ThemesList { active: string; activeBase: string; builtIn: { id:
 /** Something waiting on the person right now (server lib/needs-you.ts). Gone when its state changes. */
 export type NeedsYouKind =
   | 'questions' | 'plan' | 'start' | 'tests' | 'checklist' | 'cartridge' | 'stopped'
-  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'qa-failed'
+  | 'run' | 'mark-done' | 'merge-blocked' | 'merge-yourself' | 'tester-failed' | 'qa-failed'
+  /** The feature's own branch has been open too long (server lib/branch-age.ts). */
+  | 'branch-old'
   /** The tester loop: feedback that could not be sorted, a tester's question, a tester's reply. */
-  | 'feedback';
+  | 'feedback'
+  /** A goal: a release shipped and its measure was not read since, or it was read and had not moved. */
+  | 'measure-checkin' | 'measure-flat';
 export interface NeedsYouItem {
   key: string;
   kind: NeedsYouKind;
@@ -1705,6 +1731,75 @@ export interface NeedsYouItem {
   goalId: string;
   pilotId: string;
   workflowId: string;
+  /** The goal (an objective) a measure item is about. */
+  objectiveId?: string;
+}
+
+// ── Goals above projects (server lib/objectives.ts; a goal of this kind is an `objective` in the code) ──
+export type ObjectiveStatus = 'active' | 'reached' | 'dropped';
+export type ObjectiveMoving = 'up' | 'flat' | 'down' | 'unknown';
+export type ScoutKind = 'market' | 'competition';
+export interface ObjectiveRecommendation { id: string; text: string; reportId: string; kind: ScoutKind; addedAt: string }
+export interface Objective {
+  id: string; name: string; why: string; measure: string; unit: string;
+  startValue: number | null; targetValue: number | null; currentValue: number | null;
+  targetDate: string; owner: string; status: ObjectiveStatus; doc: string;
+  recommendations: ObjectiveRecommendation[]; measureCommand: string; createdAt: string; updatedAt: string;
+}
+export interface ObjectiveCard extends Objective {
+  moving: ObjectiveMoving; progressPct: number | null; projects: number; daysLeft: number | null; late: boolean;
+  lastCheckinAt: string; needs: number; reports: number;
+  projectList: { id: string; name: string; color: string }[];
+  features: { total: number; delivered: number; underWay: number };
+  costUsd: number;
+}
+export interface ObjectiveCheckIn { id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command'; release: string; at: string }
+export interface ObjectiveSheet {
+  name: string; why: string; measure: string; unit: string;
+  startValue: number | null; targetValue: number | null; targetDate: string; owner: string; doc: string;
+}
+/** `researching`: round 1 (the outcome) is answered and the scouts are out; the next round waits for them. */
+export type ObjectiveBriefingStatus = 'asking' | 'researching' | 'answering' | 'sheet' | 'committed' | 'failed' | 'cancelled';
+export interface ObjectiveQuestion { id: string; topic: string; text: string; why: string; suggested: string }
+export interface ObjectiveBriefing {
+  id: string; objectiveId: string; agentId: string; idea: string; status: ObjectiveBriefingStatus;
+  rounds: { questions: ObjectiveQuestion[]; answers: Record<string, { value: string; delegated: boolean }> }[];
+  sheet: ObjectiveSheet | null; message: string; writeNow: boolean; error: string; createdAt: string; updatedAt: string;
+}
+export interface ScoutFinding { value: string; text: string; source: string; readOn: string; verified: boolean }
+export interface ScoutContact { name: string; class: 'direct' | 'adjacent' | 'substitute' | 'other'; strongAt: string; gap: string; price: string; source: string; readOn: string; verified: boolean }
+export interface ScoutBody {
+  summary: string; sectorSize: ScoutFinding | null; growth: ScoutFinding | null;
+  signals: ScoutFinding[]; hazards: ScoutFinding[]; openLanes: ScoutFinding[];
+  contacts: ScoutContact[]; openLane: string; recommendation: string; sourced: { with: number; total: number };
+}
+export interface ScoutReport {
+  id: string; objectiveId: string; briefingId: string; kind: ScoutKind; agentId: string; status: 'researching' | 'ready' | 'failed';
+  message: string; report: ScoutBody | null; error: string; createdAt: string; updatedAt: string;
+}
+export interface ObjectivePageProject {
+  id: string; name: string; color: string; scope: 'all' | 'chosen';
+  epics: { id: string; name: string; serves: boolean; done: number; total: number }[];
+  features: { total: number; planned: number; underWay: number; delivered: number; late: number };
+  costUsd: number;
+}
+export interface ObjectivePage {
+  objective: Objective;
+  projects: ObjectivePageProject[];
+  totals: { features: number; planned: number; underWay: number; delivered: number; late: number; costUsd: number };
+  date: { targetDate: string; daysLeft: number | null; late: boolean };
+  measure: { name: string; unit: string; start: number | null; target: number | null; now: number | null; progressPct: number | null; moving: ObjectiveMoving; checkins: ObjectiveCheckIn[] };
+  reports: ScoutReport[];
+  briefing: ObjectiveBriefing | null;
+  needs: NeedsYouItem[];
+}
+/** Which goal a project serves, epic by epic and feature by feature. */
+export interface ObjectiveServing {
+  objective: Pick<Objective, 'id' | 'name' | 'measure' | 'unit' | 'startValue' | 'targetValue' | 'currentValue' | 'targetDate' | 'status'> | null;
+  scope: 'all' | 'chosen';
+  epics: Record<string, boolean>;
+  features: Record<string, boolean>;
+  mvp: { total: number; serving: number };
 }
 
 // ── Epic QA for any project (server lib/qa/epic-acceptance.ts, epic-qa-store.ts) ──
@@ -1790,6 +1885,28 @@ export interface MockupSummary {
   createdAt: string; completedAt: string; decidedAt: string; hasHtml: boolean;
 }
 export interface Mockup extends Omit<MockupSummary, 'hasHtml'> { html: string }
+
+// ── The Design stage as one set: the app's screens, the design system, the architecture ──
+export interface DesignFeature { goalId: string; name: string; slug: string; area: string; imported: boolean; mockup: MockupSummary | null }
+export interface DesignRepo { repoPath: string; state: 'current' | 'behind' | 'none' | 'unavailable'; detail: string }
+/** The items of the Design stage a page made elsewhere can be loaded into. */
+export type DesignLoadTarget = 'app' | 'system' | 'architecture' | 'feature';
+/** A page made outside NeonCore and loaded into the app or the design system (without its content). */
+export interface DesignPage { id: string; projectId: string; part: 'app' | 'system'; name: string; slug: string; source: string; size: number; createdAt: string }
+export interface DesignAssets {
+  projectId: string;
+  features: DesignFeature[];
+  /** Features with a drawing a person can open (ready or approved). */
+  drawn: number;
+  designSystem: { finalized: boolean; name: string; version: number; publishedVersion: number };
+  architecture: { notes: boolean; page: boolean };
+  /** Pages made elsewhere and loaded into the app or the design system. */
+  pages: DesignPage[];
+  /** The paths of the `design/` folder, as they would be written now. */
+  files: string[];
+  repos: DesignRepo[];
+}
+export interface DesignCommit { repos: DesignRepoResult[]; assets: DesignAssets }
 export interface MockupComparison {
   id: string; goalId: string; mockupId: string; runId: string; pageUrl: string;
   hasMockupShot: boolean; hasPageShot: boolean; error: string; createdAt: string;

@@ -1,7 +1,7 @@
 /**
  * A PROJECT'S CHECK SETTINGS AND WHERE ITS TIME WENT — the calls behind components/checks/.
  *
- *   GET/PUT /api/projects/:id/checks            the test commands per repo, what to ignore, the timeout, the auto-lock switch
+ *   GET/PUT /api/projects/:id/checks            the test and security commands per repo, what to ignore, the timeout, the auto-lock switch
  *   GET     /api/ledger/stats/projects/:id      checks run vs reused, time saved, agents working vs waiting
  *   GET     /api/ledger/stats/epics/:id         the same for one epic
  *
@@ -30,8 +30,12 @@ const id = (s: string) => encodeURIComponent(s);
 // ── check settings ───────────────────────────────────────────────────────────────
 
 export interface RepoCommands { testCommand: string; deltaTestCommand: string }
+/** A security check a repo can be given a command for. The set is the server's (lib/project-checks.ts SECURITY_CHECKS). */
+export interface SecurityCheckInfo { id: string; label: string; example: string }
 export interface CheckSettings {
   repos: Record<string, RepoCommands>;
+  /** Per repo, per security check id: the command the server runs with the suite ('' = none). */
+  security: Record<string, Record<string, string>>;
   ignore: string[];
   suiteTimeoutMs: number;
   sameEngineAutoLock: boolean;
@@ -42,11 +46,13 @@ export interface CheckSettingsPayload {
   suggestedIgnore: string[];
   /** Every repo of the project, with or without a command. */
   knownRepos: string[];
+  securityChecks: SecurityCheckInfo[];
   suiteTimeoutDefaultMs: number;
   suiteTimeoutMaxMs: number;
 }
 export interface CheckSettingsPatch {
   repos?: Record<string, RepoCommands>;
+  security?: Record<string, Record<string, string>>;
   ignore?: string[];
   addIgnore?: string[];
   suiteTimeoutMs?: number;
@@ -58,10 +64,13 @@ function settingsPayload(raw: unknown): CheckSettingsPayload {
   const s = obj(r.settings);
   const repos: Record<string, RepoCommands> = {};
   for (const [k, v] of Object.entries(obj(s.repos))) repos[k] = { testCommand: str(obj(v).testCommand), deltaTestCommand: str(obj(v).deltaTestCommand) };
+  const securityChecks = arr<Record<string, unknown>>(r.securityChecks).map((c) => ({ id: str(c.id), label: str(c.label) || str(c.id), example: str(c.example) })).filter((c) => c.id);
+  const security: Record<string, Record<string, string>> = {};
+  for (const [k, v] of Object.entries(obj(s.security))) security[k] = Object.fromEntries(securityChecks.map((c) => [c.id, str(obj(v)[c.id])]));
   const dflt = num(r.suiteTimeoutDefaultMs) || 5 * 60_000;
   return {
-    settings: { repos, ignore: arr<string>(s.ignore), suiteTimeoutMs: num(s.suiteTimeoutMs) || dflt, sameEngineAutoLock: s.sameEngineAutoLock === true },
-    suggestedIgnore: arr<string>(r.suggestedIgnore), knownRepos: arr<string>(r.knownRepos),
+    settings: { repos, security, ignore: arr<string>(s.ignore), suiteTimeoutMs: num(s.suiteTimeoutMs) || dflt, sameEngineAutoLock: s.sameEngineAutoLock === true },
+    suggestedIgnore: arr<string>(r.suggestedIgnore), knownRepos: arr<string>(r.knownRepos), securityChecks,
     suiteTimeoutDefaultMs: dflt, suiteTimeoutMaxMs: num(r.suiteTimeoutMaxMs) || 30 * 60_000,
   };
 }

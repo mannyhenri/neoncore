@@ -19,10 +19,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 afterEach(() => { cleanup(); calls.getProjectRewards.mockReset(); });
 
-/** The server's rankFor, for a number of commendations. */
+/** The server's rankFor, for a number of goals reached. */
 const rank = (n: number): ProjectRank => {
   const index = Math.min(n, RANKS.length - 1);
-  return { index, id: RANKS[index].id, title: RANKS[index].title, commendations: n, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null };
+  return { index, id: RANKS[index].id, title: RANKS[index].title, goals: n, commendations: 0, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null };
 };
 const base = { src: '/world/bridge/captain.png', frameW: 224, frameH: 320, rows: { idle: { row: 0, frames: 4 } } };
 
@@ -32,7 +32,7 @@ describe('the captain\'s rank', () => {
     expect(Object.keys(RANK_SHEETS)).toEqual(RANKS.map((r) => r.id));
   });
 
-  it.each([0, 1, 2, 3, 4, 5, 6].map((n) => ({ n })))('$n commendations: the plate names the rank, lights one star per rank reached, and says what is next', ({ n }) => {
+  it.each([0, 1, 2, 3, 4, 5, 6].map((n) => ({ n })))('$n goals reached: the plate names the rank, lights one star per rank reached, and says what is next', ({ n }) => {
     const r = rank(n);
     const { container } = render(<RankPlate rank={r} name="Gridlight" />);
     const plate = container.querySelector('[data-rank]')!;
@@ -43,8 +43,8 @@ describe('the captain\'s rank', () => {
     const line = plate.getAttribute('aria-label')!;
     expect(line).toBe(rankLine(r, 'Gridlight'));
     expect(line).toContain(`Gridlight: ${r.title}.`);
-    expect(line).toContain(n === 0 ? 'No commendation yet' : n === 1 ? '1 epic delivered on or before its date' : `${n} epics delivered on or before their date`);
-    expect(line).toContain(r.next ? `Next: ${r.next.title}, at ${r.next.at}.` : 'The highest rank.');
+    expect(line).toContain(n === 0 ? 'No goal reached yet' : n === 1 ? '1 goal reached' : `${n} goals reached`);
+    expect(line).toContain(r.next ? `Next: ${r.next.title}, at ${r.next.at} ${r.next.at === 1 ? 'goal' : 'goals'} reached.` : 'The highest rank.');
   });
 
   it.each(RANKS.map((r) => ({ id: r.id })))('$id: the captain wears his rank\'s costume when its art is in, and his own until then', ({ id }) => {
