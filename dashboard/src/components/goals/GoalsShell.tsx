@@ -100,11 +100,17 @@ export function Cells({ lit, cells = 12, tone = 'cyan', label: text }: { lit: nu
 }
 
 /** Which cartridge does the thinking: the captain for a briefing, the scout for research. */
+/**
+ * Which cartridge takes a request. Nobody is picked for the room: an empty `value` shows "Choose a
+ * cartridge" and the caller sends nothing until one is chosen (it used to be the first on the list).
+ */
 export function CartridgePicker({ agents, value, onChange, role = 'Captain' }: { agents: Agent[]; value: string; onChange: (id: string) => void; role?: string }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${role} (cartridge)`}
-      className="glass-input rounded-[10px] h-10 px-2 text-[13px] text-gray-300 max-w-[240px]">
+      data-unpicked={agents.length > 0 && !value || undefined}
+      className={`glass-input rounded-[10px] h-10 px-2 text-[13px] max-w-[240px] ${agents.length > 0 && !value ? 'text-[#FFE39A] border-[#FFC14D]/60' : 'text-gray-300'}`}>
       {agents.length === 0 && <option value="">No cartridge online</option>}
+      {agents.length > 0 && !value && <option value="">Choose a cartridge…</option>}
       {agents.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}{a.status === 'working' ? ' (busy, will queue)' : ''}</option>)}
     </select>
   );

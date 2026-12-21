@@ -78,21 +78,21 @@ const covers = (...keys: (keyof typeof SERVER_SCOPE)[]) => { for (const k of key
 test('goals-home: the briefing with the captain, the goal sheet, the deck', () => {
   covers('goals-home');
   const { briefing } = startObjectiveBriefing('agent-1', 'We want customers to get fixes within a week, not a month');
-  assert.equal(briefing.status, 'asking');
+  // A new goal is researched on its one line before anything is asked
+  // (test/objective-research-first.test.ts walks that whole path).
+  assert.equal(briefing.status, 'researching');
+  for (const r of scoutsOf({ briefingId: briefing.id })) submitScout(r.id, r.kind === 'market' ? MARKET : COMPETITION);
+  assert.equal(getObjectiveBriefing(briefing.id)!.status, 'asking');
   const prompt = last();
   assert.match(prompt, /GOAL BRIEFING/);
   for (const t of OBJECTIVE_TOPICS) assert.ok(prompt.includes(t.key), `the interview covers "${t.key}"`);
   assert.match(prompt, /Authorization: Bearer/, 'the curl fallback authenticates');
   assert.equal(prompt, buildObjectiveBriefingPrompt(getObjectiveBriefing(briefing.id)!));
 
-  // Round 1 is the outcome; the scouts go out on it and the interview goes on when they are back
-  // (test/objective-research-first.test.ts walks that whole path).
   submitObjectiveBriefing(briefing.id, { message: 'First, the outcome', questions: [
-    { id: 'o1', topic: 'outcome', text: 'What is true when this is reached?', why: 'It is what the scouts research', suggested: 'Every team ships weekly' },
+    { id: 'o1', topic: 'outcome', text: 'What is true when this is reached?', why: 'The scouts found teams moving to weekly releases', suggested: 'Every team ships weekly' },
   ] });
-  assert.equal(answerObjectiveBriefing(briefing.id, { o1: { delegated: true } }).briefing.status, 'researching');
-  for (const r of scoutsOf({ briefingId: briefing.id })) submitScout(r.id, r.kind === 'market' ? MARKET : COMPETITION);
-  assert.equal(getObjectiveBriefing(briefing.id)!.status, 'asking');
+  assert.equal(answerObjectiveBriefing(briefing.id, { o1: { delegated: true } }).briefing.status, 'asking');
   submitObjectiveBriefing(briefing.id, { message: 'Two things next', questions: [
     { id: 'm1', topic: 'measure', text: 'Which number tells you this worked?', why: 'It is what the check-in asks for', suggested: 'Teams shipping weekly' },
     { id: 'd1', topic: 'date', text: 'By when?', why: 'The target date', suggested: 'End of June' },
@@ -374,12 +374,13 @@ test('scout-reports: market and competition, sourced or marked unverified, kept 
 
   // In the goal briefing, before the goal exists: the scan follows the goal when the sheet is committed.
   const b = startObjectiveBriefing('agent-1', 'Something about agencies shipping faster').briefing;
-  const early = startScout({ briefingId: b.id }, 'market', 'agent-1').report;
-  submitScout(early.id, MARKET);
-  // With one report missing, round 1 still has to set the outcome; with both on file there is nothing to wait for.
-  assert.throws(() => submitObjectiveBriefing(b.id, { message: 's', sheet: { name: 'Agencies ship weekly', why: 'w', measure: 'Agencies', startValue: 0, targetValue: 10 } }), /outcome/);
-  const rivals = startScout({ briefingId: b.id }, 'competition', 'agent-1').report;
-  submitScout(rivals.id, COMPETITION);
+  const [early, rivals] = scoutsOf({ briefingId: b.id });
+  assert.deepEqual([early.kind, rivals.kind].sort(), ['competition', 'market'], 'both scouts went out when the briefing started');
+  for (const r of [early, rivals]) submitScout(r.id, r.kind === 'market' ? MARKET : COMPETITION);
+  // The room has said one line: the captain asks before he writes.
+  assert.throws(() => submitObjectiveBriefing(b.id, { message: 's', sheet: { name: 'Agencies ship weekly', why: 'w', measure: 'Agencies', startValue: 0, targetValue: 10 } }), /ask your questions first/);
+  submitObjectiveBriefing(b.id, { message: 'q', questions: [{ id: 'o', topic: 'outcome', text: 'Which agencies?', suggested: 'Small ones' }] });
+  answerObjectiveBriefing(b.id, { o: { delegated: true } }, true);
   submitObjectiveBriefing(b.id, { message: 's', sheet: { name: 'Agencies ship weekly', why: 'w', measure: 'Agencies', startValue: 0, targetValue: 10 } });
   const made = commitObjectiveBriefing(b.id).objective;
   assert.deepEqual(scoutsOf({ objectiveId: made.id }).map((r) => r.id).sort(), [early.id, rivals.id].sort());
@@ -423,6 +424,8 @@ test('the routes: a goal from creation to its report page', async () => {
     const brief = await call('POST', '/briefings', { agentId: 'agent-1', idea: 'A goal about signups doubling' });
     assert.equal(brief.status, 201);
     const bid = brief.json.briefing.id as string;
+    assert.equal(brief.json.briefing.status, 'researching');
+    assert.equal((await call('POST', `/briefings/${bid}/continue`)).json.briefing.status, 'asking');
     assert.equal((await call('POST', `/briefings/${bid}/submit`, { result: { message: 'm', questions: [{ id: 'o', topic: 'outcome', text: 'What is true when this is reached?', suggested: 'Signups double' }] } })).json.status, 'answering');
     assert.equal((await call('POST', `/briefings/${bid}/answers`, { answers: { o: { delegated: true } }, writeNow: true })).json.briefing.status, 'asking');
     assert.equal((await call('POST', `/briefings/${bid}/submit`, { result: { message: 'm', sheet: { name: 'Double signups', why: 'w', measure: 'Signups', startValue: 1, targetValue: 2 } } })).json.status, 'sheet');

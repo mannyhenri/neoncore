@@ -32,6 +32,7 @@
  */
 import { v4 as uuid } from 'uuid';
 import db from '../db.js';
+import { goalOutcomeOf, goalOutcomeLine, type GoalOutcome } from './objective-link.js';
 import { buildProjectSpec, epicQaOf, type EpicQa, type SpecFeature } from './project-spec.js';
 import { epicQaBlock, epicQaRunSummary, cleanQaCommand, type EpicQaRunSummary } from './qa/epic-qa-store.js';
 
@@ -145,6 +146,8 @@ export interface ChartEpic {
 export interface RoadmapChart {
   project: { id: string; name: string };
   vision: string;
+  /** The outcome of the goal the project serves: shown with the vision. null when it serves none. */
+  goal: GoalOutcome | null;
   epics: ChartEpic[];
   /** Features in no epic yet. */
   unassigned: ChartFeature[];
@@ -300,6 +303,7 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
   return {
     project: { id: projectId, name: spec.project.name },
     vision: String((db.prepare('SELECT vision FROM projects WHERE id = ?').get(projectId) as { vision?: string } | undefined)?.vision || ''),
+    goal: goalOutcomeOf(projectId),
     epics, unassigned,
     // A month of room before the first date and two after the last, so nothing sits on the edge.
     range: { from: monthStart(addMonths(dates[0], -1)), to: monthEnd(addMonths(dates[dates.length - 1], 2)) },
@@ -472,7 +476,7 @@ export function planFeature(goalId: string, input: { epicId?: unknown; startDate
 }
 
 /**
- * Where a feature fits, for the cartridges that build it: the project's vision, its epic and the
+ * Where a feature fits, for the cartridges that build it: the goal outcome it serves, the project's vision, its epic and the
  * outcome that epic delivers, and what it builds on. '' when the project has planned none of that.
  */
 export function roadmapContextFor(goalId: string): string {
@@ -484,6 +488,8 @@ export function roadmapContextFor(goalId: string): string {
     .map((id) => (db.prepare('SELECT name FROM goals WHERE id = ?').get(id) as { name?: string } | undefined)?.name)
     .filter((x): x is string => !!x);
   const lines: string[] = [];
+  const outcome = goalOutcomeLine(g.project_id as string, { featureId: goalId });
+  if (outcome) lines.push(outcome);
   if (vision) lines.push(`Vision: ${vision}`);
   if (epic) lines.push(`Epic: ${epic.name}${epic.outcome ? ` — ${epic.outcome}` : ''}${epic.done_when ? ` (done when: ${epic.done_when})` : ''}`);
   if (builtOn.length) lines.push(`Builds on (already delivered, or planned before this): ${builtOn.join('; ')}`);

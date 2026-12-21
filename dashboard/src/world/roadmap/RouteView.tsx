@@ -117,7 +117,7 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
 
           {/* the destination: where the vision is */}
           <div data-route-destination data-reached={at >= chart.epics.length && chart.epics.length > 0 || undefined} className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center text-center" style={{ left: route.destination.x, top: route.destination.y, width: ROUTE.right - 20 }}
-            title={chart.vision || 'No vision yet — say where this project is going.'}>
+            title={[chart.goal ? `Goal outcome: ${chart.goal.name}` : '', chart.vision || 'No vision yet — say where this project is going.'].filter(Boolean).join('\n')}>
             <div style={{ filter: at >= chart.epics.length && chart.epics.length > 0 ? 'drop-shadow(0 0 18px rgba(245,197,66,0.8))' : 'drop-shadow(0 0 14px rgba(63,180,255,0.5))' }}>{destination ?? <span className="block w-[96px] h-[96px] rounded-full bg-neon-500/40" />}</div>
             <span className="mt-1 text-[10px] font-bold tracking-[0.18em] uppercase text-neon-300">Destination</span>
             <span className="font-display text-[14px] font-semibold text-white leading-tight line-clamp-2">{chart.project.name}</span>

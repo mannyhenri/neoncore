@@ -110,10 +110,12 @@ function CreateProject({ goalId, agents, onDone }: { goalId: string; agents: Age
   const [name, setName] = useState('');
   const [idea, setIdea] = useState('');
   const [agentId, setAgentId] = useState('');
-  const captain = agentId && candidates.some((a) => a.id === agentId) ? agentId : candidates[0]?.id ?? '';
+  const captain = agentId && candidates.some((a) => a.id === agentId) ? agentId : '';
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const briefed = idea.trim().length >= 10 && !!captain;
+  // Words for the captain and no captain picked: nothing is created until the room says who.
+  const toBrief = idea.trim().length >= 10;
+  const briefed = toBrief && !!captain;
   const create = () => {
     setBusy(true); setErr('');
     api.createObjectiveProject(goalId, { name: name.trim(), ...(briefed ? { agentId: captain, idea: idea.trim() } : {}) })
@@ -129,7 +131,7 @@ function CreateProject({ goalId, agents, onDone }: { goalId: string; agents: Age
       <textarea aria-label="What the project should do for the goal" rows={3} value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="What should this project do for the goal? Leave blank to create it empty and brief the captain later." className="glass-input w-full rounded-[10px] px-3 py-2 text-[13px] text-gray-100" />
       <div className="flex items-center gap-2 flex-wrap justify-end">
         {idea.trim().length >= 10 && <CartridgePicker agents={candidates} value={captain} onChange={setAgentId} />}
-        <button type="button" className={primaryBtn} disabled={busy || name.trim().length < 2} onClick={create}>{briefed ? 'Create and brief the captain' : 'Create the project'}</button>
+        <button type="button" className={primaryBtn} disabled={busy || name.trim().length < 2 || (toBrief && !captain)} onClick={create}>{toBrief ? 'Create and brief the captain' : 'Create the project'}</button>
       </div>
       {err && <p role="alert" className="text-[12px] text-ember-300">{err}</p>}
     </section>

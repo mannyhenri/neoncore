@@ -65,6 +65,29 @@ describe('the roadmap deck', () => {
     expect([...container.querySelectorAll('[data-legend]')].map((n) => n.getAttribute('data-legend'))).toEqual(['delivered', 'under-way', 'planned', 'late']);
   });
 
+  it('the vision carries the outcome of the goal the project serves, and says nothing of a goal when it serves none', async () => {
+    const goal = { id: 'o1', name: 'Firms trust the product with real work', measure: 'Share of graded tasks done right: from 59.5 to 95% by 2027-03-31' };
+    const STATES: [string, Partial<Chart>, boolean][] = [
+      ['goal and vision', { goal }, true],
+      ['goal, no vision yet', { goal, vision: '' }, true],
+      ['no goal', { goal: null }, false],
+      ['a server that sends none', {}, false],
+    ];
+    for (const [state, over, shown] of STATES) {
+      calls.getRoadmap.mockResolvedValue({ ...CHART, ...over });
+      const { container, unmount } = await mount();
+      const line = container.querySelector('[data-vision-goal]');
+      expect(!!line, state).toBe(shown);
+      if (shown) {
+        expect(line!.textContent, state).toContain(goal.name);
+        expect(line!.textContent, state).toContain(goal.measure);
+        expect(container.querySelector('[data-vision]')!.contains(line), `${state}: inside the vision panel`).toBe(true);
+        expect(container.querySelector('[data-route-destination]')!.getAttribute('title'), `${state}: the destination names it`).toContain(goal.name);
+      }
+      unmount();
+    }
+  });
+
   it('Start is refused, with the reason, for a feature that waits on another — and allowed for one that does not', async () => {
     const { container, onOpenFeature } = await mount();
     pick(container, 'f5');

@@ -11,6 +11,8 @@ import { dirname, resolve } from 'node:path';
  * 2.2.1 (2026-12-21): a goal's research comes before its number (the scouts go out once the outcome
  * is agreed), the goal brief page for executives, the tester's sign-off, and the watcher that fails
  * a request its cartridge never answered.
+ * 2.2.2 (2026-12-21): the scouts research the one-line outcome before ANY question is asked, the goal's
+ * outcome shows with the vision of every project that serves it, and no cartridge is picked for the room.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
@@ -33,6 +35,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.2.1');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.2.2');
   });
 });

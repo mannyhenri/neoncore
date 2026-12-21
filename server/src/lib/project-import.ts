@@ -46,6 +46,7 @@ import { getProjectCartridges } from './resolve-agent.js';
 import { createFeature } from '../routes/goals.js';
 import { addEntry, normalizeKind, type ChangeKind } from './project-changelog.js';
 import { planFeature, setVision, createEpic } from './roadmap.js';
+import { goalOutcomeLine } from './objective-link.js';
 import { FEATURE_SIZES, CRITERION_RULES, DEFAULT_FEATURE_SIZE, featureSize, criteriaBudget, type FeatureSize } from './acceptance-contract.js';
 import {
   FEATURE_SCOPE_FIELDS, PROJECT_CONTEXT_FIELDS, WORK_TYPE_VALUES, writeFeatureScope, writeProjectContext, addDecisions, type Decision,
@@ -365,6 +366,8 @@ function buildPlanPrompt(imp: ProjectImport): string {
     { name: string; description: string; primary_repo: string; vision: string };
   const repos = [...new Set([p.primary_repo, ...getProjectCartridges(imp.projectId)].filter(Boolean))];
   const listed = (db.prepare('SELECT name FROM goals WHERE project_id = ? ORDER BY position').all(imp.projectId) as { name: string }[]).map((g) => g.name);
+  // The goal the project serves is where its vision leads (lib/objective-link.ts).
+  const outcome = goalOutcomeLine(imp.projectId);
   const epics = (db.prepare('SELECT name FROM epics WHERE project_id = ? ORDER BY position').all(imp.projectId) as { name: string }[]).map((e) => e.name);
   const doc = importDocument(imp.id)!;
   const focus = ((db.prepare('SELECT focus_epic FROM project_imports WHERE id = ?').get(imp.id) as { focus_epic?: string } | undefined)?.focus_epic || '').trim();
@@ -379,6 +382,7 @@ function buildPlanPrompt(imp: ProjectImport): string {
     '',
     `PROJECT: ${p.name}${p.description ? ` — ${p.description.replace(/\s+/g, ' ')}` : ''}`,
     `REPOS: ${repos.join(', ') || '(none)'}`,
+    ...(outcome ? [`${outcome}. The vision and the epics you propose must lead to it.`] : []),
     ...(p.vision ? [`CURRENT VISION: ${p.vision.replace(/\s+/g, ' ')}`] : []),
     ...(epics.length ? ['EPICS THE PROJECT ALREADY HAS. File features under these by the same name where they fit, and include each one the',
       'document describes in `epics` under EXACTLY this name, with its outcome and gate — its blanks are filled, nothing is overwritten:',

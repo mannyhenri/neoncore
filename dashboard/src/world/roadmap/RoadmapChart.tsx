@@ -200,6 +200,14 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
           </div>
           <span className="font-display text-[22px] font-semibold tracking-[0.1em] text-white shrink-0">VISION</span>
           <div className="flex-1 min-w-0 border-l border-white/[0.16] pl-6">
+            {/* the goal this project serves: its outcome is where the vision leads, read from the goal */}
+            {chart.goal && (
+              <p data-vision-goal className="mb-1 text-[13px] leading-snug text-[#8FE9E0]" title="The outcome of the goal this project serves. Change it on the goal's page.">
+                <span className="mr-2 text-[11px] font-bold tracking-[0.16em] uppercase text-neon-300">Goal outcome</span>
+                <span className="text-gray-100">{chart.goal.name}</span>
+                {chart.goal.measure && <span className="ml-2 text-gray-400">{chart.goal.measure}</span>}
+              </p>
+            )}
             {visionDraft !== null ? (
               <div className="flex items-start gap-2">
                 <textarea autoFocus value={visionDraft} onChange={(e) => setVisionDraft(e.target.value)} rows={2} aria-label="The project's vision"

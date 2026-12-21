@@ -3,14 +3,14 @@
  * the deck, a new goal, a briefing, a goal's page, the briefing reopened, the scout reports.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
-import type { ObjectiveBriefing, ObjectiveCard, ObjectivePage, ScoutReport } from '../../../types';
+import { render, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import type { Agent, ObjectiveBriefing, ObjectiveCard, ObjectivePage, ScoutReport } from '../../../types';
 import { goalsHash, type GoalsRoute } from '../../../lib/goalsSelection';
-import { BRIEFING_STEPS, briefingStep, isOutcomeRound, researchStatus } from '../goalsModel';
+import { BRIEFING_STEPS, briefingStep, researchStatus } from '../goalsModel';
 
-const srv = vi.hoisted(() => ({ cards: [] as unknown[], unattached: [] as unknown[], pages: {} as Record<string, unknown>, briefings: {} as Record<string, unknown>, briefingReports: [] as unknown[], calls: [] as string[] }));
+const srv = vi.hoisted(() => ({ cards: [] as unknown[], unattached: [] as unknown[], pages: {} as Record<string, unknown>, briefings: {} as Record<string, unknown>, briefingReports: [] as unknown[], calls: [] as string[], args: {} as Record<string, unknown[]> }));
 vi.mock('../../../lib/api', () => ({ api: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => {
-  srv.calls.push(name);
+  srv.calls.push(name); srv.args[name] = args;
   if (name === 'getObjectives') return Promise.resolve({ objectives: srv.cards, unattached: srv.unattached });
   if (name === 'getObjective') { const p = srv.pages[String(args[0])]; return p ? Promise.resolve(p) : Promise.reject(new Error('No such goal')); }
   if (name === 'getObjectiveBriefing') { const b = srv.briefings[String(args[0])]; return b ? Promise.resolve({ briefing: b, reports: srv.briefingReports }) : Promise.reject(new Error('No such briefing')); }
@@ -51,7 +51,7 @@ const briefing = (id: string, status: ObjectiveBriefing['status']): ObjectiveBri
 
 const q = (sel: string) => document.querySelector<HTMLElement>(sel);
 const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
-const open = (route: GoalsRoute) => { window.location.hash = goalsHash(route); return render(<GoalsWorkspace agents={[]} />); };
+const open = (route: GoalsRoute, agents: Agent[] = []) => { window.location.hash = goalsHash(route); return render(<GoalsWorkspace agents={agents} />); };
 const screen = () => q('[data-goals-stage]')?.dataset.goalsStage;
 
 beforeEach(() => {
@@ -61,7 +61,7 @@ beforeEach(() => {
   srv.pages = { g1: pageOf(g1) };
   srv.briefings = { b1: briefing('b1', 'answering') };
   srv.briefingReports = [];
-  srv.calls = [];
+  srv.calls = []; srv.args = {};
 });
 afterEach(() => { cleanup(); window.location.hash = ''; });
 
@@ -156,10 +156,11 @@ describe('the Goals section', () => {
 });
 
 /**
- * RESEARCH BEFORE THE NUMBER — round 1 of a new goal sets the outcome, the scouts go out on it, and
- * the interview waits for them. Every state the room can be in while that happens:
+ * RESEARCH BEFORE ANY QUESTION — the one line the room types is the outcome, the scouts go out on it,
+ * and no question is asked until they are back (2.2.1 asked a whole round first). Every state the
+ * room can be in while that happens:
  */
-const RESEARCH_STATES = ['outcome-round', 'scouts-out', 'one-back', 'interview-with-findings', 'sheet-without-research', 'reopened-goal', 'goal-brief'] as const;
+const RESEARCH_STATES = ['start', 'scouts-out', 'one-back', 'first-round-researched', 'first-round-unresearched', 'sheet-without-research', 'goal-brief'] as const;
 describe('research before the number', () => {
   const walked = new Set<string>();
   const out = (id: string, kind: ScoutReport['kind'], status: ScoutReport['status'] = 'researching'): ScoutReport => ({ ...report(id, kind), objectiveId: '', briefingId: 'b1', status, report: status === 'ready' ? report(id, kind).report : null, error: status === 'failed' ? 'the cartridge is offline' : '' });
@@ -170,27 +171,34 @@ describe('research before the number', () => {
     expect([...BRIEFING_STEPS]).toEqual(['Outcome', 'Research', 'Interview', 'Goal sheet', 'Commit', 'Projects']);
     expect(['asking', 'researching', 'answering', 'failed', 'sheet', 'committed', 'cancelled', null].map((s) => BRIEFING_STEPS[briefingStep(s)]))
       .toEqual(['Interview', 'Research', 'Interview', 'Interview', 'Goal sheet', 'Projects', 'Outcome', 'Outcome']);
-    expect(BRIEFING_STEPS[briefingStep('answering', true)]).toBe('Outcome');
+    expect(briefingStep.length, 'a round of questions is never the Outcome step').toBe(1);
   });
 
-  it('outcome-round: the first round says the scouts go out on it, and the buttons say what each does', async () => {
-    walked.add('outcome-round');
-    open({ screen: 'briefing', briefingId: 'b1' });
-    await waitFor(() => expect(q('[data-outcome-round]')).not.toBeNull());
+  it('start: the room is told its one line is researched before anything is asked', async () => {
+    walked.add('start');
+    open({ screen: 'new' });
+    await waitFor(() => expect(q('[data-briefing-start]')).not.toBeNull());
     expect(step()).toBe('Outcome');
-    expect(q('[data-briefing-interview]')!.textContent).toContain('Agree the outcome, send the scouts');
-    expect(q('[data-briefing-interview]')!.textContent).toContain('Skip the research, write the goal sheet');
+    expect(q('[data-research-first]')!.textContent).toMatch(/market scout and a competition scout research it first/);
+    expect(q('[data-briefing-start]')!.textContent).toContain('Send the scouts');
+    cleanup();
+    // Reopening a goal changes a sheet that exists: no scouts at the door.
+    open({ screen: 'reopen', goalId: 'g1' });
+    await waitFor(() => expect(q('[data-briefing-start]')).not.toBeNull());
+    expect(q('[data-research-first]')).toBeNull();
+    expect(q('[data-briefing-start]')!.textContent).toContain('Brief the captain');
   });
 
   it('scouts-out: the briefing waits, shows each scout, and offers the two ways out', async () => {
     walked.add('scouts-out');
-    srv.briefings = { b1: answered('researching') };
+    srv.briefings = { b1: { ...briefing('b1', 'researching'), rounds: [] } };
     srv.briefingReports = [out('s1', 'market'), out('s2', 'competition')];
     open({ screen: 'briefing', briefingId: 'b1' });
     await waitFor(() => expect(q('[data-briefing-researching]')).not.toBeNull());
     expect(step()).toBe('Research');
     expect(all('[data-research]').map((e) => `${e.dataset.research}:${e.dataset.state}`)).toEqual(['market:out', 'competition:out']);
     expect(q('[data-briefing-question]'), 'no question is asked while the scouts are out').toBeNull();
+    expect(q('[data-briefing-researching]')!.textContent).toMatch(/Nothing is asked until/);
     q('[data-continue-without]')!.click();
     await waitFor(() => expect(srv.calls).toContain('continueObjectiveBriefing'));
     q('[data-recall-scout="s1"]')!.click();
@@ -199,7 +207,7 @@ describe('research before the number', () => {
 
   it('one-back: a report that is filed and a scout that failed are told apart', async () => {
     walked.add('one-back');
-    srv.briefings = { b1: answered('researching') };
+    srv.briefings = { b1: { ...briefing('b1', 'researching'), rounds: [] } };
     srv.briefingReports = [out('s1', 'market', 'ready'), out('s2', 'competition', 'failed'), out('s3', 'competition')];
     open({ screen: 'briefing', briefingId: 'b1' });
     await waitFor(() => expect(q('[data-briefing-researching]')).not.toBeNull());
@@ -208,18 +216,34 @@ describe('research before the number', () => {
     expect(r.map((k) => [k.kind, !!k.ready, !!k.out, !!k.failed])).toEqual([['market', false, false, false], ['competition', false, false, true]]);
   });
 
-  it('interview-with-findings: once the outcome is answered the round is the interview, not the outcome', async () => {
-    walked.add('interview-with-findings');
-    const b = answered('answering');
-    b.rounds.push({ questions: [{ id: 'q2', topic: 'target', text: 'Which number?', why: 'The market report says 18% a year', suggested: '20' }], answers: {} });
-    srv.briefings = { b1: b };
+  it('first-round-researched: the first questions arrive with both reports read, and say so', async () => {
+    walked.add('first-round-researched');
     srv.briefingReports = [out('s1', 'market', 'ready'), out('s2', 'competition', 'ready')];
     open({ screen: 'briefing', briefingId: 'b1' });
-    await waitFor(() => expect(q('[data-briefing-question="q2"]')).not.toBeNull());
+    await waitFor(() => expect(q('[data-briefing-question]')).not.toBeNull());
     expect(step()).toBe('Interview');
-    expect(q('[data-outcome-round]')).toBeNull();
+    expect(q('[data-round-research]')!.dataset.state).toBe('read');
+    expect(q('[data-round-research]')!.textContent).toMatch(/market and competition reports/);
     expect(q('[data-briefing-interview]')!.textContent).toContain('Send answers');
-    expect(q('[data-briefing-question="q2"]')!.textContent).toContain('The market report says 18% a year');
+    expect(q('[data-briefing-interview]')!.textContent).toContain('Enough questions, write the goal sheet');
+    expect(q('[data-briefing-interview]')!.textContent).not.toMatch(/send the scouts/i);
+  });
+
+  it('first-round-unresearched: questions asked with a report missing name the report', async () => {
+    walked.add('first-round-unresearched');
+    const states: [ScoutReport[], string, RegExp][] = [
+      [[out('s1', 'market', 'ready'), out('s2', 'competition', 'failed')], 'partial', /without the competition report/],
+      [[out('s1', 'market'), out('s2', 'competition')], 'none', /without the market report or the competition report/],
+      [[], 'none', /without the market report or the competition report/],
+    ];
+    for (const [reports, state, says] of states) {
+      srv.briefingReports = reports;
+      open({ screen: 'briefing', briefingId: 'b1' });
+      await waitFor(() => expect(q('[data-round-research]')).not.toBeNull());
+      expect(q('[data-round-research]')!.dataset.state).toBe(state);
+      expect(q('[data-round-research]')!.textContent).toMatch(says);
+      cleanup();
+    }
   });
 
   it('sheet-without-research: a sheet written with a report missing says which one', async () => {
@@ -239,17 +263,6 @@ describe('research before the number', () => {
     expect(q('[data-sheet-unresearched]')).toBeNull();
   });
 
-  it('reopened-goal: a goal that exists has its outcome, and a room with both reports has nothing to wait for', () => {
-    walked.add('reopened-goal');
-    const none = researchStatus([]);
-    expect(isOutcomeRound(briefing('b1', 'answering'), none)).toBe(true);
-    expect(isOutcomeRound({ ...briefing('b1', 'answering'), objectiveId: 'g1' }, none)).toBe(false);
-    expect(isOutcomeRound({ ...briefing('b1', 'answering'), writeNow: true }, none)).toBe(false);
-    expect(isOutcomeRound(answered('answering'), none)).toBe(false);
-    expect(isOutcomeRound(briefing('b1', 'answering'), researchStatus([out('s1', 'market', 'ready'), out('s2', 'competition', 'ready')]))).toBe(false);
-    expect(isOutcomeRound(null, none)).toBe(false);
-  });
-
   it('goal-brief: the goal page opens the page for executives and offers it as a file; editing and reopening are beside it', async () => {
     walked.add('goal-brief');
     open({ screen: 'goal', goalId: 'g1' });
@@ -266,4 +279,56 @@ describe('research before the number', () => {
     expect(RESEARCH_STATES.filter((s) => !walked.has(s))).toEqual([]);
     expect(RESEARCH_STATES.length).toBe(7);
   });
+});
+
+/**
+ * NO CARTRIDGE IS CHOSEN FOR YOU — a request went to whichever cartridge was first on the list unless
+ * the room noticed the picker. Every picker in the Goals section that starts a request:
+ */
+const cartridge = (id: string): Agent => ({ id, name: id, repoName: `repo-${id}`, repoPath: `/code/${id}`, agentType: 'claude', status: 'waiting', mode: 'auto' } as unknown as Agent);
+const CREW = [cartridge('a1'), cartridge('a2')];
+const PICKERS: { name: string; route: GoalsRoute; arrange?: () => void; within: string; button: RegExp; call: string; sentTo: (args: unknown[]) => unknown; prepare?: (root: HTMLElement) => void; preset?: string }[] = [
+  { name: 'a new goal', route: { screen: 'new' }, within: '[data-briefing-start]', button: /Send the scouts/, call: 'startObjectiveBriefing', sentTo: (a) => a[0],
+    prepare: (root) => fireEvent.change(root.querySelector('textarea')!, { target: { value: 'Onboard a customer in a day' } }) },
+  { name: 'reopening a goal', route: { screen: 'reopen', goalId: 'g1' }, within: '[data-briefing-start]', button: /Brief the captain/, call: 'startObjectiveBriefing', sentTo: (a) => a[0],
+    prepare: (root) => fireEvent.change(root.querySelector('textarea')!, { target: { value: 'Move the date to June' } }) },
+  // Asking again starts from the cartridge that held the briefing, never from the top of the list.
+  { name: 'asking again', route: { screen: 'briefing', briefingId: 'b1' }, arrange: () => { srv.briefings = { b1: { ...briefing('b1', 'failed'), agentId: 'a2', error: 'no answer' } }; },
+    within: '[data-briefing-failed]', button: /Ask again/, call: 'retryObjectiveBriefing', sentTo: (a) => a[1], preset: 'a2' },
+  { name: 'asking again, its cartridge gone', route: { screen: 'briefing', briefingId: 'b1' }, arrange: () => { srv.briefings = { b1: { ...briefing('b1', 'failed'), agentId: 'gone', error: 'no answer' } }; },
+    within: '[data-briefing-failed]', button: /Ask again/, call: 'retryObjectiveBriefing', sentTo: (a) => a[1] },
+  { name: 'a scout from the goal page', route: { screen: 'goal', goalId: 'g1' }, within: '[data-scout-buttons]', button: /market/i, call: 'startScoutReport', sentTo: (a) => a[2] },
+  { name: 'a project briefed at creation', route: { screen: 'goal', goalId: 'g1' }, within: '[data-create-project]', button: /Create/, call: 'createObjectiveProject', sentTo: (a) => (a[1] as { agentId?: string }).agentId,
+    prepare: (root) => {
+      fireEvent.change(root.querySelector('input')!, { target: { value: 'Onboarding' } });
+      fireEvent.change(root.querySelector('textarea')!, { target: { value: 'Cut onboarding to a day' } });
+    } },
+];
+describe('no cartridge is chosen for you', () => {
+  for (const p of PICKERS) {
+    it(`${p.name}: nothing is sent until a cartridge is picked, and it goes to the one picked`, async () => {
+      p.arrange?.();
+      open(p.route, CREW);
+      await waitFor(() => expect(q(p.within)).not.toBeNull());
+      const root = q(p.within)!;
+      p.prepare?.(root);
+      const select = () => root.querySelector('select')!;
+      const button = () => [...root.querySelectorAll('button')].find((b) => p.button.test(b.textContent || ''))!;
+      await waitFor(() => expect(root.querySelector('select')).not.toBeNull());
+      if (p.preset) {
+        expect(select().value, 'starts from the cartridge that held it').toBe(p.preset);
+      } else {
+        expect(select().value, 'nobody is picked').toBe('');
+        expect(select().textContent).toMatch(/Choose a cartridge/);
+        expect(button().disabled, 'nothing can be sent yet').toBe(true);
+        fireEvent.click(button());
+        expect(srv.calls).not.toContain(p.call);
+        fireEvent.change(select(), { target: { value: 'a2' } });
+      }
+      expect(button().disabled).toBe(false);
+      fireEvent.click(button());
+      await waitFor(() => expect(srv.calls).toContain(p.call));
+      expect(p.sentTo(srv.args[p.call])).toBe('a2');
+    });
+  }
 });

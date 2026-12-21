@@ -195,6 +195,30 @@ export function objectiveBlockForProject(projectId: string): string {
   const o = p?.objective_id ? getObjective(p.objective_id) : null;
   return o && o.status !== 'dropped' ? blockOf(o) : '';
 }
+
+// ── the goal's outcome is part of the vision ──────────────────────────────────
+
+/** The outcome a project works toward: its goal's name and measure. Read from the goal, never copied into the project. */
+export interface GoalOutcome { id: string; name: string; measure: string }
+export function goalOutcomeOf(projectId: string): GoalOutcome | null {
+  if (!projectId) return null;
+  const p = db.prepare('SELECT objective_id FROM projects WHERE id = ?').get(projectId) as { objective_id?: string } | undefined;
+  const o = p?.objective_id ? getObjective(p.objective_id) : null;
+  return o && o.status !== 'dropped' ? { id: o.id, name: o.name, measure: measureLine(o).replace(/^MEASURE: /, '') } : null;
+}
+/**
+ * The line that goes with the vision wherever the vision is read. `about` narrows it to one epic or
+ * one feature: '' when that one does not serve the goal, so nothing is told an outcome it is not for.
+ */
+export function goalOutcomeLine(projectId: string, about: { epicId?: string; featureId?: string } = {}): string {
+  const g = goalOutcomeOf(projectId);
+  if (!g) return '';
+  if (about.epicId || about.featureId) {
+    const serving = servingOf(projectId);
+    if (about.featureId ? !serving.features[about.featureId] : !serving.epics[about.epicId!]) return '';
+  }
+  return `Goal outcome this project serves: ${g.name.replace(/\s+/g, ' ')}${g.measure ? ` (measured by ${g.measure})` : ''}`;
+}
 /** The same, for one feature: '' when its epic does not serve the goal, so no task is told it does. */
 export function objectiveBlockForFeature(featureId: string): string {
   const f = db.prepare('SELECT project_id FROM goals WHERE id = ?').get(featureId) as { project_id?: string } | undefined;

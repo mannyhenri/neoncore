@@ -21,13 +21,13 @@ import { goalsHash } from '../../lib/goalsSelection';
 import { AiWorkingBar } from '../SectionTitle';
 import { CartridgePicker, GoalsStage, SendElsewhere, card, errText, label, primaryBtn, quietBtn, smallBtn } from './GoalsShell';
 import { SCOUT_LABEL, ScoutButtons, reportPageUrl } from './ScoutReports';
-import { BRIEFING_STEPS, TOPIC_LABEL, briefingStep, formatDay, goalsCaptainAnim, isOutcomeRound, parseNumber, researchStatus, sheetTakingShape } from './goalsModel';
+import { BRIEFING_STEPS, TOPIC_LABEL, briefingStep, formatDay, goalsCaptainAnim, parseNumber, researchStatus, sheetTakingShape } from './goalsModel';
 
 const POLL_MS = 4000;
 type Draft = Record<string, { value: string; delegated: boolean }>;
 const go = (hash: string) => { window.location.hash = hash; };
 
-function Interview({ briefing, busy, outcomeRound, onSend }: { briefing: ObjectiveBriefing; busy: boolean; outcomeRound: boolean; onSend: (answers: Draft, writeNow: boolean) => void }) {
+function Interview({ briefing, busy, unread, onSend }: { briefing: ObjectiveBriefing; busy: boolean; unread: readonly ('market' | 'competition')[]; onSend: (answers: Draft, writeNow: boolean) => void }) {
   const round = briefing.rounds[briefing.rounds.length - 1];
   const [draft, setDraft] = useState<Draft>(() => Object.fromEntries(round.questions.map((q) => [q.id, { value: '', delegated: false }])));
   const set = (q: ObjectiveQuestion, v: Partial<Draft[string]>) => setDraft((d) => ({ ...d, [q.id]: { ...d[q.id], ...v } }));
@@ -35,7 +35,10 @@ function Interview({ briefing, busy, outcomeRound, onSend }: { briefing: Objecti
     <div className="space-y-3" data-briefing-interview>
       {briefing.message && <p className="text-[13px] text-amber-100/90 italic">“{briefing.message}”</p>}
       <p className="text-[12px] text-gray-400">Round {briefing.rounds.length}. Anything left blank is left to the captain's suggestion.</p>
-      {outcomeRound && <p data-outcome-round className="text-[12px] text-[#8FE9E0]">This round settles the outcome. When you send it, a market scout and a competition scout go out on what you agreed, and the next questions come with their findings.</p>}
+      <p data-round-research data-state={unread.length === 0 ? 'read' : unread.length === 1 ? 'partial' : 'none'} className={`text-[12px] ${unread.length ? 'text-[#FFE39A]' : 'text-[#8FE9E0]'}`}>
+        {unread.length === 0 ? 'The captain wrote these with the market and competition reports in hand: the answers he suggests come from what the scouts found.'
+          : `These questions were written without ${unread.map((k) => `the ${k} report`).join(' or ')}: where it would have mattered, the suggested answer is the captain's own judgement.`}
+      </p>
       {round.questions.map((q) => (
         <fieldset key={q.id} data-briefing-question={q.id} className="rounded-[8px] border border-white/[0.1] bg-black/25 p-3 space-y-2">
           <legend className="px-1 text-[11px] uppercase tracking-[0.12em] text-amber-200/80 font-mono">{TOPIC_LABEL[q.topic] ?? q.topic}</legend>
@@ -54,8 +57,8 @@ function Interview({ briefing, busy, outcomeRound, onSend }: { briefing: Objecti
         </fieldset>
       ))}
       <div className="flex gap-2 flex-wrap justify-end">
-        <button type="button" className={quietBtn} disabled={busy} onClick={() => onSend(draft, true)}>{outcomeRound ? 'Skip the research, write the goal sheet' : 'Enough questions, write the goal sheet'}</button>
-        <button type="button" className={primaryBtn} disabled={busy} onClick={() => onSend(draft, false)}>{outcomeRound ? 'Agree the outcome, send the scouts' : 'Send answers'}</button>
+        <button type="button" className={quietBtn} disabled={busy} onClick={() => onSend(draft, true)}>Enough questions, write the goal sheet</button>
+        <button type="button" className={primaryBtn} disabled={busy} onClick={() => onSend(draft, false)}>Send answers</button>
       </div>
     </div>
   );
@@ -147,9 +150,11 @@ export function GoalBriefing({ briefingId, goal, agents, onChanged }: {
 }) {
   const candidates = plannerCandidates(agents);
   const [agentId, setAgentId] = useState('');
-  const captain = agentId && candidates.some((a) => a.id === agentId) ? agentId : candidates[0]?.id ?? '';
   const [idea, setIdea] = useState('');
   const [briefing, setBriefing] = useState<ObjectiveBriefing | null>(null);
+  // The room picks the cartridge. Asking again starts from the one that held the briefing, if it is still here.
+  const online = (id: string | undefined) => (id && candidates.some((a) => a.id === id) ? id : '');
+  const captain = online(agentId) || online(briefing?.agentId);
   const [reports, setReports] = useState<ScoutReport[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -187,9 +192,8 @@ export function GoalBriefing({ briefingId, goal, agents, onChanged }: {
 
   const status = briefing?.status ?? null;
   const research = researchStatus(reports);
-  const outcomeRound = isOutcomeRound(briefing, research);
   const unread = research.filter((k) => !k.ready);
-  const step = briefingStep(status, outcomeRound);
+  const step = briefingStep(status);
   const anim = goalsCaptainAnim({ needYou: 0, briefing: status === 'answering' || status === 'sheet' || status === 'failed' ? 'questions' : 'open', goals: 1 });
   const line = !briefing ? 'Tell me the outcome'
     : status === 'asking' ? 'Reading, questions coming'
@@ -227,9 +231,10 @@ export function GoalBriefing({ briefingId, goal, agents, onChanged }: {
               <textarea id="goal-idea" rows={5} value={idea} onChange={(e) => setIdea(e.target.value)}
                 placeholder={reopening ? 'e.g. The target moved after the board meeting: it is now 30% by June' : 'e.g. Half of the customers who try the product are still paying after three months'}
                 className="glass-input w-full rounded-[10px] px-3 py-2 text-[13px] text-gray-100" />
+              {!reopening && <p data-research-first className="text-[12px] text-[#8FE9E0]">This line is the outcome. A market scout and a competition scout research it first; the captain asks his questions once they are back, with answers suggested from what they found.</p>}
               <div className="flex items-center gap-2 flex-wrap justify-end">
                 <CartridgePicker agents={candidates} value={captain} onChange={setAgentId} />
-                <button type="button" className={primaryBtn} disabled={busy || idea.trim().length < 10 || !captain} onClick={start}>Brief the captain</button>
+                <button type="button" className={primaryBtn} disabled={busy || idea.trim().length < 10 || !captain} onClick={start}>{reopening ? 'Brief the captain' : 'Send the scouts'}</button>
               </div>
               {candidates.length === 0 && <p className="text-[12px] text-[#FFC14D]">No cartridge is online to act as the captain. Start one, then brief him.</p>}
             </div>
@@ -240,8 +245,8 @@ export function GoalBriefing({ briefingId, goal, agents, onChanged }: {
             onSend={(id) => act(() => api.retryObjectiveBriefing(briefing.id, id))} />}
           {status === 'researching' && briefing && (
             <div data-briefing-researching className="space-y-2">
-              <AiWorkingBar label="The scouts are researching the outcome you agreed" />
-              <p className="text-[13px] text-gray-300">The interview goes on when both are back: the captain's next questions, and the answers he suggests, come from what they find.</p>
+              <AiWorkingBar label={briefing.rounds.length ? 'The scouts are researching what you agreed' : 'The scouts are researching your outcome'} />
+              <p className="text-[13px] text-gray-300">Nothing is asked until both are back: the captain's questions, and the answers he suggests, come from what they find.</p>
               <ul className="space-y-1">
                 {research.map((k) => (
                   <li key={k.kind} data-research={k.kind} data-state={k.ready ? 'ready' : k.out ? 'out' : k.failed ? 'failed' : 'none'} className="text-[12px] text-gray-300">
@@ -255,7 +260,7 @@ export function GoalBriefing({ briefingId, goal, agents, onChanged }: {
               </div>
             </div>
           )}
-          {status === 'answering' && briefing && <Interview key={briefing.rounds.length} briefing={briefing} busy={busy} outcomeRound={outcomeRound}
+          {status === 'answering' && briefing && <Interview key={briefing.rounds.length} briefing={briefing} busy={busy} unread={unread.map((k) => k.kind)}
             onSend={(answers, writeNow) => act(() => api.answerObjectiveBriefing(briefing.id, answers, writeNow))} />}
           {status === 'sheet' && briefing && unread.length > 0 && (
             <p data-sheet-unresearched role="note" className="rounded-[8px] border border-[#FFC14D]/50 bg-[#FFC14D]/10 px-3 py-2 text-[12px] text-[#FFE39A]">
@@ -284,7 +289,7 @@ export function GoalBriefing({ briefingId, goal, agents, onChanged }: {
             <section data-briefing-scouts className={`${card} space-y-3`}>
               <div>
                 <h3 className="text-[12px] font-bold tracking-[0.12em] text-[#8FE9E0]">Research for this goal</h3>
-                <p className="text-[12px] text-gray-400">Both scouts go out by themselves once the outcome is agreed. Every finding goes into the captain's next questions, the answers he suggests, and the sheet. Send one by hand to look again.</p>
+                <p className="text-[12px] text-gray-400">Both scouts go out by themselves on the outcome you typed, before anything is asked. Every finding goes into the captain's questions, the answers he suggests, and the sheet. Send one by hand to look again.</p>
               </div>
               <ScoutButtons target={{ briefingId: briefing.id }} agents={candidates} compact onStarted={() => { void load(); }} />
               {reports.length > 0 && (

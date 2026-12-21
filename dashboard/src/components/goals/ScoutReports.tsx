@@ -28,7 +28,7 @@ export function ScoutButtons({ target, agents, onStarted, compact = false }: {
   const [agentId, setAgentId] = useState('');
   const [busy, setBusy] = useState<ScoutKind | null>(null);
   const [err, setErr] = useState('');
-  const scout = agentId && agents.some((a) => a.id === agentId) ? agentId : agents[0]?.id ?? '';
+  const scout = agentId && agents.some((a) => a.id === agentId) ? agentId : '';
   const send = (kind: ScoutKind) => {
     setBusy(kind); setErr('');
     api.startScoutReport(target, kind, scout).then((r) => onStarted(r.report)).catch((e) => setErr(errText(e))).finally(() => setBusy(null));

@@ -13,6 +13,7 @@
  */
 import db from '../db.js';
 import { chartOf, RoadmapError } from './roadmap.js';
+import { goalOutcomeLine } from './objective-link.js';
 import { featureScope } from './plan-scope.js';
 import { featureSize } from './acceptance-contract.js';
 import { activePilotForGoal, createPilotRow, involvementOf, WORK_TYPES } from './goal-pilot.js';
@@ -133,6 +134,7 @@ export function epicBriefDocument(epicId: string): { projectId: string; name: st
     `# Epic: ${e.name}`,
     '',
     `Project: ${p.name}${p.description ? ` — ${p.description}` : ''}`,
+    ...(goalOutcomeLine(e.project_id, { epicId }) ? [goalOutcomeLine(e.project_id, { epicId })] : []),
     ...(p.vision ? [`Project vision: ${p.vision}`] : []),
     '',
     `Outcome: ${e.outcome || '(not written yet)'}`,

@@ -1610,6 +1610,8 @@ export interface RoadmapEpic {
 export interface RoadmapChart {
   project: { id: string; name: string };
   vision: string;
+  /** The outcome of the goal the project serves (its name and measure): shown with the vision. null or absent when it serves none. */
+  goal?: { id: string; name: string; measure: string } | null;
   epics: RoadmapEpic[];
   unassigned: RoadmapFeature[];
   /** Whole months holding today and every dated feature. */

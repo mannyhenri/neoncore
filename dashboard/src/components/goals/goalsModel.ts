@@ -147,20 +147,15 @@ export function researchStatus<R extends { kind: string; status: string; report:
   });
 }
 /**
- * Round 1 of a NEW goal sets the outcome and nothing else (server: lib/objectives.ts isOutcomeRound):
- * the scouts go out on the answer, and the rest of the interview is asked with their findings.
+ * The step of the briefing a status stands for: 0 Outcome, 1 Research, 2 Interview, 3 Goal sheet, 4 Commit, 5 Projects.
+ * The outcome is the one line the room types: the scouts research it before the captain asks anything
+ * (server: lib/objectives.ts startObjectiveBriefing), so a round of questions is always the interview.
  */
-export function isOutcomeRound(b: { objectiveId: string; writeNow: boolean; rounds: { answers: Record<string, unknown> }[] } | null | undefined, research: readonly { ready: unknown }[]): boolean {
-  if (!b || b.objectiveId || b.writeNow) return false;
-  return !b.rounds.some((r) => Object.keys(r.answers).length > 0) && research.some((k) => !k.ready);
-}
-
-/** The step of the briefing a status stands for: 0 Outcome, 1 Research, 2 Interview, 3 Goal sheet, 4 Commit, 5 Projects. */
 export const BRIEFING_STEPS = ['Outcome', 'Research', 'Interview', 'Goal sheet', 'Commit', 'Projects'] as const;
-export function briefingStep(status: string | null | undefined, outcomeRound = false): number {
+export function briefingStep(status: string | null | undefined): number {
   if (!status || status === 'cancelled') return 0;
   if (status === 'researching') return 1;
-  if (status === 'asking' || status === 'answering' || status === 'failed') return outcomeRound ? 0 : 2;
+  if (status === 'asking' || status === 'answering' || status === 'failed') return 2;
   if (status === 'sheet') return 3;
   return 5;
 }
