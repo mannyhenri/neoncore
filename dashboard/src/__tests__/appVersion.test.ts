@@ -23,6 +23,8 @@ import { dirname, resolve } from 'node:path';
  * Prove no longer counts them: each feature is counted at one step.
  * 2.2.6 (2026-12-24): the delivery score (days per accepted epic, over its first-time share) on every epic
  * card and in a line above them, with a baseline and a CSV; an epic can be run at Lightspeed.
+ * 2.2.7 (2026-12-24): every live session of a cartridge has its own address (prompts go to its default
+ * session, peer messages to the one they name); the world, bridge and kit art redrawn, a new app icon.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
@@ -45,6 +47,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.2.6');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.2.7');
   });
 });
