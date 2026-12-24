@@ -131,3 +131,12 @@ Green: 4/4 tsc clean, ruff clean, 20/20 server tests, health OK after hot-reload
 - Never fired against live cartridges: mode toggle, Send command (now proven via relay).
 - Parked: crash-recovery P2 (auto-recover Trust-mode agents; mass-crash throttle).
 - User will test NeonCore driving **other-project** (their own AI) soon.
+
+## KNOWN LIMITATION (recorded 2026-12-24) — the full suite is red, Draft suite evidence
+`npm test --workspaces --if-present` FAILS, in two places, neither caused by research edits:
+- In the dirty checkout: it includes the untracked delivery-score acceptance specs
+  (`server/test/delivery-score-ac-*.test.ts`, `dashboard/src/acceptance/delivery-score/`), which are
+  written to fail until that feature is built.
+- In a temp `git archive` of `d007c8be` (clean tree): mobile `src/__tests__/work.test.ts`
+  (NeedsYouKind mismatch) and dashboard `checks.routes.test.tsx` fail, plus missing deps there.
+Do not report the suite as green for Draft. Still to check: the draft and the remote SHA, when available.
