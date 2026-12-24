@@ -31,6 +31,7 @@ import { dispatchRequest, type RequestSender } from './dispatch-request.js';
 import { chartOf, type ChartFeature } from './roadmap.js';
 import { featureCostUsd } from './goal-cost.js';
 import { startBriefing, type Briefing } from './briefing.js';
+import { PROMISE_LABEL, PROMISE_ASK, PROMISE_RULE, MAX_PROMISE_CHARS, promiseRejection } from './promise.js';
 import {
   ObjectiveError, ensureLinks, parse, fmt, getObjective, listObjectives, projectRow, projectsOf, servingOf,
   checkinsOf, lastRelease, movingOf, objectiveNeedsYou, measureLine, type ObjectiveNeed,
@@ -54,6 +55,8 @@ const MAX_DOC_CHARS = 12_000;
 /** What the goal briefing has to settle before a sheet can be written. */
 export const OBJECTIVE_TOPICS = [
   { key: 'outcome', label: 'The outcome', ask: 'what is true for the business when this is reached' },
+  // The measure says the business got there; the promise says what somebody got (lib/promise.ts).
+  { key: 'promise', label: PROMISE_LABEL, ask: `${PROMISE_ASK} — the customer's side of the outcome` },
   { key: 'why-now', label: 'Why now', ask: 'what it costs to wait' },
   { key: 'measure', label: 'The measure', ask: 'the one number that says it worked, and where it is read' },
   { key: 'baseline', label: 'Where it starts', ask: 'what the number is today' },
@@ -73,6 +76,8 @@ export type Moving = 'up' | 'flat' | 'down' | 'unknown';
 export interface Recommendation { id: string; text: string; reportId: string; kind: ScoutKind; addedAt: string }
 export interface Objective {
   id: string; name: string; why: string;
+  /** Who gets what when it is reached, in their words (lib/promise.ts). '' = not written yet. */
+  promise: string;
   /** The one number, in words: "Teams shipping weekly". */
   measure: string; unit: string;
   startValue: number | null; targetValue: number | null; currentValue: number | null;
@@ -89,7 +94,7 @@ export interface Objective {
 export interface CheckIn { id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command'; release: string; at: string }
 
 export interface ObjectiveSheet {
-  name: string; why: string; measure: string; unit: string;
+  name: string; why: string; promise: string; measure: string; unit: string;
   startValue: number | null; targetValue: number | null; targetDate: string; owner: string; doc: string;
 }
 export type ObjectiveBriefingStatus = 'asking' | 'researching' | 'answering' | 'sheet' | 'committed' | 'failed' | 'cancelled';
@@ -162,6 +167,7 @@ function fieldsFrom(input: Record<string, unknown>): Record<string, unknown> {
   const f: Record<string, unknown> = {};
   if (input.name !== undefined) { const v = str(input.name, 160); if (!v) throw new ObjectiveError('a goal needs a name'); f.name = v; }
   if (input.why !== undefined) f.why = str(input.why, 2000);
+  if (input.promise !== undefined) f.promise = str(input.promise, MAX_PROMISE_CHARS);
   if (input.measure !== undefined) f.measure = str(input.measure, 200);
   if (input.unit !== undefined) f.unit = str(input.unit, 40);
   for (const [key, col] of [['startValue', 'start_value'], ['targetValue', 'target_value']] as const) {
@@ -344,6 +350,24 @@ export async function runMeasureCommand(objectiveId: string): Promise<Objective>
   return checkIn(o.id, { value, source: 'command', note: o.measureCommand });
 }
 
+/**
+ * A release was just cut: when it carried work for the project's goal and the goal has a measure
+ * command, read the number now, so nobody has to press "Run it now". A command that fails or prints
+ * no number stores nothing: the ask stays in Needs you and a person types it. Never throws, never retries.
+ */
+export async function measureAfterRelease(projectId: string, version: string): Promise<void> {
+  try {
+    const p = db.prepare('SELECT objective_id FROM projects WHERE id = ?').get(projectId) as { objective_id?: string } | undefined;
+    const o = p?.objective_id ? getObjective(p.objective_id) : null;
+    if (!o || o.status !== 'active' || !o.measureCommand) return;
+    const rel = lastRelease(o.id);
+    if (!rel || rel.projectId !== projectId || rel.release !== version.trim().slice(0, 60)) return;
+    await runMeasureCommand(o.id);
+  } catch (err) {
+    console.warn(`[objectives] measure after release ${version}:`, err instanceof Error ? err.message : err);
+  }
+}
+
 
 // ── the deck and the page ─────────────────────────────────────────────────────
 
@@ -469,9 +493,9 @@ function saveBriefing(id: string, fields: Record<string, unknown>): void {
 
 export function objectiveBriefingHeader(id: string): string { return `[NeonCore goal briefing request ${id}]`; }
 
-function sheetLines(s: Pick<ObjectiveSheet, 'name' | 'why' | 'measure' | 'unit' | 'startValue' | 'targetValue' | 'targetDate' | 'owner'>): string[] {
+function sheetLines(s: Pick<ObjectiveSheet, 'name' | 'why' | 'promise' | 'measure' | 'unit' | 'startValue' | 'targetValue' | 'targetDate' | 'owner'>): string[] {
   return [
-    `  name: ${s.name}`, `  why: ${s.why || '(none)'}`, `  measure: ${s.measure || '(none)'}${s.unit ? ` (${s.unit})` : ''}`,
+    `  name: ${s.name}`, `  why: ${s.why || '(none)'}`, `  promise: ${s.promise || '(none yet)'}`, `  measure: ${s.measure || '(none)'}${s.unit ? ` (${s.unit})` : ''}`,
     `  starts at: ${fmt(s.startValue)}`, `  target: ${fmt(s.targetValue)}`, `  by: ${s.targetDate || '(no date)'}`, `  owner: ${s.owner || '(none)'}`,
   ];
 }
@@ -573,12 +597,15 @@ export function buildObjectiveBriefingPrompt(b: ObjectiveBriefing): string {
     ]),
     '',
     'THE GOAL SHEET: { "name": "<the goal, a short sentence>", "why": "<why it matters now, two sentences>",',
+    '  "promise": "<THE PROMISE: who gets what when this is reached, one sentence in THEIR words>",',
     '  "measure": "<the ONE number, in words>", "unit": "<its unit, or \'\'>", "startValue": <number today, or null if nobody knows>,',
     '  "targetValue": <number>, "targetDate": "YYYY-MM-DD", "owner": "<who answers for it>",',
     '  "doc": "<Markdown: # <goal>, ## Why now, ## The measure (how and where it is read), ## Not this,',
     '          ## What the research says (the findings the measure and the target rest on, each with its source; or which report was not read),',
     '          ## Risks (from the hazards and from what the competitors are strong at), ## Open questions>" }',
     'A goal with no number is not accepted. Never invent the starting value: use what the room said, or null.',
+    'A goal with no promise is not accepted either. The measure says the business got there; the promise says what somebody got.',
+    ...PROMISE_RULE,
     '',
     `SUBMIT with the MCP tool \`${OBJECTIVE_TOOL}\`, requestId "${b.id}", result = { "message": "<one line to the room>", ${mustWrite ? '"sheet": { … }' : firstInterview ? '"questions": [ … ]' : '"questions": [ … ] OR "sheet": { … }'} }`,
     `Fallback ONLY if that tool is unavailable: curl -s -X POST ${url} ${AUTH_CURL_HEADER} -H 'Content-Type: application/json' -d '{"result": <the result object>}'`,
@@ -686,7 +713,7 @@ function sheetFrom(raw: unknown, base: ObjectiveSheet | null = null): ObjectiveS
   const pick = <K extends keyof ObjectiveSheet>(k: K, read: (v: unknown) => ObjectiveSheet[K], d: ObjectiveSheet[K]): ObjectiveSheet[K] =>
     (r[k] !== undefined ? read(r[k]) : base ? base[k] : d);
   const s: ObjectiveSheet = {
-    name: pick('name', (v) => str(v, 160), ''), why: pick('why', (v) => str(v, 2000), ''),
+    name: pick('name', (v) => str(v, 160), ''), why: pick('why', (v) => str(v, 2000), ''), promise: pick('promise', (v) => str(v, MAX_PROMISE_CHARS), ''),
     measure: pick('measure', (v) => str(v, 200), ''), unit: pick('unit', (v) => str(v, 40), ''),
     startValue: pick('startValue', num, null), targetValue: pick('targetValue', num, null),
     targetDate: pick('targetDate', dayOf, ''), owner: pick('owner', (v) => str(v, 120), ''), doc: pick('doc', (v) => str(v, MAX_DOC_CHARS), ''),
@@ -710,7 +737,7 @@ export function commitObjectiveBriefing(id: string): { objective: Objective; bri
   const b = mustBriefing(id);
   if (b.status !== 'sheet' || !b.sheet) throw new ObjectiveError(`there is no goal sheet to commit. The briefing is ${b.status}`, 409);
   const s = b.sheet;
-  const fields = { name: s.name, why: s.why, measure: s.measure, unit: s.unit, startValue: s.startValue, targetValue: s.targetValue, targetDate: s.targetDate, owner: s.owner, doc: s.doc };
+  const fields = { name: s.name, why: s.why, promise: s.promise, measure: s.measure, unit: s.unit, startValue: s.startValue, targetValue: s.targetValue, targetDate: s.targetDate, owner: s.owner, doc: s.doc };
   const objective = db.transaction(() => {
     const o = b.objectiveId ? updateObjective(b.objectiveId, fields) : createObjective(fields);
     saveBriefing(id, { status: 'committed', objective_id: o.id });
@@ -742,7 +769,11 @@ export function submitObjectiveBriefing(id: string, raw: unknown): ObjectiveBrie
   const mustWrite = b.writeNow || answered >= MAX_OBJECTIVE_ROUNDS;
   if (r.sheet && typeof r.sheet === 'object') {
     if (isFirstInterview(b)) throw new ObjectiveError('the room has only said one line so far: ask your questions first ("questions", each with a suggested answer). The goal sheet is written once the room has answered');
-    saveBriefing(id, { sheet: JSON.stringify(sheetFrom(r.sheet)), message, status: 'sheet', error: '' });
+    const sheet = sheetFrom(r.sheet);
+    // A spec handed in as the promise goes back to the cartridge; the room may still write what it likes on the sheet.
+    const noPromise = promiseRejection(sheet.promise, 'the goal');
+    if (noPromise) throw new ObjectiveError(noPromise);
+    saveBriefing(id, { sheet: JSON.stringify(sheet), message, status: 'sheet', error: '' });
     return mustBriefing(id);
   }
   if (mustWrite) throw new ObjectiveError('write the goal sheet now — the room asked for it, or the rounds are used up; questions are not accepted');

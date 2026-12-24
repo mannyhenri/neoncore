@@ -1,7 +1,7 @@
 /**
  * The theme in use for everyone (Settings → Themes) decides how this browser draws NeonCore.
  * Pictures and sounds of a theme of your own are served at their usual addresses by the server, so
- * all a browser has to get right is which base it was built with (sci-fi or fantasy).
+ * all a browser has to get right is which base it was built with.
  */
 import { useEffect } from 'react';
 import type { ThemesList } from '../types';

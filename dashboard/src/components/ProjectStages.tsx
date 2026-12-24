@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import type { ObjectiveServing, Project, RoadmapEpic } from '../types';
 import { api } from '../lib/api';
+import { testerApi, type EpicTestView } from '../lib/testerApi';
 import { goalsHash } from '../lib/goalsSelection';
 import { PROJECT_STAGES, SIDE_PAGES, STAGE_HINT, STAGE_LABEL, type ProjectPage, type SidePage, type StageReading } from '../lib/projectStages';
 import { openView } from '../lib/views';
@@ -29,6 +30,22 @@ export function useServing(projectId: string, version: number): { serving: Objec
     return () => { alive = false; };
   }, [projectId, version]);
   return { serving, setServing };
+}
+
+/** The epics the project's testers have (null = it sends nothing to testers, or not read yet). Loaded once per version. */
+export function useEpicTests(projectId: string, version: number): EpicTestView[] | null {
+  const [tests, setTests] = useState<EpicTestView[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setTests(null);
+    try {
+      Promise.resolve(testerApi.view(projectId))
+        .then((v) => { if (alive) setTests(v && v.enabled ? v.epicTests ?? [] : null); })
+        .catch(() => { if (alive) setTests(null); });
+    } catch { /* none shown */ }
+    return () => { alive = false; };
+  }, [projectId, version]);
+  return tests;
 }
 
 /** The stage rail: eight stages in order, each with what it counts and what waits on a person there. */

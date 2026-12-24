@@ -41,6 +41,8 @@ export interface WorldStructure {
   x: number;
   y: number;
   w: number;
+  /** Already painted in the terrain (a refinery, a landing circle): it has its place, its name plate and its work spots, and nothing is drawn. */
+  painted?: true;
   /** Lies on the ground (a landing pad): always drawn under figures and other structures. */
   flat?: boolean;
   /** Only present while this is true. 'in-service' = at least one machine in the fleet is up. */
@@ -85,18 +87,11 @@ const MAP_H = 752;
 const px = (x: number, y: number) => ({ x: x / MAP_W, y: y / MAP_H });
 
 /**
- * THE SHARED MAP. One base for everything: four districts (one per project) around a central
- * commons, a landing field on the east side, a pond to the south. Bare terrain; every
- * building is a sprite from the kit.
- *
- *   north-west  greenhouse district        north-east  the cliff district
- *   south-west  works district             south-east  survey district
- *   commons     the plaza: the meeting table
- *   field       landing pads and the shuttle
- *
- * (Still called OUTPOST in code: it is the plate the scene opens on.)
+ * WHAT EVERY MAP HAS, by id: four pods with their buildings, work spots and prop spots, a place to
+ * meet, a bench by the water, a landing field. The positions here are placeholders of the first
+ * outpost: every map charts all of them onto its own art (`charted`, below).
  */
-export const OUTPOST: WorldPlate = {
+const ROLES: WorldPlate = {
   id: 'base',
   src: '/world/terrain.jpg',
   width: MAP_W,
@@ -176,77 +171,17 @@ export const OUTPOST: WorldPlate = {
 };
 
 /**
- * THE VILLAGE — the fantasy theme's map (theme.ts). The SAME pods, buildings, gates and work spots
- * as the outpost, by id and by role: only where they stand differs, read off the village map
- * (designs/fantasy/terrain.png, 1344 × 752): four walled clearings around a cobbled plaza, a stone
- * landing circle to the east, a pond to the south. Built FROM the outpost so the two cannot drift —
- * a structure or a spot added there needs a position here, and `moved` fails loudly without one.
- */
-const VILLAGE_AT: Record<string, [number, number, number?]> = {
-  // districts — where each pod's name plate goes (below its clearing)
-  'district:nw': [335, 286], 'district:sw': [275, 634], 'district:se': [880, 642], 'district:ne': [835, 282],
-  // structures — base (centre-bottom), and a width where the village's sprite needs another
-  greenhouse: [288, 192, 0.1], planter: [398, 188, 0.06], habitat: [792, 186, 0.1], dish: [900, 152, 0.032],
- 
-  generator: [205, 512, 0.075], workshop: [345, 506, 0.09], module: [815, 532, 0.062], tripod: [932, 518, 0.045],
-  'water-station': [436, 652, 0.042], 'holo-table': [567, 378, 0.085], heater: [648, 348, 0.028], banner: [498, 334, 0.024],
-  'pad-north': [1205, 402, 0.14], 'shuttle-north': [1205, 372, 0.1],
-  fountain: [1192, 514, 0.062], bench: [612, 590, 0.058], 'bench-west': [594, 592], 'bench-east': [630, 592],
-  // the statue and the freight of each clearing
-  'statue:nw': [250, 304], 'freight:nw': [424, 316], 'statue:sw': [186, 644], 'freight:sw': [366, 642],
-  'statue:se': [792, 652], 'freight:se': [968, 650], 'statue:ne': [772, 322], 'freight:ne': [1002, 296],
-  // where each clearing's signpost stands
-  'sign:nw': [335, 344], 'sign:sw': [290, 666], 'sign:se': [880, 670], 'sign:ne': [850, 336],
-  // work spots — at the feet
-  'sw-generator': [255, 548], 'se-survey': [885, 552], 'nw-planter': [448, 200], 'ne-habitat': [865, 205],
-  pond: [470, 674], 'nw-greenhouse': [340, 232], 'sw-workshop': [385, 560], 'se-module': [762, 572],
-  'pond-east': [660, 676], 'ne-yard': [722, 212], 'sw-yard': [270, 474], 'se-samples': [880, 478],
-  'nw-yard': [240, 190], road: [942, 372],
-  // around the council table
-  'meet-west': [503, 372], 'meet-east': [632, 372], 'meet-south-west': [524, 412], 'meet-south-east': [611, 412],
-};
-const VILLAGE_LABEL: Record<string, string> = {
-  nw: 'Glasshouse clearing', sw: 'Forge clearing', se: 'Tower clearing', ne: 'Cottage clearing', commons: 'Plaza', field: 'Landing circle',
-  'sw-generator': 'Forge', 'se-survey': 'Spyglass', 'nw-planter': 'Herb beds', 'ne-habitat': 'Cottage', pond: 'Well',
-  'nw-greenhouse': 'Glasshouse', 'sw-workshop': 'Smithy', 'se-module': 'Tower', 'pond-east': 'East bank', 'ne-yard': 'Cottage yard',
-  'sw-yard': 'Forge yard', 'se-samples': 'Tower yard', 'nw-yard': 'Glasshouse yard', road: 'East road',
-};
-function moved<T extends { id: string; x?: number; y?: number; label?: string }>(thing: T, key = thing.id): T {
-  const at = VILLAGE_AT[key];
-  if (!at) throw new Error(`the village has no position for "${key}" — add it to VILLAGE_AT (sites.ts)`);
-  const [x, y, w] = at;
-  return { ...thing, ...px(x, y), ...(w !== undefined ? { w } : {}), ...(VILLAGE_LABEL[thing.id] ? { label: VILLAGE_LABEL[thing.id] } : {}) };
-}
-export const VILLAGE: WorldPlate = {
-  ...OUTPOST,
-  id: 'village',
-  src: '/world/fantasy/terrain.jpg',
-  // Beside the airship on the landing circle: new agents arrive by air.
-  entry: px(1095, 362),
-  districts: OUTPOST.districts.map((d) => (d.x === undefined ? { ...d, label: VILLAGE_LABEL[d.id] ?? d.label } : moved(d, `district:${d.id}`))),
-  structures: OUTPOST.structures.map((st) => ({ ...moved(st), ...(st.door ? { door: px(1095, 362) } : {}) })),
-  sites: OUTPOST.sites.map((s) => moved(s)),
-  meet: OUTPOST.meet.map((s) => moved(s)),
-  rest: OUTPOST.rest.map((s) => moved(s)),
-  props: Object.fromEntries(Object.keys(OUTPOST.props).map((d) => {
-    const at = (kind: string) => { const [x, y] = VILLAGE_AT[`${kind}:${d}`] ?? (() => { throw new Error(`the village has no ${kind} spot for "${d}" — add it to VILLAGE_AT (sites.ts)`); })(); return px(x, y); };
-    return [d, { sign: at('sign'), statue: at('statue'), freight: at('freight') }];
-  })),
-};
-
-/**
- * THE NEW MAPS — two more per theme, opened by what the whole outfit delivers (theme.ts MAPS_BY_THEME,
- * server lib/project-rewards.ts NEW_MAPS). Each is the SAME world — the same pods, buildings, gates and
- * work spots, by id and by role — charted onto another painted terrain, exactly as the village is:
- * a table of positions read off the 1344 × 752 art, and `charted` fails loudly for anything left out.
+ * THE FOUR MAPS. Each is a place of its own — not one layout repainted — so what they share is only
+ * the list above. A map gives every id a position, read off its art at 1344 x 752, and `charted` fails
+ * loudly for anything left out. The camera is tilted but flat: a person is the same size anywhere.
  *
- *   an INTERIOR  (the orbital station · the great hall)   four bays around a centre
- *   the ISLES    (the sky isles · the lagoon isles)       SIX pods, an island each, joined by bridges
+ * An agent's name card is wider than the room between two neighbouring spots, so the spots a pod fills
+ * first (its generator, its workshop…) are the ones furthest apart, and its yard is between them.
  *
- * A pod is small here (an island top, a bay floor), so its buildings are about half the outpost's size.
+ * The big buildings are PAINTED in the terrain (a refinery, a dome): `painted` names them.
  */
 type At = Record<string, readonly [number, number, number?]>;
-interface Chart { id: string; src: string; entry: readonly [number, number]; figureScale: number; at: At; labels: Record<string, string> }
+interface Chart { id: string; src: string; entry: readonly [number, number]; figureScale: number; at: At; labels: Record<string, string>; painted: readonly string[] }
 
 function charted(base: WorldPlate, c: Chart): WorldPlate {
   const spot = (key: string) => {
@@ -266,7 +201,7 @@ function charted(base: WorldPlate, c: Chart): WorldPlate {
     entry: door,
     figureScale: c.figureScale,
     districts: base.districts.map((d) => (d.x === undefined ? { ...d, label: c.labels[d.id] ?? d.label } : move(d, `district:${d.id}`))),
-    structures: base.structures.map((st) => ({ ...move(st), ...(st.door ? { door } : {}) })),
+    structures: base.structures.map((st) => ({ ...move(st), ...(st.door ? { door } : {}), ...(c.painted.includes(st.id) ? { painted: true as const } : {}) })),
     sites: base.sites.map((s) => move(s)),
     meet: base.meet.map((s) => move(s)),
     rest: base.rest.map((s) => move(s)),
@@ -278,10 +213,10 @@ function charted(base: WorldPlate, c: Chart): WorldPlate {
 }
 
 /**
- * SIX PODS. The isles have an island for six projects, not four: two more districts (p5, p6), each
+ * SIX PODS. The ruin has a court for six projects, not four: two more districts (p5, p6), each
  * with a building, two work spots and its three prop spots. Claimed after the first four
- * (zones.ts takes districts in this order), so a sector of the isles holds six projects — or four
- * with room for two crowded ones to spread onto a neighbouring island.
+ * (zones.ts takes districts in this order), so a sector of the ruin holds six projects — or four
+ * with room for two crowded ones to spread onto a neighbouring court.
  */
 function withSixPods(base: WorldPlate): WorldPlate {
   const at = { x: 0, y: 0 };
@@ -303,92 +238,68 @@ function withSixPods(base: WorldPlate): WorldPlate {
   };
 }
 
-const STATION_AT: At = {
-  'district:nw': [345, 312], greenhouse: [289, 250, 0.05], planter: [399, 248, 0.034], 'nw-yard': [253, 298], 'nw-greenhouse': [345, 260],
-  'nw-planter': [437, 298], 'statue:nw': [283, 338], 'freight:nw': [407, 338], 'sign:nw': [345, 344], 'district:sw': [268, 544],
-  generator: [212, 482, 0.042], workshop: [322, 480, 0.05], 'sw-yard': [176, 530], 'sw-generator': [268, 492], 'sw-workshop': [360, 530],
-  'statue:sw': [206, 570], 'freight:sw': [330, 570], 'sign:sw': [268, 576], 'district:se': [962, 550], module: [906, 488, 0.045],
-  tripod: [1016, 486, 0.03], 'se-module': [870, 536], 'se-survey': [962, 498], 'se-samples': [1054, 536], 'statue:se': [900, 576],
-  'freight:se': [1024, 576], 'sign:se': [962, 582], 'district:ne': [858, 314], habitat: [858, 262, 0.052], 'ne-yard': [796, 296],
-  'ne-habitat': [920, 296], 'statue:ne': [796, 336], 'freight:ne': [920, 336], 'sign:ne': [858, 342], dish: [902, 258, 0.022],
- 
-  'water-station': [505, 672, 0.032], 'holo-table': [612, 430, 0.046], heater: [700, 374, 0.022], banner: [525, 374, 0.022],
-  'pad-north': [1188, 290, 0.095], 'shuttle-north': [1188, 278, 0.085], fountain: [1218, 442, 0.048], bench: [612, 480, 0.05],
-  'bench-west': [596, 482], 'bench-east': [628, 482], pond: [452, 668], 'pond-east': [778, 668], road: [1122, 394], 'meet-west': [540, 404],
-  'meet-east': [684, 404], 'meet-south-west': [564, 436], 'meet-south-east': [660, 436],
+const PIT_AT: At = {
+  'district:nw': [282, 376], greenhouse: [130, 318, 0.06], planter: [240, 318, 0.06], 'nw-yard': [280, 335], 'nw-greenhouse': [170, 335], 'nw-planter': [390, 337], 'statue:nw': [215, 375], 'sign:nw': [280, 376], 'freight:nw': [345, 375],
+  'district:sw': [272, 640], generator: [215, 548, 0.06], workshop: [325, 548, 0.06], 'sw-yard': [272, 547], 'sw-generator': [203, 602], 'sw-workshop': [352, 602], 'statue:sw': [210, 641], 'sign:sw': [272, 641], 'freight:sw': [335, 641],
+  'district:se': [960, 428], module: [900, 354, 0.06], tripod: [1085, 354, 0.06], 'se-module': [790, 385], 'se-survey': [960, 385], 'se-samples': [1130, 385], 'statue:se': [875, 428], 'sign:se': [960, 430], 'freight:se': [1045, 428],
+  'district:ne': [990, 184], habitat: [990, 132, 0.06], dish: [1155, 120, 0.03], 'ne-yard': [900, 154], 'ne-habitat': [1080, 154], 'statue:ne': [842, 166], 'sign:ne': [990, 186], 'freight:ne': [1145, 166],
+  'water-station': [318, 700, 0.03], 'holo-table': [600, 455, 0.046], heater: [690, 440, 0.03], banner: [520, 440, 0.03], 'pad-north': [1120, 625, 0.13], 'shuttle-north': [1120, 640, 0.095],
+  fountain: [1240, 665, 0.03], bench: [650, 638, 0.045], 'bench-west': [632, 640], 'bench-east': [668, 640], pond: [520, 655], 'pond-east': [800, 642],
+  road: [530, 350], 'meet-west': [540, 445], 'meet-east': [660, 445], 'meet-south-west': [560, 478], 'meet-south-east': [640, 478],
 };
-const SKY_AT: At = {
-  'district:nw': [385, 210], greenhouse: [329, 148, 0.05], planter: [439, 146, 0.034], 'nw-yard': [293, 196], 'nw-greenhouse': [385, 158],
-  'nw-planter': [477, 196], 'statue:nw': [323, 236], 'freight:nw': [447, 236], 'sign:nw': [385, 242], 'district:sw': [272, 494],
-  generator: [216, 428, 0.042], workshop: [326, 426, 0.05], 'sw-yard': [184, 480], 'sw-generator': [272, 438], 'sw-workshop': [360, 480],
-  'statue:sw': [210, 520], 'freight:sw': [334, 520], 'sign:sw': [272, 526], 'district:se': [995, 504], module: [939, 442, 0.045],
-  tripod: [1049, 440, 0.03], 'se-module': [903, 490], 'se-survey': [995, 452], 'se-samples': [1087, 490], 'statue:se': [933, 530],
-  'freight:se': [1057, 530], 'sign:se': [995, 536], 'district:ne': [835, 214], habitat: [779, 152, 0.05], dish: [889, 150, 0.022],
-  'ne-yard': [743, 200], 'ne-habitat': [927, 200], 'statue:ne': [773, 240], 'freight:ne': [897, 240], 'sign:ne': [835, 246],
-  'district:p5': [165, 286], hut: [165, 246, 0.052], 'p5-yard': [105, 268], 'p5-hut': [222, 292], 'statue:p5': [275, 280], 'freight:p5': [54, 288],
-  'sign:p5': [165, 308], 'district:p6': [522, 580], tunnel: [522, 528, 0.052], 'p6-yard': [460, 562], 'p6-tunnel': [584, 562],
-  'statue:p6': [460, 602], 'freight:p6': [584, 602], 'sign:p6': [522, 608],
- 
-  'water-station': [758, 548, 0.028], 'holo-table': [620, 320, 0.058], heater: [702, 286, 0.022], banner: [540, 286, 0.022],
-  'pad-north': [1048, 296, 0.1], 'shuttle-north': [1048, 284, 0.085], fountain: [1255, 308, 0.044], bench: [545, 384, 0.045],
-  'bench-west': [531, 386], 'bench-east': [559, 386], pond: [702, 576], 'pond-east': [816, 576], road: [785, 414], 'meet-west': [552, 314],
-  'meet-east': [690, 314], 'meet-south-west': [576, 342], 'meet-south-east': [666, 342],
+const CITY_AT: At = {
+  'district:nw': [310, 215], greenhouse: [200, 195, 0.06], planter: [320, 140, 0.06], 'nw-yard': [255, 205], 'nw-greenhouse': [150, 235], 'nw-planter': [365, 165], 'statue:nw': [203, 254], 'sign:nw': [310, 217], 'freight:nw': [425, 148],
+  'district:sw': [262, 630], generator: [215, 490, 0.06], workshop: [345, 482, 0.06], 'sw-yard': [268, 545], 'sw-generator': [150, 560], 'sw-workshop': [385, 520], 'statue:sw': [180, 606], 'sign:sw': [262, 632], 'freight:sw': [326, 588],
+  'district:se': [922, 500], module: [935, 400, 0.06], tripod: [1060, 424, 0.06], 'se-module': [860, 440], 'se-survey': [1110, 468], 'se-samples': [985, 450], 'statue:se': [1048, 502], 'sign:se': [922, 500], 'freight:se': [790, 468],
+  'district:ne': [968, 234], habitat: [1000, 150, 0.06], dish: [1115, 150, 0.03], 'ne-yard': [905, 180], 'ne-habitat': [1030, 180], 'statue:ne': [1090, 197], 'sign:ne': [968, 234], 'freight:ne': [845, 197],
+  'water-station': [530, 612, 0.03], 'holo-table': [607, 368, 0.036], heater: [650, 340, 0.03], banner: [565, 340, 0.03], 'pad-north': [1150, 612, 0.15], 'shuttle-north': [1150, 628, 0.1],
+  fountain: [1270, 650, 0.03], bench: [515, 535, 0.045], 'bench-west': [497, 537], 'bench-east': [533, 537], pond: [455, 662], 'pond-east': [690, 658],
+  road: [440, 283], 'meet-west': [566, 360], 'meet-east': [650, 360], 'meet-south-west': [580, 384], 'meet-south-east': [636, 384],
 };
-const HALL_AT: At = {
-  'district:nw': [268, 360], greenhouse: [212, 298, 0.05], planter: [322, 296, 0.034], 'nw-yard': [176, 346], 'nw-greenhouse': [268, 308],
-  'nw-planter': [360, 346], 'statue:nw': [206, 386], 'freight:nw': [330, 386], 'sign:nw': [268, 392], 'district:sw': [225, 574],
-  generator: [169, 506, 0.042], workshop: [279, 504, 0.05], 'sw-yard': [139, 560], 'sw-generator': [225, 516], 'sw-workshop': [311, 560],
-  'statue:sw': [163, 600], 'freight:sw': [287, 600], 'sign:sw': [225, 606], 'district:se': [858, 574], module: [802, 512, 0.045],
-  tripod: [912, 510, 0.03], 'se-module': [766, 560], 'se-survey': [858, 522], 'se-samples': [950, 560], 'statue:se': [796, 600],
-  'freight:se': [920, 600], 'sign:se': [858, 606], 'district:ne': [838, 374], habitat: [838, 322, 0.052], 'ne-yard': [776, 356],
-  'ne-habitat': [900, 356], 'statue:ne': [776, 396], 'freight:ne': [900, 396], 'sign:ne': [838, 402], dish: [882, 318, 0.022],
- 
-  'water-station': [500, 668, 0.03], 'holo-table': [555, 420, 0.058], heater: [640, 374, 0.022], banner: [470, 374, 0.022],
-  'pad-north': [1210, 388, 0.09], 'shuttle-north': [1210, 376, 0.085], fountain: [1158, 480, 0.048], bench: [555, 494, 0.05],
-  'bench-west': [539, 496], 'bench-east': [571, 496], pond: [440, 656], 'pond-east': [672, 656], road: [1075, 470], 'meet-west': [488, 410],
-  'meet-east': [622, 410], 'meet-south-west': [512, 438], 'meet-south-east': [600, 438],
+const RUIN_AT: At = {
+  'district:nw': [340, 258], greenhouse: [270, 138, 0.06], planter: [350, 132, 0.06], 'nw-yard': [340, 225], 'nw-greenhouse': [262, 165], 'nw-planter': [420, 176], 'statue:nw': [284, 222], 'sign:nw': [340, 265], 'freight:nw': [398, 222],
+  'district:sw': [250, 440], generator: [200, 362, 0.06], workshop: [300, 362, 0.06], 'sw-yard': [305, 395], 'sw-generator': [195, 395], 'sw-workshop': [400, 484], 'statue:sw': [180, 436], 'sign:sw': [250, 442], 'freight:sw': [318, 440],
+  'district:se': [1042, 480], module: [1050, 388, 0.06], tripod: [1180, 388, 0.06], 'se-module': [985, 430], 'se-survey': [1212, 427], 'se-samples': [1100, 420], 'statue:se': [975, 471], 'sign:se': [1042, 481], 'freight:se': [1156, 464],
+  'district:ne': [1122, 222], habitat: [1190, 168, 0.06], dish: [1100, 150, 0.03], 'ne-yard': [1065, 190], 'ne-habitat': [1180, 192], 'statue:ne': [1010, 207], 'sign:ne': [1122, 224], 'freight:ne': [1238, 202],
+  'district:p5': [760, 185], hut: [750, 140, 0.06], 'p5-yard': [690, 172], 'p5-hut': [830, 155], 'statue:p5': [635, 181], 'sign:p5': [760, 187], 'freight:p5': [890, 151],
+  'district:p6': [648, 665], tunnel: [650, 622, 0.06], 'p6-yard': [575, 632], 'p6-tunnel': [720, 632], 'statue:p6': [520, 642], 'sign:p6': [648, 666], 'freight:p6': [778, 632],
+  'water-station': [690, 575, 0.03], 'holo-table': [645, 420, 0.046], heater: [720, 380, 0.03], banner: [570, 440, 0.03], 'pad-north': [1120, 632, 0.13], 'shuttle-north': [1120, 646, 0.095],
+  fountain: [1220, 668, 0.03], bench: [690, 505, 0.045], 'bench-west': [672, 507], 'bench-east': [708, 507], pond: [560, 540], 'pond-east': [778, 563],
+  road: [850, 295], 'meet-west': [590, 425], 'meet-east': [700, 400], 'meet-south-west': [612, 450], 'meet-south-east': [680, 440],
 };
-const LAGOON_AT: At = {
-  'district:nw': [300, 214], greenhouse: [244, 146, 0.05], planter: [354, 144, 0.034], 'nw-yard': [214, 200], 'nw-greenhouse': [300, 156],
-  'nw-planter': [386, 200], 'statue:nw': [282, 238], 'freight:nw': [408, 242], 'sign:nw': [345, 246], 'district:sw': [240, 570],
-  generator: [184, 508, 0.042], workshop: [294, 506, 0.05], 'sw-yard': [148, 556], 'sw-generator': [240, 518], 'sw-workshop': [332, 556],
-  'statue:sw': [178, 596], 'freight:sw': [302, 596], 'sign:sw': [240, 602], 'district:se': [925, 502], module: [869, 432, 0.045],
-  tripod: [979, 430, 0.03], 'se-module': [843, 488], 'se-survey': [925, 442], 'se-samples': [1007, 488], 'statue:se': [863, 528],
-  'freight:se': [987, 528], 'sign:se': [925, 534], 'district:ne': [985, 250], habitat: [985, 198, 0.052], 'ne-yard': [923, 232],
-  'ne-habitat': [1047, 232], 'statue:ne': [900, 284], 'freight:ne': [1098, 236], 'sign:ne': [962, 292], dish: [1029, 194, 0.022],
-  'district:p5': [178, 324], hut: [178, 272, 0.052], 'p5-yard': [125, 290], 'p5-hut': [228, 325], 'statue:p5': [105, 348], 'freight:p5': [288, 300],
-  'sign:p5': [170, 354], 'district:p6': [712, 175], tunnel: [712, 123, 0.052], 'p6-yard': [654, 157], 'p6-tunnel': [770, 157],
-  'statue:p6': [650, 197], 'freight:p6': [774, 197], 'sign:p6': [712, 203],
- 
-  'water-station': [625, 592, 0.028], 'holo-table': [600, 360, 0.055], heater: [672, 320, 0.022], banner: [530, 320, 0.022],
-  'pad-north': [1215, 304, 0.085], 'shuttle-north': [1215, 292, 0.08], fountain: [1278, 458, 0.046], bench: [657, 414, 0.045],
-  'bench-west': [643, 416], 'bench-east': [671, 416], pond: [545, 626], 'pond-east': [706, 626], road: [1195, 400], 'meet-west': [535, 354],
-  'meet-east': [665, 354], 'meet-south-west': [560, 382], 'meet-south-east': [642, 382],
+const ICE_AT: At = {
+  'district:nw': [400, 285], greenhouse: [350, 198, 0.06], planter: [470, 203, 0.06], 'nw-yard': [420, 225], 'nw-greenhouse': [310, 240], 'nw-planter': [530, 240], 'statue:nw': [337, 280], 'sign:nw': [400, 287], 'freight:nw': [475, 268],
+  'district:sw': [250, 545], generator: [160, 472, 0.06], workshop: [270, 442, 0.06], 'sw-yard': [275, 482], 'sw-generator': [165, 505], 'sw-workshop': [390, 482], 'statue:sw': [187, 546], 'sign:sw': [252, 548], 'freight:sw': [332, 522],
+  'district:se': [1130, 590], module: [1090, 494, 0.06], tripod: [1215, 498, 0.06], 'se-module': [1020, 545], 'se-survey': [1240, 542], 'se-samples': [1130, 532], 'statue:se': [1066, 592], 'sign:se': [1130, 592], 'freight:se': [1186, 568],
+  'district:ne': [865, 215], habitat: [860, 134, 0.06], dish: [935, 110, 0.03], 'ne-yard': [800, 180], 'ne-habitat': [930, 180], 'statue:ne': [738, 192], 'sign:ne': [865, 217], 'freight:ne': [988, 192],
+  'water-station': [545, 690, 0.03], 'holo-table': [648, 355, 0.03], heater: [720, 330, 0.03], banner: [580, 330, 0.03], 'pad-north': [1240, 190, 0.11], 'shuttle-north': [1240, 204, 0.09],
+  fountain: [1305, 215, 0.03], bench: [628, 612, 0.045], 'bench-west': [610, 614], 'bench-east': [646, 614], pond: [535, 684], 'pond-east': [722, 684],
+  road: [800, 410], 'meet-west': [600, 352], 'meet-east': [696, 352], 'meet-south-west': [614, 382], 'meet-south-east': [682, 382],
 };
-
-/** Sci-fi, interior: a biodome on an orbital station — four sunken bays round the reactor, a docking deck to the east. */
-export const STATION: WorldPlate = charted(OUTPOST, {
-  id: 'station', src: '/world/terrain-station.jpg', entry: [1122, 300], figureScale: 0.5, at: STATION_AT,
-  labels: { nw: 'Garden bay', sw: 'Forge bay', se: 'Crystal bay', ne: 'Server bay', commons: 'Reactor plaza', field: 'Docking deck', pond: 'Coolant pool', 'pond-east': 'Pool rail', road: 'Deck ramp' },
+/** Painted in every map: the pods' own buildings, the landing circle, the fixtures. Drawn: the shuttle, the bench, the table. */
+const PAINTED = ['greenhouse', 'planter', 'habitat', 'dish', 'generator', 'workshop', 'module', 'tripod', 'hut', 'tunnel', 'water-station', 'heater', 'banner', 'pad-north', 'fountain'] as const;
+/** The home map: an open-pit mine, one haul road winding from the pit to the landing apron. */
+export const OUTPOST: WorldPlate = charted(ROLES, {
+  id: 'base', src: '/world/terrain.jpg', entry: [1010, 655], figureScale: 0.42, at: PIT_AT, painted: PAINTED,
+  labels: { nw: 'Drill terrace', sw: 'Container yard', se: 'Refinery', ne: 'Antenna plateau', commons: 'Road junction', field: 'Cargo apron', pond: 'Canal quay', 'pond-east': 'Canal bank', road: 'Haul road' },
 });
-/** Sci-fi, the isles: six floating islands joined to a hub by light bridges, a landing mesa to the east. */
-export const SKY_ISLES: WorldPlate = charted(withSixPods(OUTPOST), {
-  id: 'sky', src: '/world/terrain-sky.jpg', entry: [978, 292], figureScale: 0.5, at: SKY_AT,
-  labels: { nw: 'Canopy isle', sw: 'Spore isle', se: 'Ruin isle', ne: 'Crystal isle', p5: 'Falls isle', p6: 'Moss isle', commons: 'Hub isle', field: 'Landing mesa', pond: 'Pond islet', 'pond-east': 'Islet rim', road: 'East bridge' },
+/** Rooftops round a street canyon at night, joined by walkways that meet on a hanging platform. */
+export const CITY: WorldPlate = charted(ROLES, {
+  id: 'city', src: '/world/terrain-city.jpg', entry: [1050, 590], figureScale: 0.42, at: CITY_AT, painted: PAINTED,
+  labels: { nw: 'Server hall', sw: 'Fabrication bay', se: 'Cooling works', ne: 'Signal tower', commons: 'Hanging platform', field: 'Landing deck', pond: 'Rain pool', 'pond-east': 'Pool rim', road: 'West walkway' },
 });
-/** Fantasy, interior: a great hall inside the mountain — four chambers round the rune dais, the gate court to the east. */
-export const GREAT_HALL: WorldPlate = charted(VILLAGE, {
-  id: 'hall', src: '/world/fantasy/terrain-hall.jpg', entry: [1140, 374], figureScale: 0.5, at: HALL_AT,
-  labels: { nw: 'Library', sw: 'Winter garden', se: 'Crystal grotto', ne: 'Forge hall', commons: 'Rune dais', field: 'Gate court', pond: 'Spring', 'pond-east': 'Spring steps', road: 'Court steps' },
+/** SIX pods: the courts of one excavated ruin, opening off an ancient road. */
+export const RUIN: WorldPlate = charted(withSixPods(ROLES), {
+  id: 'ruin', src: '/world/terrain-ruin.jpg', entry: [1005, 632], figureScale: 0.42, at: RUIN_AT, painted: PAINTED,
+  labels: { nw: 'Observatory court', sw: 'Amphitheatre', se: 'Extractor court', ne: 'Beacon court', p5: 'Colonnade', p6: 'Cistern court', commons: 'Old road', field: 'Landing field', pond: 'Cistern steps', 'pond-east': 'East steps', road: 'Upper road' },
 });
-/** Fantasy, the isles: six islands in a lagoon joined to the plaza by bridges, the harbour quay to the east. */
-export const LAGOON: WorldPlate = charted(withSixPods(VILLAGE), {
-  id: 'lagoon', src: '/world/fantasy/terrain-lagoon.jpg', entry: [1160, 302], figureScale: 0.5, at: LAGOON_AT,
-  labels: { nw: 'Blossom isle', sw: 'Stone-ring isle', se: 'Mushroom isle', ne: 'Palm isle', p5: 'Falls isle', p6: 'Pine isle', commons: 'Plaza isle', field: 'Harbour quay', pond: 'Lily pond', 'pond-east': 'Pond rim', road: 'Quay', 'p5-hut': 'Hut', 'p6-tunnel': 'Cellar', 'p5-yard': 'Hut yard', 'p6-yard': 'Cellar yard' },
+/** A forward base on a frozen moon: an airstrip, a wreck, and a crevasse with a bridge over it. */
+export const ICE: WorldPlate = charted(ROLES, {
+  id: 'ice', src: '/world/terrain-ice.jpg', entry: [1165, 218], figureScale: 0.42, at: ICE_AT, painted: [...PAINTED, 'holo-table'],
+  labels: { nw: 'The wreck', sw: 'Vehicle yard', se: 'Drilling camp', ne: 'Radar compound', commons: 'Briefing ring', field: 'Landing square', pond: 'Ice hole', 'pond-east': 'Ice edge', road: 'Airstrip' },
 });
-
 /** Every plate the scene can show. Tests iterate this, so a new plate is checked automatically. */
-export const PLATES: readonly WorldPlate[] = [OUTPOST, VILLAGE, STATION, SKY_ISLES, GREAT_HALL, LAGOON];
+export const PLATES: readonly WorldPlate[] = [OUTPOST, CITY, RUIN, ICE];
 
 export interface Placement {
   x: number;

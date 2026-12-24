@@ -19,15 +19,17 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { Project, RoadmapChart as Chart, RoadmapEpic, RoadmapFeature, RoadmapFeatureState } from '../../types';
+import type { DeliveryReading, Project, RoadmapChart as Chart, RoadmapEpic, RoadmapFeature, RoadmapFeatureState } from '../../types';
 import { api } from '../../lib/api';
 import { THEME, word } from '../theme';
 import { DECK_ART } from '../bridge/art';
 import { DeckSprite } from '../bridge/Decks';
 import { RankPlate, captainSheet, useProjectRank } from '../bridge/rank';
 import { RouteView } from './RouteView';
+import { DeliveryScoreLine } from './DeliveryScoreLine';
 import { ROADMAP_ART, type RoadmapStrip } from './roadmapArt.generated';
 import { visionGauges, startBlock, dayOf } from './chartLayout';
+import { PromiseLine } from '../../components/PromiseChain';
 
 const ART = ROADMAP_ART[THEME] ?? ROADMAP_ART.scifi;
 export const STATE_LABEL: Record<RoadmapFeatureState, string> = { delivered: 'Delivered', 'under-way': 'Under way', planned: 'Planned', late: 'Late' };
@@ -138,6 +140,33 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
     return () => { alive = false; };
   }, [project.id, version]);
 
+  // THE DELIVERY SCORE: the chart carries the last 30 days; another period is read on its own.
+  const [period, setPeriod] = useState<{ from: string; to: string } | null>(null);
+  const [reading, setReading] = useState<DeliveryReading | null>(null);
+  useEffect(() => { setPeriod(null); }, [project.id]);
+  useEffect(() => {
+    if (!period) { setReading(chart?.deliveryScore ?? null); return; }
+    let alive = true;
+    api.getDeliveryScore(project.id, period).then((r) => { if (alive) { setReading(r); setError(''); } }).catch((e) => { if (alive) setError(errText(e)); });
+    return () => { alive = false; };
+  }, [chart, period, project.id]);
+  const resetBaseline = useCallback(async () => {
+    setBusy(true);
+    try { setReading(await api.resetDeliveryBaseline(project.id, period ?? {})); setError(''); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  }, [project.id, period]);
+  /** Saved as a file: the rows the median is counted from. */
+  const downloadCsv = useCallback(async () => {
+    try {
+      const text = await api.getDeliveryScoreCsv(project.id, period ?? {});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+      a.download = `delivery-score-${reading?.from ?? ''}-to-${reading?.to ?? ''}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      setError('');
+    } catch (e) { setError(errText(e)); }
+  }, [project.id, period, reading?.from, reading?.to]);
+
   // The officer's height follows the deck's.
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
@@ -208,6 +237,15 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
                 {chart.goal.measure && <span className="ml-2 text-gray-400">{chart.goal.measure}</span>}
               </p>
             )}
+            {/* the MVP cut line, read against the goal: same words and colours as the Goal stage */}
+            {chart.goal && chart.mvp && chart.mvp.total > 0 && (
+              <p data-mvp-against-goal className={`mb-1 text-[12px] font-mono ${chart.mvp.serving < chart.mvp.total ? 'text-[#FFC14D]' : 'text-emerald-300'}`}>MVP: {chart.mvp.serving} of {chart.mvp.total} features serve the goal</p>
+            )}
+            {/* THE PROMISE: who gets what. The goal's is read; the product's is written here. Every epic is written against them. */}
+            <div data-vision-promise className="mb-1 space-y-0.5">
+              {chart.goalPromise && <PromiseLine level="goal" value={chart.goalPromise} name={chart.goal?.name} />}
+              <PromiseLine level="product" value={chart.promise ?? ''} busy={busy} onSave={(p) => { void change(() => api.setRoadmapPromise(project.id, p)); }} />
+            </div>
             {visionDraft !== null ? (
               <div className="flex items-start gap-2">
                 <textarea autoFocus value={visionDraft} onChange={(e) => setVisionDraft(e.target.value)} rows={2} aria-label="The project's vision"
@@ -246,7 +284,7 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
                 STACKED, one under the other — side by side they ran over the chart's title. */}
             {toolbar && <div data-roadmap-toolbar className="self-stretch mb-auto pt-1 flex flex-col items-start gap-2 [&>*]:max-w-full">{toolbar}</div>}
             <DeckSprite sheet={captainSheet(DECK_ART.sheets.captain, rank?.id)} cycle={officerAnim(chart.totals)} fps={4} height={officerH} />
-            {/* His rank: one promotion per goal reached (bridge/rank.tsx). */}
+            {/* His rank: one promotion per epic on time, through QA, signed off by one tester (bridge/rank.tsx). */}
             {rank && <div className="mt-1"><RankPlate rank={rank} name={project.name} /></div>}
           </div>
 
@@ -275,6 +313,7 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
             {error && <p className="text-[13px] text-ember-300 px-6 pt-2">{error}</p>}
 
             <RouteView chart={chart} busy={busy} selectedFeature={selected} padBottom={picked ? 200 : undefined}
+                aboveCards={reading && <DeliveryScoreLine reading={reading} busy={busy} onReset={() => void resetBaseline()} onDownload={() => void downloadCsv()} onPeriod={setPeriod} />}
                 iconOf={iconOf} notesOf={(e) => epicStatus(e, epicNumber)} node={(st) => <Node state={st} size={12} />}
                 destination={ART.destination ? <Strip art={ART.destination} height={104} fps={2} /> : null}
                 ship={ART.today ? <Strip art={ART.today} height={26} fps={8} /> : null}
@@ -319,7 +358,7 @@ function EpicEditor({ epic, others, busy, onSave, onDelete, onClose }: {
   return (
     <form data-epic-editor className="absolute left-0 top-0 z-40 w-[300px] p-3 space-y-2 rounded-[10px] border border-[rgba(96,160,255,0.4)] bg-[#0A1224] shadow-[0_10px_30px_rgba(0,0,0,0.6)]" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave({ name, outcome, icon, targetDate, dependsOn, qaCommand }); }}>
       <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Epic name" className="glass-input w-full h-8 px-2 rounded-[7px] text-[13px]" />
-      <input value={outcome} onChange={(e) => setOutcome(e.target.value)} aria-label="What this epic delivers" placeholder="What it delivers" className="glass-input w-full h-8 px-2 rounded-[7px] text-[13px]" />
+      <input value={outcome} onChange={(e) => setOutcome(e.target.value)} aria-label="The promise of this epic" title="Who gets what from this epic, in their words" placeholder="The promise: who gets what" className="glass-input w-full h-8 px-2 rounded-[7px] text-[13px]" />
       <div className="flex gap-1 flex-wrap">
         {ART.icons.map((g) => (
           <button type="button" key={g.id} onClick={() => setIcon(g.id)} aria-label={`Icon: ${g.id}`} aria-pressed={icon === g.id}

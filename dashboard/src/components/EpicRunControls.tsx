@@ -3,6 +3,8 @@
  *   "Break into features" — a cartridge proposes the epic's features with criteria; the review waits
  *                           under "✦ Review the plan" on the Roadmap board.
  *   "Start epic" / "Stop" — its features run one after another, in roadmap order (server: lib/epic-run.ts).
+ *   "Lightspeed"          — the same run with the person asked once: the criteria of the whole epic up
+ *                           front, then every feature without stopping (server: lib/epic-lightspeed.ts).
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
@@ -49,9 +51,14 @@ export function EpicRunControls({ epic, onChanged }: { epic: RoadmapEpic; onChan
       </button>
       {running
         ? <button data-epic-stop className={`${btn} border-amber-300/50 text-amber-100`} disabled={busy} onClick={() => act(() => api.stopEpic(epic.id), 'Stopped — the feature in progress finishes; no next one starts.')}>■ Stop epic</button>
-        : <button data-epic-run-start className={`${btn} border-emerald-400/50 bg-emerald-500/10 text-emerald-200`} disabled={busy || !agentId || left === 0}
-            title="Its features run one after another, in roadmap order — each through its own pilot"
-            onClick={() => act(() => api.startEpic(epic.id, agentId), '')}>▶ Start epic</button>}
+        : <>
+            <button data-epic-run-start className={`${btn} border-emerald-400/50 bg-emerald-500/10 text-emerald-200`} disabled={busy || !agentId || left === 0}
+              title="Its features run one after another, in roadmap order — each through its own pilot"
+              onClick={() => act(() => api.startEpic(epic.id, agentId), '')}>▶ Start epic</button>
+            <button data-epic-lightspeed-start className={`${btn} border-[#7C6CFF]/60 bg-[#7C6CFF]/15 text-violet-100`} disabled={busy || !agentId || left === 0}
+              title="The criteria for the whole epic are written and approved once; then every feature is built without stopping, and QA and the testers get the epic at the end"
+              onClick={() => act(() => api.startEpicLightspeed(epic.id, agentId), '')}>» Lightspeed</button>
+          </>}
       {(running || epic.run?.note) && <span data-epic-run-note className={`text-[12px] ${running ? 'text-emerald-300' : 'text-gray-400'}`}>{epic.run?.note}</span>}
       {note && <span className="text-[12px] text-gray-300 basis-full text-right">{note}</span>}
     </div>

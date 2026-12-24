@@ -32,8 +32,12 @@
  */
 import { v4 as uuid } from 'uuid';
 import db from '../db.js';
-import { goalOutcomeOf, goalOutcomeLine, type GoalOutcome } from './objective-link.js';
+import { goalOutcomeOf, goalOutcomeLine, servingOf, type GoalOutcome } from './objective-link.js';
+import { projectPromise, promiseChain } from './promise.js';
 import { buildProjectSpec, epicQaOf, type EpicQa, type SpecFeature } from './project-spec.js';
+import { epicClock, fillOutcomeEstimates, stampOutcome, type EpicClock } from './epic-clock.js';
+import { firstTimeOf, firstTimeShare, type FirstTime, type FirstTimeShare } from './first-time.js';
+import { epicScore, readingOf, type EpicScore, type DeliveryReading } from './delivery-score.js';
 import { epicQaBlock, epicQaRunSummary, cleanQaCommand, type EpicQaRunSummary } from './qa/epic-qa-store.js';
 
 export class RoadmapError extends Error {
@@ -74,6 +78,11 @@ for (const [table, column, type] of [
   ['epics', 'qa_command', "TEXT NOT NULL DEFAULT ''"],
   // Opt-in (2026-11-24): the next epic's build stages wait until earlier epics pass QA (epicOrderWait).
   ['projects', 'epic_qa_gate', 'INTEGER NOT NULL DEFAULT 0'],
+  // THE CLOCK ON AN EPIC (lib/epic-clock.ts): when its outcome was first written (an estimate for
+  // epics older than this record), and when it was accepted ('' = not).
+  ['epics', 'outcome_at', "TEXT NOT NULL DEFAULT ''"],
+  ['epics', 'outcome_estimated', 'INTEGER NOT NULL DEFAULT 0'],
+  ['epics', 'accepted_at', "TEXT NOT NULL DEFAULT ''"],
 ] as const) {
   const has = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
   if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
@@ -89,6 +98,8 @@ export interface ChartFeature {
   name: string;
   /** Above the MVP cut line a Mission Briefing set. */
   mvp: boolean;
+  /** Does it serve the project's goal (objective-link.ts servingOf): it does when its epic does. */
+  serves: boolean;
   slug: string;
   state: FeatureState;
   epicId: string;
@@ -104,6 +115,8 @@ export interface ChartFeature {
   /** The epics its OWN epic waits on that are not delivered yet: they must be done before it can be. */
   waitsOnEpics: string[];
   summary: string;
+  /** Its QA and tester result, read from the records (lib/first-time.ts). */
+  firstTime: FirstTime;
 }
 
 export interface ChartEpic {
@@ -116,12 +129,20 @@ export interface ChartEpic {
   qa: EpicQa;
   /** When it passed QA ('' = not yet). */
   qaPassedAt: string;
+  /** From its outcome being written to its being accepted (lib/epic-clock.ts): the days, or why it is not counted. */
+  clock: EpicClock;
+  /** How many of its features were first-time, over all of them (lib/first-time.ts). */
+  firstTimeShare: FirstTimeShare;
+  /** Its delivery score (lib/delivery-score.ts): its days over its first-time share. null when it is not accepted or has no feature. */
+  score: EpicScore | null;
   /** Its QA run for the current finish (lib/qa/epic-acceptance.ts) — null when it has not run since it finished. */
   qaRun: EpicQaRunSummary | null;
   /** The epic's own QA command ('' = the project's default applies). */
   qaCommand: string;
   icon: string;
   position: number;
+  /** Does it serve the project's goal (objective-link.ts servingOf) — false for all when the project serves none. */
+  serves: boolean;
   /** Along the timeline: dated features by date, then the undated ones in list order. */
   features: ChartFeature[];
   progress: { done: number; total: number };
@@ -146,9 +167,16 @@ export interface ChartEpic {
 export interface RoadmapChart {
   project: { id: string; name: string };
   vision: string;
+  /** The product's promise, and the promise of the goal it serves (lib/promise.ts): every epic's is written against them. '' = none yet. */
+  promise: string;
+  goalPromise: string;
   /** The outcome of the goal the project serves: shown with the vision. null when it serves none. */
   goal: GoalOutcome | null;
+  /** The MVP cut line read against the goal (servingOf): how many features are above it, and how many of those serve the goal. */
+  mvp: { total: number; serving: number };
   epics: ChartEpic[];
+  /** The delivery score of the last 30 days (lib/delivery-score.ts): the accepted epics, their median, the baseline and the percent of it. */
+  deliveryScore: DeliveryReading;
   /** Features in no epic yet. */
   unassigned: ChartFeature[];
   /** The window the chart draws: whole months that hold today and every dated feature. */
@@ -201,7 +229,7 @@ function stateOf(f: SpecFeature, today: string): FeatureState {
 }
 
 /** Dated features first, by date; then the rest in the project's own order. */
-function alongTheTimeline(a: ChartFeature & { position: number }, b: ChartFeature & { position: number }): number {
+function alongTheTimeline(a: Omit<ChartFeature, 'firstTime'> & { position: number }, b: Omit<ChartFeature, 'firstTime'> & { position: number }): number {
   const ka = a.targetDate || a.completedAt?.slice(0, 10) || '';
   const kb = b.targetDate || b.completedAt?.slice(0, 10) || '';
   if (ka && kb && ka !== kb) return ka < kb ? -1 : 1;
@@ -230,13 +258,15 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
     .map((r) => [r.id as string, r]));
   const planned = spec.features.filter((f) => f.status !== 'existing');
   const ids = new Set(planned.map((f) => f.id));
+  // Which goal the work serves is decided in one place (servingOf); the chart only carries it.
+  const serving = servingOf(projectId);
 
   const features = planned.map((f) => {
     const row = rows.get(f.id) ?? {};
     return {
       id: f.id, name: f.name, slug: f.slug, state: stateOf(f, today),
       epicId: String(row.epic_id || ''), startDate: String(row.start_date || ''), targetDate: f.targetDate || '',
-      completedAt: f.completedAt, dependsOn: parseIds(row.depends_on).filter((id) => ids.has(id)), blockedBy: [] as string[], waitsOnEpics: [] as string[], mvp: !!row.mvp,
+      completedAt: f.completedAt, dependsOn: parseIds(row.depends_on).filter((id) => ids.has(id)), blockedBy: [] as string[], waitsOnEpics: [] as string[], mvp: !!row.mvp, serves: !!serving.features[f.id],
       summary: f.intent.summary, position: f.position, specStatus: f.status,
     };
   });
@@ -262,7 +292,7 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
     f.waitsOnEpics = (epicNeeds.get(f.epicId) ?? []).filter((id) => !epicDone(id));
   }
 
-  const strip = ({ position: _p, specStatus: _s, ...f }: (typeof features)[number]): ChartFeature => { void _p; void _s; return f; };
+  const strip = ({ position: _p, specStatus: _s, ...f }: (typeof features)[number]): ChartFeature => { void _p; void _s; return { ...f, firstTime: firstTimeOf(projectId, f.id) }; };
   const epicRows = db.prepare('SELECT * FROM epics WHERE project_id = ? ORDER BY position, created_at').all(projectId) as Record<string, unknown>[];
   const known = new Set(epicRows.map((e) => e.id as string));
   const epicFeatures = new Map(epicRows.map((e) => [e.id as string, features.filter((f) => f.epicId === e.id).sort(alongTheTimeline)]));
@@ -273,22 +303,28 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
   }
   const epics: ChartEpic[] = epicRows.map((e) => {
     const mine = epicFeatures.get(e.id as string) ?? [];
+    const stripped = mine.map(strip);
     const targetDate = String(e.target_date || '');
     const dependsOn = parseIds(e.depends_on).filter((id) => known.has(id) && id !== e.id);
     const blockedBy = dependsOn.filter((id) => !epicDelivered.has(id));
     const deliveredAt = epicDelivered.has(e.id as string) ? epicDelivered.get(e.id as string) || null : null;
     const isDelivered = epicDelivered.has(e.id as string);
     // A blocked epic offers nothing: what it waits on comes first.
+    const qa = epicQaOf(e.id as string);
+    const clock = epicClock(e, mine.map((f) => f.id), qa);
+    const share = firstTimeShare(stripped.map((f) => f.firstTime));
     const next = blockedBy.length > 0 ? undefined : mine.find((f) => (f.state === 'planned' || f.state === 'late') && f.blockedBy.length === 0 && f.waitsOnEpics.length === 0 && !isUnderWay(f.id));
     return {
       targetDate, dependsOn, blockedBy, deliveredAt,
       onTime: isDelivered && !!targetDate && !!deliveredAt && deliveredAt.slice(0, 10) <= targetDate,
       late: !isDelivered && !!targetDate && targetDate < today,
       id: e.id as string, name: e.name as string, outcome: (e.outcome as string) || '', doneWhen: (e.done_when as string) || '', icon: (e.icon as string) || '',
-      qa: epicQaOf(e.id as string), qaPassedAt: String(e.qa_passed_at || ''),
+      qa, qaPassedAt: String(e.qa_passed_at || ''),
+      clock, firstTimeShare: share, score: epicScore({ clock, firstTimeShare: share }),
       qaRun: epicQaRunSummary(e.id as string), qaCommand: String(e.qa_command || ''),
       position: (e.position as number) || 0,
-      features: mine.map(strip),
+      serves: !!serving.epics[e.id as string],
+      features: stripped,
       progress: { done: mine.filter((f) => f.state === 'delivered').length, total: mine.length },
       nextUp: next?.id ?? null,
       // Start epic (lib/epic-run.ts): whether it starts its features one after another, and where it is.
@@ -303,8 +339,12 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
   return {
     project: { id: projectId, name: spec.project.name },
     vision: String((db.prepare('SELECT vision FROM projects WHERE id = ?').get(projectId) as { vision?: string } | undefined)?.vision || ''),
+    promise: projectPromise(projectId),
+    goalPromise: promiseChain({ projectId }).goal,
     goal: goalOutcomeOf(projectId),
+    mvp: serving.mvp,
     epics, unassigned,
+    deliveryScore: readingOf(projectId, epics, undefined, now),
     // A month of room before the first date and two after the last, so nothing sits on the edge.
     range: { from: monthStart(addMonths(dates[0], -1)), to: monthEnd(addMonths(dates[dates.length - 1], 2)) },
     today, totals,
@@ -358,8 +398,10 @@ export function createEpic(projectId: string, input: { name?: unknown; outcome?:
   const dependsOn = epicDependsOrThrow(projectId, null, input.dependsOn);
   const id = uuid();
   const position = ((db.prepare('SELECT MAX(position) AS p FROM epics WHERE project_id = ?').get(projectId) as { p: number | null }).p ?? -1) + 1;
-  db.prepare('INSERT INTO epics (id, project_id, name, outcome, icon, position, target_date, depends_on, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run(id, projectId, name, String(input.outcome ?? '').trim().slice(0, 600), String(input.icon ?? '').trim().slice(0, 40), position, targetDate, JSON.stringify(dependsOn), nowIso(), nowIso());
+  const outcome = String(input.outcome ?? '').trim().slice(0, 600);
+  const now = nowIso();
+  db.prepare('INSERT INTO epics (id, project_id, name, outcome, outcome_at, icon, position, target_date, depends_on, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(id, projectId, name, outcome, stampOutcome(null, outcome, now), String(input.icon ?? '').trim().slice(0, 40), position, targetDate, JSON.stringify(dependsOn), now, now);
   return { id };
 }
 
@@ -374,9 +416,13 @@ export function updateEpic(epicId: string, input: { name?: unknown; outcome?: un
   if (input.qaCommand !== undefined) {
     try { qaCommand = cleanQaCommand(input.qaCommand); } catch (err) { throw new RoadmapError((err as Error).message); }
   }
-  db.prepare('UPDATE epics SET name = ?, outcome = ?, icon = ?, target_date = ?, depends_on = ?, qa_command = ?, updated_at = ? WHERE id = ?').run(
+  const outcome = input.outcome === undefined ? String(e.outcome || '') : String(input.outcome ?? '').trim().slice(0, 600);
+  // An epic older than the clock gets its estimate before this save can hide that it had an outcome.
+  fillOutcomeEstimates(epicId);
+  const outcomeAt = stampOutcome(epicRow(epicId), outcome, nowIso());
+  db.prepare('UPDATE epics SET name = ?, outcome = ?, outcome_at = ?, icon = ?, target_date = ?, depends_on = ?, qa_command = ?, updated_at = ? WHERE id = ?').run(
     name,
-    input.outcome === undefined ? e.outcome : String(input.outcome ?? '').trim().slice(0, 600),
+    outcome, outcomeAt,
     input.icon === undefined ? e.icon : String(input.icon ?? '').trim().slice(0, 40),
     targetDate, JSON.stringify(dependsOn), qaCommand,
     nowIso(), epicId,

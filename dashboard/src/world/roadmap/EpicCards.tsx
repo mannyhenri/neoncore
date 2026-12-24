@@ -14,6 +14,14 @@ import { EpicRunControls } from '../../components/EpicRunControls';
 
 export const CARD_STATE: Record<EpicStage, string> = { commended: 'Done', delivered: 'Done', 'under-way': 'Under way', late: 'Late', blocked: 'Waiting', planned: 'Planned' };
 const FEATURE_WORD: Record<RoadmapFeature['state'], string> = { delivered: 'done', 'under-way': 'under way', planned: 'planned', late: 'late' };
+/** A feature's QA and tester result (server lib/first-time.ts): the word on its row, and what it means. */
+const FIRST_TIME_WORD: Record<NonNullable<RoadmapFeature['firstTime']>, string> = { 'first-time': 'First time', 'sent-back': 'Sent back', 'no-tester-yet': 'No tester yet', 'no-qa-run': 'No QA run' };
+const FIRST_TIME_TITLE: Record<NonNullable<RoadmapFeature['firstTime']>, string> = {
+  'first-time': 'Its first QA run passed and its first tester answer was a sign-off',
+  'sent-back': 'Its first QA run failed, or a tester reported a failure on its first delivery. It stays sent back',
+  'no-tester-yet': 'No tester has signed it off or reported a failure',
+  'no-qa-run': 'It has no QA run of its own',
+};
 const longDay = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const DRAG_TYPE = 'text/neoncore-feature';
 
@@ -114,7 +122,46 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                     {e.qa === 'waiting' && onPassQa && (
                       <div className="mt-2"><EpicQaControls epicId={e.id} epicName={e.name} qa={e.qa} run={e.qaRun ?? null} busy={busy} onPassQa={() => onPassQa(e)} onChanged={onQaChanged} /></div>
                     )}
-                    {e.outcome && <p className="mt-2 text-[14px] text-gray-300">{e.outcome}</p>}
+                    {/* WHICH GOAL: the goal and measure this epic moves, or 'No goal'. Nothing when the project serves none. */}
+                    {chart.goal && (e.serves === false ? (
+                      <p data-epic-goal="none" title="This epic does not serve the project's goal" className="mt-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">No goal</p>
+                    ) : e.serves && (
+                      <p data-epic-goal="serves" title={[chart.goal.name, chart.goal.measure].filter(Boolean).join(' · ')} className="mt-2 text-[13px] leading-snug text-[#8FE9E0] line-clamp-2">
+                        <span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Goal</span>
+                        <span className="text-gray-100">{chart.goal.name}</span>
+                        {chart.goal.measure && <span className="ml-2 text-gray-400">{chart.goal.measure}</span>}
+                      </p>
+                    ))}
+                    {e.outcome && <p data-epic-promise className="mt-2 text-[14px] text-gray-300" title="The promise of this epic: who gets what"><span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Promise</span>{e.outcome}</p>}
+                    {/* THE CLOCK: days from the outcome being written to the epic being accepted, or why it is not counted. */}
+                    {e.clock && (e.clock.days != null ? (
+                      <p data-epic-clock="counted" title="From the outcome being written to the epic being accepted: QA passed and a tester signed off every feature" className="mt-2 text-[14px] text-gray-100">
+                        <span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Clock</span>
+                        <span className="font-mono tabular-nums">{e.clock.days.toFixed(1)} days</span>
+                        {e.clock.outcomeEstimated && <span data-epic-clock-estimate title="The outcome is older than this record: counted from the day the epic was created" className="ml-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">est.</span>}
+                        {/* THE SCORE, beside the clock: its days over the share of its features that were first-time. */}
+                        {e.score && (
+                          <span data-epic-score title="Delivery score: the days of the clock divided by the share of features that were first-time. Lower is better." className="ml-4 whitespace-nowrap">
+                            <span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Score</span>
+                            {e.score.allSentBack || e.score.value == null
+                              ? <span className="text-ember-300">all sent back</span>
+                              : <span className="font-mono tabular-nums">{e.score.value.toFixed(1)}</span>}
+                            {e.score.estimated && <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">est.</span>}
+                          </span>
+                        )}
+                      </p>
+                    ) : e.clock.reason && (
+                      <p data-epic-clock="not-counted" className="mt-2 text-[14px] text-gray-400">
+                        <span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Clock</span>{e.clock.reason}
+                      </p>
+                    ))}
+                    {/* FIRST TIME: how many of its features passed QA and a tester the first time, over all of them. */}
+                    {e.firstTimeShare && e.firstTimeShare.percent != null && (
+                      <p data-epic-first-time title="Features whose first QA run passed and whose first tester answer was a sign-off, over all the features of the epic" className="mt-2 text-[14px] text-gray-100">
+                        <span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">First time</span>
+                        <span className="font-mono tabular-nums">{e.firstTimeShare.firstTime} of {e.firstTimeShare.total} · {e.firstTimeShare.percent}%</span>
+                      </p>
+                    )}
                     <div className="mt-2.5 flex items-center gap-3">
                       <div role="progressbar" aria-label={`${e.name}: features done`} aria-valuemin={0} aria-valuemax={e.progress.total} aria-valuenow={e.progress.done} className="flex-1 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                         <span className="block h-full bg-emerald-400/80" style={{ width: `${pct}%` }} />
@@ -143,7 +190,9 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                           className={`w-full flex items-center gap-3 h-11 px-3 rounded-[10px] border text-left ${selectedFeature === f.id ? 'border-[#3FB4FF] bg-[rgba(20,70,130,0.45)]' : 'border-white/[0.08] bg-[rgba(10,18,36,0.7)] hover:border-white/20'}`}>
                           <span aria-hidden="true" className="text-gray-600 tracking-[-0.2em] cursor-grab">⋮⋮</span>
                           <span className={`flex-1 min-w-0 truncate font-mono text-[13px] tracking-[0.12em] uppercase ${f.state === 'delivered' ? 'text-gray-300' : 'text-gray-100'}`}>{f.name}</span>
+                          {chart.goal && f.serves === false && <span data-no-goal title="Its epic does not serve the project's goal" className="shrink-0 font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">No goal</span>}
                           {f.mvp && <span data-feature-mvp title="In the MVP (Mission Briefing cut line)" className="shrink-0 px-1.5 rounded-full text-[10px] font-bold tracking-[0.12em] border border-amber-300/60 text-amber-200">MVP</span>}
+                          {f.firstTime && <span data-feature-first-time={f.firstTime} title={FIRST_TIME_TITLE[f.firstTime]} className={`shrink-0 font-mono text-[11px] uppercase tracking-[0.1em] ${f.firstTime === 'first-time' ? 'text-emerald-300' : f.firstTime === 'sent-back' ? 'text-[#FF8A3D]' : 'text-gray-400'}`}>{FIRST_TIME_WORD[f.firstTime]}</span>}
                           <span data-feature-word className={`shrink-0 text-[12px] ${f.state === 'delivered' ? 'text-emerald-300' : f.state === 'late' ? 'text-[#FF8A3D]' : waits ? 'text-amber-200' : f.state === 'under-way' ? 'text-neon-300' : 'text-gray-400'}`}>{word}</span>
                         </button>
                       </li>

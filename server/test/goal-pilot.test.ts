@@ -122,6 +122,7 @@ const QUESTIONS = {
 
 const BRIEF = {
   slug: 'Expenses Tracking!',
+  promise: 'The owner sees the month\'s profit without opening a spreadsheet',
   summary: 'Owners record expenses next to income so monthly profit is visible.',
   successMetric: 'An owner adds an expense and sees it in the monthly total.',
   inScope: ['Expense entry form', 'Monthly totals'],
@@ -202,7 +203,7 @@ test('scope normalization keeps what is usable and says what it dropped', () => 
     assert.equal(complete.value.brief.slug, 'expenses-tracking');
     assert.equal(complete.value.brief.inScope, '- Expense entry form\n- Monthly totals', 'a list arrives one item per line');
   }
-  assert.match(normalizeScopeResult({ status: 'complete', brief: { summary: 'x' } }).error, /acceptance criteria/);
+  assert.match(normalizeScopeResult({ status: 'complete', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'x' } }).error, /acceptance criteria/);
   assert.match(normalizeScopeResult({ status: 'questions', questions: [] }).error, /no usable questions/);
   assert.match(normalizeScopeResult({ status: 'maybe' }).error, /status must be/);
 });

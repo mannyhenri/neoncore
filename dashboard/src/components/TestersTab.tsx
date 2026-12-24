@@ -149,6 +149,7 @@ export function TestersTab({ project, agents }: { project: Project; agents: Agen
             <>
               {!view.project.recipe.command && <p className="text-[13px] text-amber-300">No start command yet: nothing can run for testers. Set it under <button type="button" className="underline" onClick={() => setTab('setup')}>Setup</button>.</p>}
               <Previews view={view} busy={busy} act={act} projectId={project.id} part="list" />
+              <EpicHolds view={view} busy={busy} act={act} />
               <TestRounds view={view} busy={busy} act={act} />
               <Builds view={view} busy={busy} act={act} projectId={project.id} part="list" />
             </>
@@ -540,6 +541,9 @@ export function Previews({ view, busy, act, projectId, part }: { view: TesterVie
   const testingNow = new Set(current.filter((p) => p.status === 'live').flatMap((p) => (p.testing ?? []).filter((t) => t.active).map((t) => t.testerId))).size;
   const save = () => act(() => testerApi.update(projectId, { recipe: { command: cmd.trim(), setup: setup.trim(), dir: dir.trim(), path: landing.trim(), backendUrl: backend.trim() } }));
 
+  // A feature of an epic the testers do not have yet has no preview of its own (server lib/tester/previews.ts).
+  const heldIds = new Set((view.epicHolds ?? []).flatMap((h) => h.features.map((f) => f.id)));
+  const isHeld = (pv: PreviewView) => pv.status === 'stopped' && !pv.standing && !!pv.error && heldIds.has(pv.featureGoalId);
   const row = (pv: PreviewView) => (
     <li key={pv.id} className="rounded-[10px] border border-white/[0.06] p-3" data-testid="preview">
       <div className="flex flex-wrap gap-2 items-center justify-between">
@@ -553,10 +557,11 @@ export function Previews({ view, busy, act, projectId, part }: { view: TesterVie
       {(pv.status === 'starting' || pv.status === 'failed') && <PreviewProgress pv={pv} seeded={!!r.setup} />}
       {pv.status === 'live' && <PreviewTesting pv={pv} view={view} />}
       {pv.status === 'live' && pv.error && <p className="text-[12px] text-amber-300 mt-1">{pv.error}</p>}
+      {isHeld(pv) && <p className="text-[12px] text-gray-400 mt-1" data-testid="preview-held">{pv.error}</p>}
       <div className="flex flex-wrap gap-2 mt-2">
         {pv.status === 'live' && pv.link && <a className={`${quietBtn} inline-flex items-center`} href={pv.link} target="_blank" rel="noreferrer">Open</a>}
         {pv.status === 'live' && pv.link && <Copy text={pv.link} what="Copy link" />}
-        <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.restartPreview(pv.id, false))}>{pv.status === 'failed' ? 'Try again' : pv.status === 'stopped' ? 'Start again' : 'Restart'}</button>
+        {!isHeld(pv) && <button className={quietBtn} disabled={busy} onClick={() => act(() => testerApi.restartPreview(pv.id, false))}>{pv.status === 'failed' ? 'Try again' : pv.status === 'stopped' ? 'Start again' : 'Restart'}</button>}
         {pv.status === 'live' && <button className={quietBtn} disabled={busy} onClick={() => { if (confirm('Restart with fresh data? What testers did in this preview is wiped.')) void act(() => testerApi.restartPreview(pv.id, true)); }}>Reset data</button>}
         {pv.status !== 'stopped' && <button className={dangerBtn} disabled={busy} onClick={() => act(() => testerApi.stopPreview(pv.id))}>Stop</button>}
         {pv.status !== 'starting' && pv.status !== 'failed' && <button className={quietBtn} onClick={() => setOpen(open === pv.id ? null : pv.id)}>{open === pv.id ? 'Hide log' : 'Log'}</button>}
@@ -730,21 +735,130 @@ export function IssueReach({ g }: { g: TesterGroupView }) {
 const SOURCE_WORD = { criteria: 'general steps — nobody has written them for this feature yet', cartridge: 'written by the cartridge', owner: 'written by you' } as const;
 const KIND_LABEL: Record<QuestionKind, string> = { yes_no: 'yes/no', rating: 'rating', text: 'text' };
 
-/** TEST ROUNDS: each feature that reached the testers — how they test it, what they answer, and how they answered. */
+type RoundState = 'reports' | 'answered' | 'waiting' | 'writing' | 'undelivered' | 'signed';
+/** Where a feature stands with the testers. The order is the order of the list: what needs somebody first. */
+const ROUND_ORDER: RoundState[] = ['reports', 'answered', 'waiting', 'writing', 'undelivered', 'signed'];
+const ROUND_TONE: Record<RoundState, string> = { reports: 'with_team', answered: 'needs_info', waiting: 'received', writing: 'building', undelivered: 'wont_fix', signed: 'fixed' };
+export function roundState(r: TesterRoundView): { state: RoundState; words: string } {
+  const so = r.signoff;
+  if (r.writing) return { state: 'writing', words: 'Writing the steps' };
+  if (!so) return { state: 'undelivered', words: 'Not with testers yet' };
+  if (so.done) return { state: 'signed', words: 'Signed off' };
+  if (so.openIssues > 0) return { state: 'reports', words: `${so.openIssues} report${so.openIssues === 1 ? '' : 's'} open` };
+  if (so.waiting.length) return { state: 'answered', words: 'Answered, not signed' };
+  return { state: 'waiting', words: 'Waiting for testers' };
+}
+const byNeed = (a: TesterRoundView, b: TesterRoundView) => ROUND_ORDER.indexOf(roundState(a).state) - ROUND_ORDER.indexOf(roundState(b).state);
+
+/** The features of one epic (or of none): what still needs a tester first, what is signed off folded under it. */
+function RoundList({ rounds, busy, act }: { rounds: TesterRoundView[]; busy: boolean; act: Act }) {
+  const open = rounds.filter((r) => roundState(r).state !== 'signed').sort(byNeed);
+  const signed = rounds.filter((r) => roundState(r).state === 'signed');
+  return (
+    <>
+      {open.map((r) => <Round key={r.goalId} r={r} busy={busy} act={act} />)}
+      {signed.length > 0 && (
+        <details data-testid="rounds-signed">
+          <summary className="text-[12px] text-emerald-300/80 cursor-pointer">Signed off ({signed.length})</summary>
+          <div className="space-y-2 mt-2">{signed.map((r) => <Round key={r.goalId} r={r} busy={busy} act={act} />)}</div>
+        </details>
+      )}
+    </>
+  );
+}
+
+/** TEST ROUNDS: each feature that reached the testers, epic by epic — where it stands, and behind "Details" how it is tested and answered. */
 export function TestRounds({ view, busy, act }: { view: TesterView; busy: boolean; act: Act }) {
   const rounds = view.rounds ?? [];
   if (!rounds.length) return null;
+  const epics = [...new Set(rounds.map((r) => r.epicId ?? '').filter(Boolean))];
+  const loose = rounds.filter((r) => !r.epicId);
+  const n = (...states: RoundState[]) => rounds.filter((r) => states.includes(roundState(r).state)).length;
+  const summary = [
+    `${rounds.length} feature${rounds.length === 1 ? '' : 's'}`, `${n('signed')} signed off`,
+    n('reports') && `${n('reports')} with reports open`, n('answered') && `${n('answered')} answered, not signed`,
+    n('waiting', 'writing', 'undelivered') && `${n('waiting', 'writing', 'undelivered')} waiting`,
+  ].filter(Boolean).join(' · ');
   return (
     <div className={`${card} space-y-3`} data-testid="test-rounds">
-      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Test rounds</h4>
-      <p className="text-[12px] text-gray-500">Each feature that reaches the testers comes with steps to try and questions to answer. A "No" becomes feedback; answers are kept per version, so you can see whether a fix worked for everyone.</p>
-      {rounds.map((r) => <Round key={r.goalId} r={r} busy={busy} act={act} />)}
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Test rounds</h4>
+        <span className="text-[12px] text-gray-300" data-testid="rounds-summary">{summary}</span>
+      </div>
+      <p className="text-[12px] text-gray-500">One line per feature: where it stands with the testers. A tester signs a feature off on their own page ("Sign off: it works for me"); it shows here. Open Details for the steps, the questions and the answers.</p>
+      {epics.map((id) => {
+        const of = rounds.filter((r) => r.epicId === id);
+        const t = (view.epicTests ?? []).find((e) => e.id === id);
+        const signed = of.filter((r) => roundState(r).state === 'signed').length;
+        return (
+          <details key={id} open={!t?.tested} className="rounded-[14px] border border-sky-400/20 bg-sky-400/[0.03] p-3" data-testid="epic-rounds" data-epic={id}>
+            <summary className="cursor-pointer flex flex-wrap items-baseline gap-2">
+              <span className="text-[11px] uppercase tracking-wider text-sky-300">Epic</span>
+              <span className="text-[14px] text-gray-100 font-semibold">{of[0].epicName}</span>
+              <span className="text-[12px] text-gray-500">{of.length} feature{of.length === 1 ? '' : 's'} with the testers</span>
+              <span className={`text-[11px] px-2 py-0.5 rounded-full border whitespace-nowrap ${signed === of.length ? 'text-emerald-200 border-emerald-400/40' : 'text-gray-300 border-white/15'}`} data-testid="epic-signed">{signed} of {of.length} signed off</span>
+            </summary>
+            <div className="space-y-2 mt-2">
+              {t && (
+                <p className={`text-[12px] ${t.tested ? 'text-emerald-300' : 'text-gray-400'}`} data-testid="epic-tested" data-tested={String(t.tested)}>
+                  {t.tested ? `${t.tester} signed off all ${t.features} feature${t.features === 1 ? '' : 's'}: the tester's part of a promotion is done.`
+                    : `No one tester has signed off every feature yet: the most is ${t.signed} of ${t.features}. A promotion needs one tester to sign off all of them.`}
+                </p>
+              )}
+              <RoundList rounds={of} busy={busy} act={act} />
+            </div>
+          </details>
+        );
+      })}
+      {loose.length > 0 && (
+        <div className="space-y-2" data-testid="loose-rounds">
+          {epics.length > 0 && <p className="text-[11px] uppercase tracking-wider text-gray-500">In no epic</p>}
+          <RoundList rounds={loose} busy={busy} act={act} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const HOLD_WORD = { building: 'being built', waiting: 'waiting', ready: 'ready to send', failed: 'could not be sent' } as const;
+const HOLD_TONE = { building: 'text-gray-400', waiting: 'text-amber-300', ready: 'text-emerald-300', failed: 'text-rose-300' } as const;
+
+/** EPICS ON THE WAY: testers get an epic whole. Until all of it is finished nothing of it is built for them or asked of them. */
+export function EpicHolds({ view, busy, act }: { view: TesterView; busy: boolean; act: Act }) {
+  const holds = view.epicHolds ?? [];
+  if (!holds.length) return null;
+  return (
+    <div className={`${card} space-y-3`} data-testid="epic-holds">
+      <h4 className="text-[12px] text-gray-400 uppercase tracking-wider">Epics on the way to the testers</h4>
+      <p className="text-[12px] text-gray-500">Testers get an epic whole: one version with all its features, once every feature is done, QA has passed and it is in the project. Until then nothing of it is built for them and they are asked nothing.</p>
+      {holds.map((h) => (
+        <div key={h.id} className="rounded-[12px] border border-white/[0.08] p-3 space-y-2" data-testid="epic-hold" data-status={h.status}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[14px] text-gray-100 font-semibold flex-1 min-w-[160px]">{h.name}</span>
+            <span className="text-[12px] text-gray-400" data-testid="epic-hold-count">{h.ready} of {h.total} features ready</span>
+            <span className={`text-[12px] ${HOLD_TONE[h.status]}`}>{HOLD_WORD[h.status]}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden"><div className="h-full rounded-full bg-sky-400" style={{ width: `${h.total ? Math.round((100 * h.ready) / h.total) : 0}%` }} /></div>
+          {h.reason && <p className={`text-[12px] ${h.status === 'failed' ? 'text-rose-300' : 'text-gray-400'}`}>{h.reason}</p>}
+          <ul className="flex flex-wrap gap-1.5">
+            {h.features.map((f) => (
+              <li key={f.id} data-testid="hold-feature" data-ready={String(f.ready)}
+                className={`text-[12px] rounded-full border px-2 py-0.5 ${f.ready ? 'border-emerald-400/30 text-emerald-200' : 'border-white/[0.1] text-gray-500'}`}>{f.name}</li>
+            ))}
+          </ul>
+          {(h.status === 'ready' || h.status === 'failed') && (
+            <button className={primaryBtn} disabled={busy} onClick={() => act(() => testerApi.sendEpic(h.id))}>{h.status === 'failed' ? 'Try again' : 'Send it to the testers'}</button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
 
 function Round({ r, busy, act }: { r: TesterRoundView; busy: boolean; act: Act }) {
   const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
+  const st = roundState(r);
   const [intro, setIntro] = useState(r.brief.intro);
   const [steps, setSteps] = useState(r.brief.steps.join('\n'));
   const [qs, setQs] = useState(r.brief.questions.map((q) => `${q.kind === 'yes_no' ? 'yes/no' : q.kind}: ${q.text}`).join('\n'));
@@ -757,13 +871,23 @@ function Round({ r, busy, act }: { r: TesterRoundView; busy: boolean; act: Act }
     }),
   })).then(() => setEditing(false));
   return (
-    <div className="rounded-[12px] border border-white/[0.08] p-3 space-y-2" data-testid="round">
+    <div className="rounded-[12px] border border-white/[0.08] px-3 py-2 space-y-1.5" data-testid="round">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[14px] text-gray-100 font-semibold flex-1 min-w-[160px]">{r.feature}</span>
-        <span className="text-[12px] text-gray-500">{r.writing ? 'the cartridge is writing the steps, for someone using the app…' : SOURCE_WORD[r.brief.source]}</span>
+        <span data-testid="round-state" data-state={st.state}><Pill status={ROUND_TONE[st.state]} words={st.words} /></span>
+        <button className={quietBtn} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide' : 'Details'}</button>
       </div>
       {r.brief.error && <p className="text-[12px] text-amber-300">{r.brief.error}</p>}
-      {!editing ? (
+      {r.signoff && (
+        <p className={`text-[12px] ${r.signoff.done ? 'text-emerald-300' : 'text-gray-400'}`} data-testid="round-signoff" data-done={String(r.signoff.done)}>
+          {r.signoff.signed.length ? `Signed off by ${r.signoff.signed.join(', ')}` : 'Sign-off: nobody yet'}
+          {r.signoff.waiting.length > 0 && ` · answered, not signed: ${r.signoff.waiting.join(', ')}`}
+          {r.signoff.openIssues > 0 && ` · ${r.signoff.openIssues} report${r.signoff.openIssues === 1 ? '' : 's'} still open`}
+          {!r.signoff.signed.length && !r.signoff.waiting.length && '. A tester signs a feature off on their own page, after sending their answers ("Sign off: it works for me").'}
+        </p>
+      )}
+      {open && <p className="text-[12px] text-gray-500">Steps: {r.writing ? 'the cartridge is writing them, for someone using the app…' : SOURCE_WORD[r.brief.source]}</p>}
+      {open && (!editing ? (
         <>
           {r.writing && <p className="text-[12px] text-sky-200" data-testid="round-writing">Testers are told the steps are on their way and are asked nothing until they are written. If the cartridge cannot write them, they get these general ones:</p>}
           {r.brief.intro && <p className="text-[13px] text-gray-300">{r.brief.intro}</p>}
@@ -781,8 +905,8 @@ function Round({ r, busy, act }: { r: TesterRoundView; busy: boolean; act: Act }
           <p className="text-[11px] text-gray-500">Steps: one per line. Questions: one per line, starting with "yes/no:", "rating:" (1–5) or "text:". At least one yes/no about the outcome.</p>
           <div className="flex gap-2"><button className={primaryBtn} disabled={busy} onClick={save}>Save</button><button className={quietBtn} onClick={() => setEditing(false)}>Cancel</button></div>
         </div>
-      )}
-      {r.rounds.map((rd) => (
+      ))}
+      {open && r.rounds.map((rd) => (
         <div key={rd.deliveryKey} className="border-t border-white/[0.06] pt-2 space-y-1" data-testid="round-answers">
           <p className="text-[12px] text-gray-400">Version {rd.version}{rd.current ? ' (testing now)' : ''} — {rd.testers} tester{rd.testers === 1 ? '' : 's'} answered</p>
           {rd.testers > 0 && rd.questions.map((q) => (

@@ -267,6 +267,11 @@ export const FUNCTIONS: AgentFunction[] = [
   // specs of how they behave today, the changelog from git and the backlog. Same judgement class as
   // a goal draft — it writes what every later feature is planned against — so the same tier.
   f('neoncore_submit_project_import', 'T5', 'batch', 'mcpTool'),
+  // How a project is released to production: read from its deploy files, CI and scripts, and offered
+  // to a person as buttons. A wrong plan is a wrong production release, so the same tier as the import.
+  f('neoncore_submit_release_plan', 'T5', 'batch', 'mcpTool'),
+  // The report closes a production release the same cartridge just ran: the tier of the work, as with neoncore_report_task_done.
+  f('neoncore_report_release', 'T5', 'batch', 'mcpTool'),
   // Decomposition is planning under constraint: reading a codebase well enough to name work
   // that actually exists, scoping each task to something independently verifiable, and getting
   // the dependency order right. Every accepted task is dispatched to a cartridge, so a plausible

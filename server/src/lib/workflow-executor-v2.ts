@@ -2236,6 +2236,31 @@ function heldBlockedStep(stepId: string): { step: WorkflowStep; hold: BlockedHol
   return { step, hold };
 }
 
+/**
+ * A step held blocked whose own agent may still report: the person answered in the cartridge's chat
+ * instead of pressing "Done — continue", so the agent went on and now has a result (or a new block).
+ * Not a red suite the server runs: that hold is the suite's, and nothing an agent says settles it.
+ */
+export function reportableWhileBlocked(stepId: string): boolean {
+  const got = heldBlockedStep(stepId);
+  return !('error' in got) && !isServerRunConfig(got.step.executorConfig);
+}
+
+/**
+ * Take a held step back to running so its report lands through the one completion path. Called
+ * only once the report has passed its checks: a refused report leaves the hold as it was.
+ */
+export function resumeBlockedForReport(stepId: string): boolean {
+  if (!reportableWhileBlocked(stepId)) return false;
+  const got = heldBlockedStep(stepId) as { step: WorkflowStep; hold: BlockedHold };
+  const next = { ...got.step.executorConfig };
+  delete next._blockedHold;
+  db.prepare("UPDATE workflow_steps SET status = 'running', completed_at = NULL, result = '', executor_config = ? WHERE id = ? AND status = 'completed'")
+    .run(JSON.stringify(next), stepId);
+  emitStepLog(got.step.workflowId, stepId, got.step.name, 'Unblocked in the cartridge\'s own chat — its report is taken.', 'info');
+  return true;
+}
+
 /** "Done — continue": the blocked step runs again, told what it was blocked on and what you did. */
 export function continueBlocked(stepId: string, note = ''): CoverageActionResult {
   const got = heldBlockedStep(stepId);

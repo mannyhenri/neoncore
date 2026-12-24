@@ -40,7 +40,12 @@ import { progressView, healthView } from '../lib/goalRollup';
 import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ChecksTab, RefreshFromCode, REFRESH_INITIAL } from './ProjectHub';
 import { DesignStage } from './DesignStage';
 import { ProjectSetup } from './ProjectSetup';
-import { GoalStage, MeasureStage, ServesGoalStrip, StageDoors, StageRail, useServing } from './ProjectStages';
+import { ReleasePanel } from './ReleasePanel';
+import { DeliveryNumbersPanel } from './DeliveryNumbers';
+import { EpicPill, epicsByFeature, useRoadmapChart, type FeatureEpic } from './EpicPill';
+import { PromiseChain } from './PromiseChain';
+import { chainFor } from '../lib/promise';
+import { GoalStage, MeasureStage, ServesGoalStrip, StageDoors, StageRail, useEpicTests, useServing } from './ProjectStages';
 import { pageFromTab, designPartFromTab, stageReadings, type ProjectPage, type DesignPart } from '../lib/projectStages';
 import { useNeedsYou } from '../hooks/useNeedsYou';
 import { SegMeter, PageTitle, AiWorkingBar } from './SectionTitle';
@@ -465,7 +470,9 @@ export function ProjectPicker() {
 
 // ── the project: its features ─────────────────────────────────────────────────
 
-function FeatureRow({ feature, index, count, highlight, waits = [], noGoal = false }: { feature: Goal; index: number; count: number; highlight: boolean;
+function FeatureRow({ feature, index, count, highlight, waits = [], noGoal = false, epic }: { feature: Goal; index: number; count: number; highlight: boolean;
+  /** The epic it is part of and how far that epic is (EpicPill.tsx). */
+  epic?: FeatureEpic;
   /** Its project serves a goal and this feature's epic does not (lib/projectStages.ts). */
   noGoal?: boolean;
   /** What it waits on before it can be marked done (NeedsFirst.tsx). */
@@ -502,6 +509,7 @@ function FeatureRow({ feature, index, count, highlight, waits = [], noGoal = fal
         {st.key !== 'done' && <WaitsOn names={waits} className="mt-1" />}
       </button>
       {noGoal && <span data-no-goal title="Its epic does not serve the project's goal" className="hidden sm:inline-flex font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">No goal</span>}
+      <EpicPill epic={epic} className="hidden md:inline-flex" />
       <StatusPill status={st} className="hidden sm:inline-flex" />
       <button
         type="button"
@@ -644,8 +652,11 @@ function ProjectDetail({ project }: { project: Project }) {
   const activeTasks = myTasks.filter((t) => ['queued', 'claimed', 'in_progress'].includes(t.status));
   // The goal this project serves, what waits on a person at each stage, and how much of Setup is ready.
   const { serving, setServing } = useServing(project.id, version);
+  // Which epic each feature is part of, and how far along that epic is: read from the roadmap.
+  const epics = epicsByFeature(useRoadmapChart(project.id, `${version}:${done}`));
   const { items: needs } = useNeedsYou(version);
-  const readings = stageReadings({ projectId: project.id, features: mine, needs, serving });
+  const epicTests = useEpicTests(project.id, version);
+  const readings = stageReadings({ projectId: project.id, features: mine, needs, serving, epicTests });
   const [setup, setSetup] = useState<{ ready: number; total: number } | null>(null);
   useEffect(() => {
     let alive = true;
@@ -717,6 +728,8 @@ function ProjectDetail({ project }: { project: Project }) {
 
       {tab === 'goal' && <GoalStage project={project} serving={serving} version={version} onServing={setServing} onPlan={() => setTab('plan')} />}
       {tab === 'measure' && <MeasureStage serving={serving} delivered={done} you={readings.find((x) => x.stage === 'measure')?.you ?? 0} />}
+      {/* How delivery is going is counted with or without a goal: it is about the releases, not the number. */}
+      {tab === 'measure' && <DeliveryNumbersPanel project={project} version={version} />}
       {tab === 'setup' && <ProjectSetup project={project} version={version} onGoStage={(st) => { const p = pageFromTab(st); if (p) setTab(p); }} />}
       {tab === 'design' && <DesignStage project={project} agents={agents} repos={repos} features={all} version={version} onChanged={refresh} part={designPart} onPart={setDesignPart} />}
       {(tab === 'prove' || tab === 'release') && <StageDoors />}
@@ -726,6 +739,7 @@ function ProjectDetail({ project }: { project: Project }) {
       )}
       {tab === 'spec' && <SpecTab project={project} version={version} onOpenFeature={openById} />}
       {tab === 'plan' && <RoadmapTab project={project} agents={agents} version={version} onOpenFeature={openById} onChanged={refresh} />}
+      {tab === 'release' && <ReleasePanel project={project} agents={agents} version={version} onChanged={refresh} />}
       {tab === 'release' && <ChangelogTab project={project} version={version} onChanged={refresh} />}
       {tab === 'prove' && <ChecksTab project={project} />}
       {tab === 'testers' && <TestersTab project={project} agents={agents} />}
@@ -758,7 +772,7 @@ function ProjectDetail({ project }: { project: Project }) {
 
         <div className="flex flex-col gap-2">
           {mine.map((f, i) => (
-            <FeatureRow key={f.id} feature={f} index={i} count={mine.length} highlight={!busy && next?.id === f.id} waits={waits.get(f.id)} noGoal={!!serving?.objective && serving.features[f.id] === false} />
+            <FeatureRow key={f.id} feature={f} index={i} count={mine.length} highlight={!busy && next?.id === f.id} waits={waits.get(f.id)} epic={epics.get(f.id)} noGoal={!!serving?.objective && serving.features[f.id] === false} />
           ))}
         </div>
         <div className="mt-2">
@@ -818,6 +832,9 @@ function FeatureDetail({ feature, project }: { feature: Goal; project: Project |
   const upNext = nextUp(siblings.filter((f) => f.id !== feature.id));
   const hv = healthView(feature.health);
   const pv = progressView(feature);
+  // The promises above this feature (goal, product, epic) come from the roadmap.
+  const chart = useRoadmapChart(feature.projectId, version);
+  const featureEpic = epicsByFeature(chart).get(feature.id);
 
   return (
     <div className="space-y-5" data-stage-head="2">
@@ -838,11 +855,15 @@ function FeatureDetail({ feature, project }: { feature: Goal; project: Project |
           <PageTitle className="flex-wrap">
             <span className="truncate">{feature.name}</span>
             <StatusPill status={st} />
+            <EpicPill epic={featureEpic} />
           </PageTitle>
           {feature.description && <p className="text-[14px] text-gray-400 mt-1.5 max-w-2xl leading-relaxed">{feature.description}</p>}
           {feature.successMetric && (
             <p className="text-[14px] text-gray-300 mt-1"><span className="text-gray-500">Done when: </span>{feature.successMetric}</p>
           )}
+        </div>
+        <div className="basis-full order-last">
+          <PromiseChain chain={chainFor(chart, feature.id, feature.promise ?? '')} onSave={(promise) => void updateFeature(feature.id, { promise })} />
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           {feature.origin !== 'imported' && st.key !== 'done' && project && (

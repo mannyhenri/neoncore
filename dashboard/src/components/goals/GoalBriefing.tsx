@@ -13,6 +13,7 @@
  *
  * The sheet on the right takes shape from what was actually answered (goalsModel.sheetTakingShape).
  */
+import { promiseProblem } from '../../lib/promise';
 import { useCallback, useEffect, useState } from 'react';
 import type { Agent, Objective, ObjectiveBriefing, ObjectiveQuestion, ObjectiveSheet, ScoutReport } from '../../types';
 import { api } from '../../lib/api';
@@ -64,9 +65,9 @@ function Interview({ briefing, busy, unread, onSend }: { briefing: ObjectiveBrie
   );
 }
 
-type SheetDraft = { name: string; why: string; measure: string; unit: string; start: string; target: string; targetDate: string; owner: string; doc: string };
-const toDraft = (s: ObjectiveSheet): SheetDraft => ({ name: s.name, why: s.why, measure: s.measure, unit: s.unit, start: s.startValue === null ? '' : String(s.startValue), target: s.targetValue === null ? '' : String(s.targetValue), targetDate: s.targetDate, owner: s.owner, doc: s.doc });
-export const fromDraft = (d: SheetDraft): ObjectiveSheet => ({ name: d.name.trim(), why: d.why.trim(), measure: d.measure.trim(), unit: d.unit.trim(), startValue: parseNumber(d.start), targetValue: parseNumber(d.target), targetDate: d.targetDate, owner: d.owner.trim(), doc: d.doc });
+type SheetDraft = { name: string; promise: string; why: string; measure: string; unit: string; start: string; target: string; targetDate: string; owner: string; doc: string };
+const toDraft = (s: ObjectiveSheet): SheetDraft => ({ name: s.name, promise: s.promise ?? '', why: s.why, measure: s.measure, unit: s.unit, start: s.startValue === null ? '' : String(s.startValue), target: s.targetValue === null ? '' : String(s.targetValue), targetDate: s.targetDate, owner: s.owner, doc: s.doc });
+export const fromDraft = (d: SheetDraft): ObjectiveSheet => ({ name: d.name.trim(), promise: d.promise.replace(/\s+/g, ' ').trim(), why: d.why.trim(), measure: d.measure.trim(), unit: d.unit.trim(), startValue: parseNumber(d.start), targetValue: parseNumber(d.target), targetDate: d.targetDate, owner: d.owner.trim(), doc: d.doc });
 
 /** The goal sheet as a form: the same fields whether the captain wrote it or a person edits the goal. */
 export function SheetFields({ value, onChange, idPrefix }: { value: SheetDraft; onChange: (v: SheetDraft) => void; idPrefix: string }) {
@@ -83,6 +84,8 @@ export function SheetFields({ value, onChange, idPrefix }: { value: SheetDraft; 
   return (
     <div className="grid gap-3 sm:grid-cols-6" data-sheet-fields>
       {f('name', 'Outcome', { className: 'sm:col-span-6', placeholder: 'What is true for the business when this is reached' })}
+      {f('promise', 'The promise', { className: 'sm:col-span-6', placeholder: 'Who gets what, said the way they would say it: "1,000 songs in your pocket", not "a 5GB drive"' })}
+      {promiseProblem(value.promise) && <p data-testid="promise-warning" className="sm:col-span-6 -mt-2 text-[12px] text-amber-300">This reads like a spec: {promiseProblem(value.promise)}.</p>}
       {f('why', 'Why', { rows: 2, className: 'sm:col-span-6', placeholder: 'What it costs to wait' })}
       {f('measure', 'Measure', { className: 'sm:col-span-4', placeholder: 'The one number that says it worked' })}
       {f('unit', 'Unit', { className: 'sm:col-span-2', placeholder: '%, $, users' })}

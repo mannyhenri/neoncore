@@ -2,8 +2,8 @@
  * THE THEME CREATOR — themes of your own (Settings → Themes).
  *
  * A theme is how NeonCore looks and sounds: every picture (the captain and his sets of animations,
- * the crew, the maps, the props) and every sound. Two are built in (Neon Outpost, the sci-fi one;
- * Guild Village, the fantasy one). Duplicate one, give it a name, and replace whatever you want —
+ * the crew, the maps, the props) and every sound. One is built in (Neon Outpost).
+ * Duplicate it, give it a name, and replace whatever you want —
  * whatever you do not replace stays as drawn. A theme of your own keeps its base (the built-in it
  * came from) and the files that replace the base's.
  *
@@ -25,10 +25,9 @@ export class ThemeError extends Error {
   constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-export type ThemeBase = 'scifi' | 'fantasy';
+export type ThemeBase = 'scifi';
 export const BUILT_IN_THEMES: readonly { id: ThemeBase; name: string; blurb: string }[] = [
   { id: 'scifi', name: 'Neon Outpost', blurb: 'The drawn sci-fi outpost NeonCore ships with.' },
-  { id: 'fantasy', name: 'Guild Village', blurb: 'The drawn fantasy village and its guild.' },
 ];
 export interface CustomTheme {
   id: string; name: string; base: ThemeBase; createdAt: string; updatedAt: string;
@@ -57,7 +56,11 @@ const nowIso = () => new Date().toISOString();
 
 function read(id: string): CustomTheme | null {
   if (!/^[a-z0-9-]+$/.test(id)) return null;
-  try { return JSON.parse(fs.readFileSync(path.join(dirOf(id), 'theme.json'), 'utf8')) as CustomTheme; } catch { return null; }
+  try {
+    const t = JSON.parse(fs.readFileSync(path.join(dirOf(id), 'theme.json'), 'utf8')) as CustomTheme;
+    // A theme made from a built-in that no longer exists (the retired village) is drawn over the one that does.
+    return isBuiltIn(t.base) ? t : { ...t, base: 'scifi' };
+  } catch { return null; }
 }
 /** Bumped by every change, so the middleware never serves a theme out of date. */
 let version = 0;

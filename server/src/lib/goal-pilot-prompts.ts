@@ -13,6 +13,7 @@
 import { featureStageProblem } from './feature-stages.js';
 import { normalizeRepoPath } from './resolve-agent.js';
 import db from '../db.js';
+import { PROMISE_RULE, promiseChain, promiseBlock } from './promise.js';
 import { planScopeLines } from './plan-scope.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from './server-url.js';
 import { availableTemplates } from './goal-decomposition.js';
@@ -181,6 +182,10 @@ export function buildScopePrompt(pilot: GoalPilot, requestId: string): string {
         '  AND would change what gets built. If nothing is left open, submit status "complete" NOW, in this round, with no',
         '  questions — the brief carries the document\'s decisions as written.']
       : []),
+    '',
+    ...(promiseBlock(promiseChain({ featureId: pilot.goalId })) ? [promiseBlock(promiseChain({ featureId: pilot.goalId })), ''] : []),
+    ...PROMISE_RULE,
+    'The brief\'s `promise` is THIS feature\'s, written so it keeps the one above it. A brief without one, or with a spec in its place, is rejected.',
     '',
     'THE BRIEF (when you submit status "complete") has these fields. Multi-line fields: one item per line.',
     '- slug: short kebab-case name for the work (used for docs/<slug>/ paths)',

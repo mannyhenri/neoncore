@@ -6,15 +6,20 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
 
 const project = (i: number, over: object = {}) => ({ id: `p${i}`, name: `Project ${i}`, color: '#5AAEFF', primaryRepo: `/r/${i}`, cartridges: [`/r/${i}`], createdAt: `2026-01-0${i}`, featureCount: 4, featuresDone: i, featuresActive: 0, featuresNeedYou: 0, featuresExisting: 0, costUsd: 0, description: '', ...over });
-const data = vi.hoisted(() => ({ projects: [] as unknown[], goals: [] as unknown[] }));
+const data = vi.hoisted(() => ({ projects: [] as unknown[], goals: [] as unknown[], tester: null as unknown }));
 vi.mock('../../lib/api', () => ({ api: new Proxy({}, { get: (_t, name: string) => {
   if (name === 'getGoalProjects' || name === 'getProjects') return () => Promise.resolve(data.projects);
   if (name === 'getGoals') return () => Promise.resolve(data.goals);
   // The documents are not what is tested here: each stage says it could not read its own.
-  if (name === 'getProjectSpec' || name === 'getProjectChangelog') return () => Promise.reject(new Error('not served in this test'));
+  if (['getProjectSpec', 'getProjectChangelog', 'getReleasePlan', 'getDeliveryNumbers'].includes(name)) return () => Promise.reject(new Error('not served in this test'));
   return () => Promise.resolve([]);
 } }) }));
 vi.mock('../../hooks/useSocket', () => ({ useSocket: () => {} }));
+// The tester view of the project on screen (null = not served, as before this was read by the stages).
+vi.mock('../../lib/testerApi', async (original) => {
+  const real = await original<typeof import('../../lib/testerApi')>();
+  return { ...real, testerApi: { ...real.testerApi, view: () => (data.tester ? Promise.resolve(data.tester) : Promise.reject(new Error('not served in this test'))) } };
+});
 
 import { ProjectsProvider, ProjectPicker, ProjectsWorkspace } from '../ProjectsPage';
 import { PROJECT_STAGES, SIDE_PAGES, STAGE_LABEL } from '../../lib/projectStages';
@@ -24,7 +29,7 @@ const page = () => render(<ProjectsProvider active agents={[]}><ProjectPicker />
 const picker = () => document.querySelector<HTMLButtonElement>('[data-project-picker-button]')!;
 const options = () => [...document.querySelectorAll<HTMLElement>('[data-project-option]')];
 
-beforeEach(() => { window.location.hash = ''; data.projects = [project(1), project(2, { featuresNeedYou: 2 }), project(3)]; data.goals = []; });
+beforeEach(() => { window.location.hash = ''; data.projects = [project(1), project(2, { featuresNeedYou: 2 }), project(3)]; data.goals = []; data.tester = null; });
 afterEach(() => { cleanup(); window.location.hash = ''; });
 
 describe('the project picker', () => {
@@ -87,6 +92,34 @@ describe('the project\'s stages', () => {
     rail().forEach((b, i) => expect(b.textContent).toContain(STAGE_LABEL[PROJECT_STAGES[i]]));
     expect([...document.querySelectorAll<HTMLElement>('[data-beside-stages] [data-side-page]')].map((b) => b.dataset.sidePage)).toEqual([...SIDE_PAGES]);
     expect(on()).toEqual(['build']);
+  });
+
+  it('Testers counts the features of the epics out with testers, taken from the tester view, and Prove no longer counts them', async () => {
+    const finished = (id: string) => ({ id, name: id, projectId: 'p1', status: 'active', health: null, pilot: { phase: 'completed', stagesDone: 4, stagesTotal: 4, plannerFailed: false, awaitingReview: false } });
+    const text = (stage: string) => document.querySelector<HTMLElement>(`[data-stage="${stage}"]`)!.textContent ?? '';
+    const epic = (id: string, featureIds: string[], tested: boolean) => ({ id, name: id, features: featureIds.length, signed: 0, tester: '', tested, featureIds });
+    data.goals = ['a', 'b', 'c', 'd'].map(finished);
+    window.location.hash = '#project/p1';
+    // No tester setup: nothing is said on Testers, and all four wait under Prove.
+    const first = page();
+    await waitFor(() => expect(text('prove')).toContain('4 to check'));
+    expect(text('testers')).not.toContain('with testers');
+    first.unmount();
+    // Every state the tester view can be in for the count: [the view, Testers, Prove].
+    const cases: [object, string, string][] = [
+      [{ enabled: true, epicTests: [epic('calendar', ['a', 'b'], false), epic('billing', ['c'], true)] }, '2 with testers', '2 to check'],
+      [{ enabled: true, epicTests: [epic('billing', ['c'], true)] }, '0 with testers', '4 to check'],
+      [{ enabled: true }, '0 with testers', '4 to check'],
+      [{ enabled: false, epicTests: [epic('calendar', ['a', 'b'], false)] }, '', '4 to check'],
+    ];
+    for (const [view, testers, prove] of cases) {
+      data.tester = view;
+      const r = page();
+      await waitFor(() => expect(text('prove')).toContain(prove));
+      if (testers) await waitFor(() => expect(text('testers')).toContain(testers));
+      else expect(text('testers')).not.toContain('with testers');
+      r.unmount();
+    }
   });
 
   it.each([...PROJECT_STAGES, ...SIDE_PAGES].map((p) => ({ p })))('$p: pressing it puts it, and only it, on screen', async ({ p }) => {

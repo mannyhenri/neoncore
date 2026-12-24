@@ -10,6 +10,7 @@ import { buildProjectSpec, renderSpecMarkdown, renderRoadmapMarkdown, renderRoad
 import {
   changelogFor, addEntry, updateEntry, deleteEntry, getEntry, cutRelease, renderChangelogMarkdown, CHANGE_KINDS,
 } from '../lib/project-changelog.js';
+import { measureAfterRelease } from '../lib/objectives.js';
 import { publishProjectDocs, docsChanged, DOCS_DIR } from '../lib/project-docs.js';
 import {
   MAX_ARCHITECTURE_CHARS, importsFor, createImportRow, buildImportPrompt, setImportPrompt, failImport, getImport, normalizeParts,
@@ -17,6 +18,11 @@ import {
 import { guardBusy } from '../lib/queue-if-busy.js';
 import { sendCommandToAgent, noChannel, inboxPending, whenInboxSettles } from '../lib/send-command.js';
 import { cartridgeExists } from '../lib/cartridge-exists.js';
+import {
+  createPlanRow, buildReleasePlanPrompt, setPlanPrompt, failPlan, getPlan, latestPlan, releasesFor, releaseSigns,
+  startRelease, setReleasePrompt, failRelease, getRelease, ReleaseError,
+} from '../lib/release-plan.js';
+import { deliveryNumbers, recordProblem, restoreProblem, DeliveryError } from '../lib/delivery-numbers.js';
 import { deleteProjectCascade } from '../lib/project-delete.js';
 import { cleanQaCommand } from '../lib/qa/epic-qa-store.js';
 import { ensureQaTarget } from '../lib/qa/target-setup.js';
@@ -445,8 +451,92 @@ router.post('/:id/changelog/release', (req, res) => {
     const shipped = cutRelease(req.params.id, String((req.body ?? {}).version ?? ''));
     if (shipped === 0) return res.status(409).json({ error: 'there is nothing unreleased to ship' });
     docsChanged(req.params.id);
+    // A goal with a measure command reads itself (never fails the release).
+    void measureAfterRelease(req.params.id, String((req.body ?? {}).version ?? ''));
     res.json({ shipped, entries: changelogFor(req.params.id) });
   } catch (err) { res.status(400).json({ error: err instanceof Error ? err.message : String(err) }); }
+});
+
+// ── Release to production, the way this project ships (lib/release-plan.ts) ──
+
+/** What the Release stage shows: the plan a cartridge explored, the releases run from it, what the repo itself says. */
+router.get('/:id/release-plan', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Project not found' });
+  res.json({ plan: latestPlan(req.params.id), releases: releasesFor(req.params.id), detected: releaseSigns(req.params.id) });
+});
+
+/** Send a request to a cartridge the person chose; the two requests below differ only in what is sent and what fails. */
+function dispatchRelease(res: import('express').Response, agentId: string, prompt: string, on: { sent: (dispatched: boolean) => void; fail: (error: string) => void; body: () => Record<string, unknown> }) {
+  const guard = guardBusy({ kind: 'prompt', targets: [agentId], payload: { agentId, text: prompt, includeMemory: false } });
+  if ('error' in guard) { on.fail(guard.error); return res.status(409).json({ error: guard.error }); }
+  on.sent(!guard.queued);
+  if (guard.queued) return res.status(202).json({ ...on.body(), queued: true });
+  const cmd = sendCommandToAgent(agentId, prompt, false, undefined, { standard: false });
+  if (noChannel(cmd)) {
+    on.fail('the cartridge did not receive the request — is it connected?');
+    return res.status(502).json({ error: 'the cartridge did not receive the request — is it connected?' });
+  }
+  if (inboxPending(cmd)) void whenInboxSettles(cmd!.id)?.then((out) => { if (!out.ok) on.fail(`the cartridge's inbox refused the request (${out.detail})`); });
+  res.status(202).json({ ...on.body(), queued: false });
+}
+
+/**
+ * Explore how this project is released: a cartridge the person picked reads the repos and proposes
+ * the ways it ships. It changes nothing and deploys nothing. The cartridge is never chosen for them.
+ */
+router.post('/:id/release-plan', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Project not found' });
+  const agentId = String((req.body ?? {}).agentId ?? '').trim();
+  if (!agentId) return res.status(400).json({ error: 'pick the cartridge that explores the project' });
+  if (!cartridgeExists(agentId)) return res.status(400).json({ error: 'that cartridge no longer exists' });
+  const plan = createPlanRow(req.params.id, agentId);
+  const prompt = buildReleasePlanPrompt(plan);
+  dispatchRelease(res, agentId, prompt, {
+    sent: (dispatched) => setPlanPrompt(plan.id, prompt, dispatched),
+    fail: (error) => failPlan(plan.id, error),
+    body: () => ({ plan: getPlan(plan.id) }),
+  });
+});
+
+/** The click: run ONE option of the plan as `version`, on the cartridge the person picked. */
+router.post('/:id/releases', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Project not found' });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const agentId = String(body.agentId ?? '').trim();
+  if (agentId && !cartridgeExists(agentId)) return res.status(400).json({ error: 'that cartridge no longer exists' });
+  let started: ReturnType<typeof startRelease>;
+  try { started = startRelease(req.params.id, body); }
+  catch (err) { if (err instanceof ReleaseError) return res.status(err.status).json({ error: err.message }); throw err; }
+  const { release, prompt } = started;
+  dispatchRelease(res, agentId, prompt, {
+    sent: (dispatched) => setReleasePrompt(release.id, prompt, dispatched),
+    fail: (error) => failRelease(release.id, error),
+    body: () => ({ release: getRelease(release.id) }),
+  });
+});
+
+// ── The four numbers, and a look back per release (lib/delivery-numbers.ts) ──
+
+router.get('/:id/delivery-numbers', (req, res) => {
+  const numbers = deliveryNumbers(req.params.id);
+  if (!numbers) return res.status(404).json({ error: 'Project not found' });
+  res.json(numbers);
+});
+
+/** "It caused a problem": what change failure rate and time to restore are counted from. */
+router.post('/:id/release-problems', (req, res) => {
+  try {
+    recordProblem(req.params.id, (req.body ?? {}) as Record<string, unknown>);
+    res.status(201).json(deliveryNumbers(req.params.id));
+  } catch (err) { if (err instanceof DeliveryError) return res.status(err.status).json({ error: err.message }); throw err; }
+});
+
+/** "It is fixed". */
+router.post('/:id/release-problems/:problemId/restored', (req, res) => {
+  try {
+    restoreProblem(req.params.id, req.params.problemId);
+    res.json(deliveryNumbers(req.params.id));
+  } catch (err) { if (err instanceof DeliveryError) return res.status(err.status).json({ error: err.message }); throw err; }
 });
 
 // ── ✦ Generate with AI: documents for a codebase new to NeonCore (lib/project-import.ts) ──

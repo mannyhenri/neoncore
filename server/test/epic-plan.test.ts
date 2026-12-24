@@ -1,7 +1,7 @@
 /**
  * AN EPIC HAS A DATE AND CAN WAIT ON ANOTHER EPIC (lib/roadmap.ts) — and an epic delivered on or
- * before its date is a COMMENDATION for the project, which promotes its captain
- * (lib/project-rewards.ts): Captain → General → Commander → Admiral → President.
+ * before its date is a COMMENDATION for the project: a named medal. A promotion takes more than the
+ * date (QA passed, one tester on every feature): rank-epic-promotion.test.ts.
  *
  * Checked as sets:
  *   · the date: every way to write, clear and refuse one;
@@ -9,7 +9,7 @@
  *     removing an epic leaves nobody waiting on it;
  *   · what the chart derives for an epic, for every combination of delivered / date / when;
  *   · a waiting epic offers nothing to start until what it waits on is delivered;
- *   · the rank for 0 to 6 commendations, and what does not count as one.
+ *   · the medals for 0 to 26 commendations, what does not count as one, and that neither they nor goals reached promote.
  */
 import './helpers/isolated-db.js';
 import { test } from 'node:test';
@@ -151,8 +151,8 @@ test('commendations: one per epic delivered on or before its date — named meda
     if (k > 0) { const e = createEpic(p, { name: `On time ${k}`, targetDate: '2026-11-20' }).id; feature(p, e, '2026-11-19'); }
     const r = projectRewards(p, NOW)!;
     assert.equal(rewardCounts(p, NOW)!.commend, k, `${k} commendations`);
-    // Epics earn medals, not rank: however many are on time, the captain stays a Captain until a goal is reached.
-    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.goals, r.rank.commendations], [0, 'captain', 'Captain', 0, k], `${k}: rank`);
+    // On time alone is a medal: with no QA passed and no tester's sign-off, however many there are the captain stays a Captain.
+    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.epics, r.rank.commendations], [0, 'captain', 'Captain', 0, k], `${k}: rank`);
     assert.deepEqual(r.rank.next, { title: 'General', at: 1 }, `${k}: next`);
     const medals = r.families.find((f) => f.id === 'commend')!;
     assert.deepEqual(medals.tiers.map((t) => t.earned), [1, 2, 3, 4, 10, 25].map((t) => k >= t), `${k}: medals`);
@@ -164,7 +164,7 @@ test('commendations: one per epic delivered on or before its date — named meda
   assert.equal(projectRewards(project('Fresh'), NOW)!.rank.title, 'Captain');
 });
 
-test('the captain\'s rank: one promotion per GOAL the project reached, for 0 to 6 of them', () => {
+test('goals reached: medals for 0 to 6 of them, and no promotion (the rank is earned by epics)', () => {
   const p = project('Ranked');
   const serve = (status: string) => {
     const id = `ep-o-${++n}`;
@@ -176,11 +176,11 @@ test('the captain\'s rank: one promotion per GOAL the project reached, for 0 to 
   for (let k = 0; k <= 6; k++) {
     if (k > 0) serve('reached');
     const r = projectRewards(p, NOW)!;
-    const want = Math.min(k, RANKS.length - 1);
     assert.equal(rewardCounts(p, NOW)!.goal, k, `${k} goals reached`);
-    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.goals], [want, RANKS[want].id, RANKS[want].title, k], `${k}: rank`);
-    assert.deepEqual(r.rank.next, want < RANKS.length - 1 ? { title: RANKS[want + 1].title, at: want + 1 } : null, `${k}: next`);
-    assert.deepEqual(rankFor(k, 0), r.rank);
+    assert.deepEqual([r.rank.index, r.rank.id, r.rank.title, r.rank.epics], [0, 'captain', 'Captain', 0], `${k}: rank`);
+    assert.deepEqual(r.rank.next, { title: 'General', at: 1 }, `${k}: next`);
+    // rankFor is the ladder itself: k earning epics, capped at the last rank.
+    assert.equal(rankFor(k, 0).index, Math.min(k, RANKS.length - 1));
     assert.deepEqual(r.families.find((f) => f.id === 'goal')!.tiers.map((t) => t.earned), [1, 2, 3, 4].map((t) => k >= t), `${k}: medals`);
   }
 });

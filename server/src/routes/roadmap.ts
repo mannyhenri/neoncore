@@ -19,6 +19,9 @@ import {
   unmetNeeds, notYetMessage, needsCandidates,
 } from '../lib/roadmap.js';
 import { startEpic, stopEpic, breakDownEpic, startEpicRunSweep } from '../lib/epic-run.js';
+import { startLightspeed } from '../lib/epic-lightspeed.js';
+import { setProjectPromise } from '../lib/promise.js';
+import { deliveryReading, resetBaseline, deliveryCsv, type Period } from '../lib/delivery-score.js';
 
 const router = Router();
 
@@ -54,6 +57,10 @@ router.post('/epics/:epicId/breakdown', (req, res) => {
 router.post('/epics/:epicId/start', (req, res) => {
   try { startEpic(req.params.epicId, String((req.body ?? {}).agentId ?? '').trim()); chart(res, projectOfEpic(req.params.epicId)); } catch (err) { fail(res, err); }
 });
+/** Lightspeed: the criteria of the whole epic once, then every feature without stopping (lib/epic-lightspeed.ts). */
+router.post('/epics/:epicId/lightspeed', (req, res) => {
+  try { startLightspeed(req.params.epicId, String((req.body ?? {}).agentId ?? '').trim()); chart(res, projectOfEpic(req.params.epicId)); } catch (err) { fail(res, err); }
+});
 router.post('/epics/:epicId/stop', (req, res) => {
   try { stopEpic(req.params.epicId); chart(res, projectOfEpic(req.params.epicId)); } catch (err) { fail(res, err); }
 });
@@ -75,8 +82,36 @@ router.put('/features/:featureId', (req, res) => {
 });
 
 router.get('/:projectId', (req, res) => chart(res, req.params.projectId));
+
+// THE DELIVERY SCORE (lib/delivery-score.ts): the reading of a period, its CSV, and a person resetting the baseline.
+const periodOf = (q: Record<string, unknown>): Period => ({
+  ...(typeof q.from === 'string' && q.from ? { from: q.from } : {}),
+  ...(typeof q.to === 'string' && q.to ? { to: q.to } : {}),
+});
+router.get('/:projectId/delivery-score', (req, res) => {
+  try { res.json(deliveryReading(req.params.projectId, periodOf(req.query))); } catch (err) { fail(res, err); }
+});
+router.get('/:projectId/delivery-score.csv', (req, res) => {
+  try {
+    const period = periodOf(req.query);
+    const { from, to } = deliveryReading(req.params.projectId, period);
+    const text = deliveryCsv(req.params.projectId, period);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="delivery-score-${from}-to-${to}.csv"`);
+    res.send(text);
+  } catch (err) { fail(res, err); }
+});
+router.post('/:projectId/delivery-score/baseline/reset', (req, res) => {
+  try { resetBaseline(req.params.projectId); res.json(deliveryReading(req.params.projectId, periodOf((req.body ?? {}) as Record<string, unknown>))); } catch (err) { fail(res, err); }
+});
 router.put('/:projectId/vision', (req, res) => {
   try { setVision(req.params.projectId, req.body?.vision); chart(res, req.params.projectId); } catch (err) { fail(res, err); }
+});
+router.put('/:projectId/promise', (req, res) => {
+  try {
+    if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(req.params.projectId)) return res.status(404).json({ error: 'Project not found' });
+    setProjectPromise(req.params.projectId, req.body?.promise); chart(res, req.params.projectId);
+  } catch (err) { fail(res, err); }
 });
 router.post('/:projectId/epics', (req, res) => {
   try { createEpic(req.params.projectId, req.body ?? {}); chart(res, req.params.projectId); } catch (err) { fail(res, err); }

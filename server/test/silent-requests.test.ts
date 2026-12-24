@@ -93,9 +93,10 @@ test('the quiet time is the one every other watcher uses', () => {
   assert.ok(SENT < NOW - PLANNER_SILENT_MS);
 });
 
-test('the seven request kinds that had no watcher are all watched, each on a table that exists', () => {
+test('the seven request kinds that had no watcher — and the release plan and the release — are all watched, each on a table that exists', () => {
   const names = WATCHED_REQUESTS.map((k) => k.name).sort();
-  assert.deepEqual(names, ['feature breakdown', 'feature draft', 'goal briefing', 'mission briefing', 'mockup', 'project import', 'scout'].sort());
+  assert.deepEqual(names, ['feature breakdown', 'feature draft', 'goal briefing', 'mission briefing', 'mockup', 'project import', 'release', 'release plan', 'scout'].sort());
+  assert.equal(names.length, 9);
   for (const k of WATCHED_REQUESTS) {
     const cols = (db.prepare(`PRAGMA table_info(${k.table})`).all() as { name: string }[]).map((c) => c.name);
     for (const need of ['id', 'agent_id', 'status', 'error']) assert.ok(cols.includes(need), `${k.table} has no ${need}`);

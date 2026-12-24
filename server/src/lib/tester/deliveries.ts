@@ -46,12 +46,15 @@ export function roundDeliveryForGoal(projectId: string, goalId: string): Deliver
 
 function ownDelivery(projectId: string, goalId: string, running: boolean): Delivery | null {
   if (!goalId) return null;
-  const goal = db.prepare('SELECT done_at FROM goals WHERE id = ?').get(goalId) as { done_at?: string } | undefined;
+  const goal = db.prepare('SELECT done_at, epic_id FROM goals WHERE id = ?').get(goalId) as { done_at?: string; epic_id?: string } | undefined;
+  // The feature's own, or the one version of its finished epic (epic-delivery.ts) — whichever is newest.
+  const epicId = goal?.epic_id || '(none)';
+  const mine = `(feature_goal_id = ? OR epic_id = ?)`;
   const since = goal?.done_at ? Date.parse(goal.done_at) - SAME_MOMENT_MS : 0;
-  const pv = db.prepare(`SELECT id, commit_sha, created_at FROM tester_previews WHERE project_id = ? AND feature_goal_id = ? AND status ${running ? "= 'live'" : "IN ('live', 'starting', 'stopped')"} ORDER BY created_at DESC LIMIT 1`)
-    .get(projectId, goalId) as { id: string; commit_sha: string; created_at: string } | undefined;
-  const rel = db.prepare(`SELECT id, version, created_at FROM tester_releases WHERE project_id = ? AND feature_goal_id = ? AND status = 'ready' AND files != '[]' ORDER BY created_at DESC LIMIT 1`)
-    .get(projectId, goalId) as { id: string; version: string; created_at: string } | undefined;
+  const pv = db.prepare(`SELECT id, commit_sha, created_at FROM tester_previews WHERE project_id = ? AND ${mine} AND status ${running ? "= 'live'" : "IN ('live', 'starting', 'stopped')"} ORDER BY created_at DESC LIMIT 1`)
+    .get(projectId, goalId, epicId) as { id: string; commit_sha: string; created_at: string } | undefined;
+  const rel = db.prepare(`SELECT id, version, created_at FROM tester_releases WHERE project_id = ? AND ${mine} AND status = 'ready' AND files != '[]' ORDER BY created_at DESC LIMIT 1`)
+    .get(projectId, goalId, epicId) as { id: string; version: string; created_at: string } | undefined;
   const out: Delivery[] = [];
   if (pv && Date.parse(pv.created_at) >= since) out.push(previewDelivery(pv));
   if (rel && Date.parse(rel.created_at) >= since) out.push(releaseDelivery(rel));

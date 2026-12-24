@@ -64,7 +64,9 @@ export function signOff(projectId: string, testerId: string, goalId: string, bod
 /** "Reopen": the tester found something after all. */
 export function undoSignOff(projectId: string, testerId: string, goalId: string, body: unknown): { ok: true; signedOff: false } {
   const { d } = currentRound(projectId, goalId, body);
-  db.prepare('DELETE FROM tester_signoffs WHERE goal_id = ? AND delivery_key = ? AND tester_id = ?').run(goalId, d.key, testerId);
+  const gone = db.prepare('DELETE FROM tester_signoffs WHERE goal_id = ? AND delivery_key = ? AND tester_id = ?').run(goalId, d.key, testerId);
+  // The sign-off is gone, that it was reopened is not (lib/first-time.ts).
+  if (gone.changes > 0) db.prepare('INSERT INTO tester_reopens (project_id, goal_id, delivery_key, tester_id, created_at) VALUES (?,?,?,?,?)').run(projectId, goalId, d.key, testerId, nowIso());
   return { ok: true, signedOff: false };
 }
 

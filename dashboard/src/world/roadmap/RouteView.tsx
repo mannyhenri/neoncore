@@ -23,7 +23,7 @@ const CANVAS_H = 380;
 const short = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const FEATURE_WORD: Record<RoadmapFeatureState, string> = { delivered: 'Delivered', 'under-way': 'Under way', planned: 'Planned', late: 'Late' };
 
-export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node, destination, ship, editor, onPickFeature, onStart, onAddEpic, onAddFeature, onReorder, onDeleteEpic, onMoveFeature, onPassQa, onQaChanged, padBottom }: {
+export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node, destination, ship, editor, onPickFeature, onStart, onAddEpic, onAddFeature, onReorder, onDeleteEpic, onMoveFeature, onPassQa, onQaChanged, padBottom, aboveCards }: {
   chart: Chart; busy: boolean;
   /** The feature whose card is open, if any. */
   selectedFeature: string | null;
@@ -46,6 +46,8 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
   onPassQa?: (epic: RoadmapEpic) => void;
   onQaChanged?: () => void;
   padBottom?: number;
+  /** One line above the epic cards (the delivery score). */
+  aboveCards?: ReactNode;
 }) {
   const stages = useMemo(() => chart.epics.map(epicStage), [chart.epics]);
   const at = currentStop(stages);
@@ -143,7 +145,7 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
             );
             return (
               <button key={e.id} data-route-stop={e.id} data-stage={stage} data-current={i === at || undefined} data-selected={on || undefined} aria-pressed={on}
-                aria-label={`Epic ${i + 1}, ${e.name}: ${STAGE_LABEL[stage].toLowerCase()}, ${e.progress.done} of ${e.progress.total} features delivered`}
+                aria-label={`Epic ${i + 1}, ${e.name}: ${STAGE_LABEL[stage].toLowerCase()}, ${e.progress.done} of ${e.progress.total} features delivered${chart.goal && e.serves === false ? ', no goal' : chart.goal && e.serves ? `, serves the goal ${chart.goal.name}` : ''}`}
                 onClick={() => pick(e.id)}
                 className="absolute -translate-x-1/2 flex flex-col items-center outline-none group"
                 style={s.side === 'above' ? { left: s.x, bottom: CANVAS_H - s.y - ROUTE.node / 2 } : { left: s.x, top: s.y - ROUTE.node / 2 }}>
@@ -180,6 +182,7 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
       </div>
 
       {/* ── THE EPICS, AS CARDS (EpicCards.tsx) ─────────────────────────── */}
+      {aboveCards}
       {chart.epics.length > 0 && (
         <EpicCards chart={chart} stages={stages} selected={shown?.id ?? null} onSelect={pick} selectedFeature={selectedFeature} onPickFeature={onPickFeature}
           iconOf={iconOf} editor={editor} busy={busy} onStart={onStart} onAddEpic={onAddEpic} onAddFeature={onAddFeature}

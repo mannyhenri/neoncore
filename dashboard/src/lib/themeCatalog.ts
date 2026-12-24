@@ -8,7 +8,8 @@ import type { ThemeId } from '../world/theme';
 import { packFor, MAPS_BY_THEME } from '../world/theme';
 import { costumesFor, RANKS } from '../world/bridge/rank';
 import { ROADMAP_ART } from '../world/roadmap/roadmapArt.generated';
-import { AMBIENT_GROUND, AMBIENT_PROPS } from '../world/ambient.generated';
+import { AMBIENT_PROPS } from '../world/ambient.generated';
+import { MAP_AMBIENT } from '../world/mapAmbient.generated';
 import { SOUND_PACKS } from './sound/sounds.generated';
 import type { DeckSheet } from '../world/bridge/bridge.generated';
 
@@ -45,7 +46,7 @@ export function assetsFor(base: ThemeId): ThemeAsset[] {
   const costumes = costumesFor(base);
   for (const r of RANKS.slice(1)) {
     const s = costumes[r.id];
-    if (s) add({ path: s.src, title: `The captain — ${r.title}'s uniform`, group: 'Captain', kind: 'image', fit: 'sheet', grid: deckGrid(s), note: 'Worn from this rank on (a goal reached per rank).' });
+    if (s) add({ path: s.src, title: `The captain — ${r.title}'s uniform`, group: 'Captain', kind: 'image', fit: 'sheet', grid: deckGrid(s), note: 'Worn from this rank on (one epic on time, through QA and signed off by a tester, per rank).' });
   }
   for (const [name, s] of Object.entries(pack.decks.sheets)) {
     if (!s || name === 'captain' || name.startsWith('captain-')) continue;
@@ -62,7 +63,7 @@ export function assetsFor(base: ThemeId): ThemeAsset[] {
     note: i === 0 ? 'The map the world opens on. Everything on it is placed by fractions of it: keep its proportions.' : 'Opened by what the outfit delivers. Keep its proportions.' }));
   for (const [name, k] of Object.entries(pack.kit)) add({ path: k.src, title: name, group: 'Map props', kind: 'image', fit: 'contain', note: `${k.w} × ${k.h} as drawn.` });
   if (base === 'scifi') {
-    for (const [name, a] of [...Object.entries(AMBIENT_GROUND), ...Object.entries(AMBIENT_PROPS)]) {
+    for (const [name, a] of [...MAPS_BY_THEME[base].flatMap((m) => Object.entries(MAP_AMBIENT[m.plate.id] ?? {}).map(([id, a]) => [`${m.name} — ${id === 'pond' ? 'water' : id}`, a] as const)), ...Object.entries(AMBIENT_PROPS)]) {
       add({ path: a.src, title: name, group: 'Ambient motion', kind: 'image', fit: 'sheet', grid: { cols: a.frames, rows: 1, sets: ['loop'] }, note: `${a.frames} frames side by side, played at ${a.fps} a second.` });
     }
   }

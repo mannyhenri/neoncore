@@ -54,7 +54,22 @@ export interface TesterBrief { goalId: string; source: 'criteria' | 'cartridge' 
 export interface QuestionSummary { id: string; text: string; kind: QuestionKind; yes: number; no: number; unsure: number; average: number | null; said: { tester: string; value: string; note: string }[] }
 export interface RoundSummary { deliveryKey: string; version: string; current: boolean; testers: number; questions: QuestionSummary[] }
 /** A feature that reached the testers: how to test it, what they are asked, and how they answered, per round. */
-export interface TesterRoundView { goalId: string; feature: string; brief: TesterBrief; writing: boolean; rounds: RoundSummary[] }
+export interface TesterRoundView {
+  goalId: string; feature: string; brief: TesterBrief; writing: boolean; rounds: RoundSummary[];
+  /** The round being tested now: who signed it off (null = nothing delivered). */
+  signoff?: RoundSignoff | null;
+  /** The epic it is part of ('' = none). */
+  epicId?: string; epicName?: string;
+}
+/** Sign-off of the round being tested now. A tester signs off on their own page, after sending their answers. */
+export interface RoundSignoff { deliveryKey: string; version: string; signed: string[]; waiting: string[]; testers: number; openIssues: number; done: boolean }
+/** An epic the testers have: has ONE tester signed off every feature of it (what a promotion asks for)? */
+export interface EpicTestView { id: string; name: string; features: number; signed: number; tester: string; tested: boolean; /** The features it covers. Absent on an older server. */ featureIds?: string[] }
+/** An epic the testers do not have yet: they get it whole, when all of it is finished. */
+export interface EpicHoldView {
+  id: string; name: string; outcome: string; ready: number; total: number;
+  status: 'building' | 'waiting' | 'ready' | 'failed'; reason: string; features: { id: string; name: string; ready: boolean }[];
+}
 export interface BriefInput { intro: string; steps: string[]; questions: { text: string; kind: QuestionKind; criterionId?: string }[] }
 
 export interface PreviewRecipe { command: string; setup: string; dir: string; path: string; waitSec: number; backendUrl: string }
@@ -107,6 +122,8 @@ export interface TesterView {
   groups?: TesterGroupView[];
   items?: TesterItem[];
   rounds?: TesterRoundView[];
+  epicTests?: EpicTestView[];
+  epicHolds?: EpicHoldView[];
 }
 
 export const testerApi = {
@@ -125,6 +142,7 @@ export const testerApi = {
   screenshotUrl: (feedbackId: string) => `${BASE}/feedback/${feedbackId}/screenshot`,
   saveBrief: (goalId: string, brief: BriefInput) => request<TesterBrief>(`/briefs/${goalId}`, { method: 'PUT', body: JSON.stringify(brief) }),
   rewriteBrief: (goalId: string) => request<TesterBrief>(`/briefs/${goalId}/rewrite`, post()),
+  sendEpic: (epicId: string) => request<unknown>(`/epics/${epicId}/send`, post()),
   tunnel: () => request<TunnelStatus>('/tunnel'),
   startPreview: (projectId: string, branch: string, featureName: string) => request<PreviewView>(`/projects/${projectId}/previews`, post({ branch, featureName })),
   stopPreview: (id: string) => request<PreviewView>(`/previews/${id}/stop`, post()),

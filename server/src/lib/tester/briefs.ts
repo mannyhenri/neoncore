@@ -29,7 +29,9 @@ import { TesterError, nowIso, getTesterProject, createFeedback, feedbackOfGroup,
 import { deliveryForGoal, roundDeliveryForGoal, whereToTest, type Delivery } from './deliveries.js';
 import { queueTesterRequest, getTesterRequest } from './classify.js';
 import { plannerFor, getGroup } from './groups.js';
+import { heldForEpic, epicOfGoal } from './epic-gate.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from '../server-url.js';
+import { promiseChain } from '../promise.js';
 
 export type QuestionKind = 'yes_no' | 'rating' | 'text';
 export const QUESTION_KINDS: readonly QuestionKind[] = ['yes_no', 'rating', 'text'];
@@ -63,8 +65,16 @@ function saveBrief(goalId: string, projectId: string, b: { source: BriefSource; 
 // ── the draft, from the criteria ─────────────────────────────────────────────────────────
 
 interface Crit { id: string; text: string; verify: string }
-const goalOf = (goalId: string) => db.prepare('SELECT id, name, description, project_id, acceptance_criteria FROM goals WHERE id = ?').get(goalId) as
-  { id: string; name: string; description: string; project_id: string; acceptance_criteria: string } | undefined;
+const goalOf = (goalId: string) => db.prepare('SELECT id, name, description, project_id, acceptance_criteria, promise FROM goals WHERE id = ?').get(goalId) as
+  { id: string; name: string; description: string; project_id: string; acceptance_criteria: string; promise: string } | undefined;
+
+/** The promise the feature keeps (lib/promise.ts): what the testers are really asked is whether it came true. */
+function promiseLines(goalId: string): string[] {
+  const c = promiseChain({ featureId: goalId });
+  if (!c.epic && !c.feature) return [];
+  return ['', 'The promise it keeps. Ask the testers, in their words, whether THIS came true for them:',
+    ...(c.epic ? [`  The epic${c.epicName ? ` "${c.epicName}"` : ''}: ${c.epic}`] : []), ...(c.feature ? [`  This feature: ${c.feature}`] : [])];
+}
 
 /** The feature's criteria: its newest pipeline's numbered ones, else the free text, a line each. */
 export function criteriaOf(goalId: string): Crit[] {
@@ -111,6 +121,7 @@ export function briefPrompt(requestId: string, goalId: string): string {
     '',
     'What the feature is for:',
     (g?.description || '(no description)').slice(0, 1500),
+    ...promiseLines(goalId),
     '',
     'Its acceptance criteria (written for machines — a brief that copies their wording is sent back):',
     ...crit.map((c) => `  ${c.id}${c.verify === 'command' ? ' (a machine check — not for testers)' : ''}: ${c.text}`),
@@ -252,10 +263,18 @@ export function sweepBriefs(): string[] {
   return made;
 }
 
+/**
+ * The features testers have something of: their own preview or build, or the one version of their
+ * finished epic. Never one whose epic the testers do not have yet (epic-gate.ts) — whatever was
+ * made of it earlier, it is tested with the rest of its epic.
+ */
 function deliveredFeatures(projectId: string): string[] {
   return (db.prepare(`SELECT feature_goal_id AS g FROM tester_previews WHERE project_id = ? AND status IN ('live', 'starting', 'stopped') AND feature_goal_id != ''
-                      UNION SELECT feature_goal_id AS g FROM tester_releases WHERE project_id = ? AND status = 'ready' AND feature_goal_id != ''`)
-    .all(projectId, projectId) as { g: string }[]).map((r) => r.g).filter((g) => !!goalOf(g));
+                      UNION SELECT feature_goal_id AS g FROM tester_releases WHERE project_id = ? AND status = 'ready' AND feature_goal_id != ''
+                      UNION SELECT id AS g FROM goals WHERE project_id = ? AND epic_id != '' AND epic_id IN (
+                        SELECT epic_id FROM tester_previews WHERE project_id = ? AND status IN ('live', 'starting', 'stopped')
+                        UNION SELECT epic_id FROM tester_releases WHERE project_id = ? AND status = 'ready')`)
+    .all(projectId, projectId, projectId, projectId, projectId) as { g: string }[]).map((r) => r.g).filter((g) => !!goalOf(g) && !heldForEpic(g));
 }
 
 // ── the tester's round and answers ───────────────────────────────────────────────────────
@@ -263,7 +282,11 @@ function deliveredFeatures(projectId: string): string[] {
 export interface Answer { value: string; note: string }
 export interface TesterRound {
   /** `delivery` is the round (the feature's own delivery, what answers are counted under); `open` is what the tester opens — the newest version with its code. `version` is `open`'s. */
-  goalId: string; feature: string; version: string; deliveryKey: string; delivery: Delivery; open: Delivery;
+  goalId: string; feature: string;
+  /** The epic the feature is part of ('' = none): a tester's page groups its rounds by it. */
+  epicId: string; epicName: string; epicOutcome: string;
+  /** The feature's promise ('' = none): what the tester should get. */
+  promise: string; version: string; deliveryKey: string; delivery: Delivery; open: Delivery;
   /** The cartridge is still writing the brief: nothing to follow or answer yet. */
   writing: boolean;
   intro: string; steps: string[]; questions: BriefQuestion[]; answered: boolean; answers: Record<string, Answer>;
@@ -281,7 +304,8 @@ export function roundsForTester(projectId: string, testerId: string): TesterRoun
     const open = d && whereToTest(projectId, d);
     if (!d || !b || !open) continue;
     const row = answerRow(goalId, d.key, testerId);
-    const head = { goalId, feature: goalOf(goalId)?.name ?? '', version: open.version, deliveryKey: d.key, delivery: d, open };
+    const epic = epicOfGoal(goalId);
+    const head = { goalId, feature: goalOf(goalId)?.name ?? '', epicId: epic?.id ?? '', epicName: epic?.name ?? '', epicOutcome: epic?.outcome ?? '', promise: goalOf(goalId)?.promise ?? '', version: open.version, deliveryKey: d.key, delivery: d, open };
     if (briefBeingWritten(b)) { out.push({ ...head, writing: true, intro: WRITING_NOTE, steps: [], questions: [], answered: false, answers: {} }); continue; }
     out.push({
       ...head, writing: false,

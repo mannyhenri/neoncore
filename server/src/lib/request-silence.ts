@@ -2,7 +2,7 @@
  * THE REQUESTS NOBODY WATCHED — a cartridge that ends its turn without answering leaves its
  * request waiting for ever. It refused in its terminal, answered in chat instead of calling the
  * tool, or gave up: NeonCore hears none of that. QA, triage, design requests, the Goal Pilot and
- * tester sorting each fail such a request (`*WentSilent`). The seven kinds below had no watcher,
+ * tester sorting each fail such a request (`*WentSilent`). The first seven kinds below had no watcher,
  * so a goal briefing sent to a cartridge that declined it showed "asking" until the person
  * cancelled it (test/silent-requests.test.ts).
  *
@@ -18,6 +18,7 @@ import { failImport } from './project-import.js';
 import { failMockup } from './mockups.js';
 import { failDraft } from './goal-draft.js';
 import { failDecomposition } from './goal-decomposition.js';
+import { failPlan, failRelease } from './release-plan.js';
 
 export interface WatchedRequest {
   /** What the person calls it. */
@@ -39,6 +40,8 @@ export const WATCHED_REQUESTS: readonly WatchedRequest[] = [
   { name: 'mockup', table: 'mockups', waiting: 'pending', answered: 'ready', sent: 'created_at', fail: failMockup },
   { name: 'feature draft', table: 'goal_drafts', waiting: 'pending', answered: 'ready', sent: 'created_at', fail: failDraft },
   { name: 'feature breakdown', table: 'goal_decompositions', waiting: 'pending', answered: 'ready', sent: 'created_at', fail: failDecomposition },
+  { name: 'release plan', table: 'project_release_plans', waiting: 'pending', answered: 'ready', sent: 'COALESCE(dispatched_at, created_at)', fail: failPlan },
+  { name: 'release', table: 'project_releases', waiting: 'running', answered: 'done', sent: 'COALESCE(dispatched_at, created_at)', fail: failRelease },
 ];
 
 /**

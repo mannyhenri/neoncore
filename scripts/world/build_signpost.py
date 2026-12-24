@@ -9,10 +9,9 @@ drawing with the board lifted off it.
 
   sci-fi   the glowing board hangs to the right of its mast, drawn at a slant: it is straightened
            first (a shear, nearest-pixel), then cut
-  fantasy  the top arrow board, already square, sits across the post
 
-In:   dashboard/public/world[/fantasy]/kit/signpost.png        (scripts/world/build_world_kit.py)
-Out:  dashboard/public/world[/fantasy]/signpost/{post,left,mid,right}.png
+In:   dashboard/public/world/kit/signpost.png        (scripts/world/build_world_kit.py)
+Out:  dashboard/public/world/signpost/{post,left,mid,right}.png
       dashboard/src/world/signpost.generated.ts
 
 Run:  python3 scripts/world/build_signpost.py
@@ -34,8 +33,6 @@ PUBLIC = os.path.join(ROOT, 'dashboard', 'public')
 THEMES = {
     'scifi': dict(dir='world', quad=[(76, 56), (207, 28), (213, 102), (80, 130)], slope=-0.212, pivot=76,
                   box=(74, 52, 214, 132), caps=(26, 24), mid=(118, 170), post=(0, 126), mode='hang', attach=74, ink='#3B1A00'),
-    'fantasy': dict(dir='world/fantasy', quad=[(44, 40), (222, 40), (222, 104), (44, 104)], slope=0.0, pivot=0,
-                    box=(44, 40, 222, 104), caps=(22, 44), mid=(124, 172), post=(0, 222), mode='center', attach=0, ink='#3A2208'),
 }
 
 

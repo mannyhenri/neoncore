@@ -29,7 +29,7 @@ const FAMILIES: { id: RewardFamilyId; label: string; tiers: number[] }[] = [
   { id: 'briefing', label: 'Mission Briefings', tiers: [1, 3, 10] },
   { id: 'mvp', label: 'MVP shipped', tiers: [1] },
   { id: 'firsttry', label: 'QA first try', tiers: [1, 5, 10] },
-  // Rank follows goals: more medals for epics, and a goal reached is a promotion.
+  // Medals for epics and for goals reached; the rank itself is earned by epics and stands above the board.
   { id: 'epicstreak', label: 'Epic streak', tiers: [2, 3, 5] },
   { id: 'epicqa', label: 'Epics through QA', tiers: [1, 5, 10, 25] },
   { id: 'goal', label: 'Goals reached', tiers: [1, 2, 3, 4] },

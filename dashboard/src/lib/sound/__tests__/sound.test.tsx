@@ -24,7 +24,7 @@ describe('the sound files', () => {
     expect(ids.sort()).toEqual([...UI_SOUNDS, ...CUES.map((c) => CUE_SPECS[c].sound)].sort());
     expect(ids).toHaveLength(14);
     // Nothing plays between sounds: no ambient file in any theme, shipped or left behind.
-    for (const dir of ['sound', 'sound/fantasy']) expect(existsSync(resolve(PUBLIC, dir, 'ambient.mp3')), dir).toBe(false);
+    for (const dir of ['sound']) expect(existsSync(resolve(PUBLIC, dir, 'ambient.mp3')), dir).toBe(false);
     for (const id of ids) expect(SOUND_FILES[id as keyof typeof SOUND_FILES].seconds, id).toBeLessThan(2.5);
     let total = 0;
     for (const [id, f] of Object.entries(SOUND_FILES)) {

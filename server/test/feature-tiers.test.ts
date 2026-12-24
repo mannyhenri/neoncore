@@ -70,7 +70,7 @@ async function scoped(size: FeatureSize, criteria: unknown[], repo = tmpRepo(), 
   const c = await post('/api/goal-pilots', { intake: { goal: `Expenses ${++n}`, context: 'c', workType: 'feature', done: 'd', size, involvement: 'hands-on' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
-  const scope = await post(`/api/goal-pilots/requests/${getPilot(pilotId)!.currentRequestId}/submit`, { result: { status: 'complete', size, brief: { summary: 'Expenses next to income.' }, criteria } });
+  const scope = await post(`/api/goal-pilots/requests/${getPilot(pilotId)!.currentRequestId}/submit`, { result: { status: 'complete', size, brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Expenses next to income.' }, criteria } });
   assert.equal(scope.status, 200, JSON.stringify(scope.json));
   if (size === 'large') {
     const p = await post(`/api/goal-pilots/requests/${getPilot(pilotId)!.currentRequestId}/submit`, { result: { stages: templates.map((template) => ({ template, title: template })) } });

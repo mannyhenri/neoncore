@@ -1,4 +1,6 @@
 import Database, { type Database as DatabaseType } from 'better-sqlite3';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ensureReportStepOnTemplates } from './lib/workflow-report.js';
@@ -15,7 +17,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 //     would silently share one and stop being independent servers at all.
 //   - Tests import modules that hold this singleton. Pointing them at a temp file is what
 //     keeps a test run from mutating the real neoncore.db underneath a live server.
-const DB_PATH = process.env.NEONCORE_DB_PATH?.trim() || path.join(__dirname, '..', 'neoncore.db');
+//
+// A test run that names no file gets a throwaway one, never the real database: a test whose imports
+// open this module before its isolation helper has run (ESM imports evaluate in order) would otherwise
+// write its fixtures into the live neoncore.db.
+const DB_PATH = process.env.NEONCORE_DB_PATH?.trim()
+  || (process.env.NODE_ENV === 'test'
+    ? path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ncdb-')), 'test.db')
+    : path.join(__dirname, '..', 'neoncore.db'));
 
 const db: DatabaseType = new Database(DB_PATH, { timeout: 20_000 });
 
@@ -1302,6 +1311,13 @@ try {
   db.exec(`UPDATE goals SET acceptance_criteria = success_metric WHERE success_metric != ''`);
 }
 
+// THE PROMISE of a feature (lib/promise.ts): who gets what, in their words, written against its epic's.
+try {
+  db.prepare('SELECT promise FROM goals LIMIT 1').get();
+} catch {
+  db.exec(`ALTER TABLE goals ADD COLUMN promise TEXT NOT NULL DEFAULT ''`);
+}
+
 
 // ── Projects own CARTRIDGES ────────────────────────────────────────────────────────────
 // A project used to be linked to work by hanging project_id on each TASK, which meant only
@@ -1678,6 +1694,55 @@ db.exec(`
     completed_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_project_imports_project ON project_imports(project_id);
+
+  -- Release to production (lib/release-plan.ts): a cartridge reads the project and proposes the ways it
+  -- ships; the person clicks one, and that release is run and reported. Credentials are NAMES, never values.
+  CREATE TABLE IF NOT EXISTS project_release_plans (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | ready | failed | superseded
+    prompt TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',          -- JSON: { projectType, summary, evidence[], options[] }
+    notes TEXT NOT NULL DEFAULT '[]',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    dispatched_at TEXT,
+    completed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_project_release_plans_project ON project_release_plans(project_id);
+  CREATE TABLE IF NOT EXISTS project_releases (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    plan_id TEXT NOT NULL DEFAULT '',
+    option_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',           -- the option that was clicked
+    place TEXT NOT NULL DEFAULT '',           -- where it lands
+    option TEXT NOT NULL DEFAULT '',          -- JSON: the option as it was when clicked
+    agent_id TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'running',   -- running | done | failed
+    prompt TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    shipped INTEGER NOT NULL DEFAULT 0,       -- changelog entries stamped with this version
+    created_at TEXT NOT NULL,
+    dispatched_at TEXT,
+    finished_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_project_releases_project ON project_releases(project_id);
+  -- "It caused a problem" / "it is fixed" (lib/delivery-numbers.ts): what change failure rate and
+  -- time to restore are counted from, as NeonCore has no live signal from production.
+  CREATE TABLE IF NOT EXISTS project_release_problems (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    release TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    restored_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_project_release_problems_project ON project_release_problems(project_id);
 `);
 // "Break this epic into features": a plan request for one epic only (lib/project-import.ts).
 try { db.prepare('SELECT focus_epic FROM project_imports LIMIT 1').get(); } catch { db.exec("ALTER TABLE project_imports ADD COLUMN focus_epic TEXT NOT NULL DEFAULT ''"); }
@@ -1915,32 +1980,8 @@ db.exec(`
   INSERT OR IGNORE INTO triage_settings (id, paused, daily_dispatch_cap, updated_at) VALUES (1, 0, 100, '');
 `);
 
-// Email intake (lib/mail/intake.ts): every message the mailbox handed over, and every reply sent.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS mail_messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    direction TEXT NOT NULL DEFAULT 'in',         -- in | out
-    message_id TEXT NOT NULL UNIQUE,              -- the Message-ID header: a message is filed once
-    thread_id INTEGER NOT NULL DEFAULT 0,         -- the incoming message that began the thread (0: itself)
-    in_reply_to TEXT NOT NULL DEFAULT '',
-    from_addr TEXT NOT NULL DEFAULT '',
-    from_name TEXT NOT NULL DEFAULT '',
-    to_addr TEXT NOT NULL DEFAULT '',
-    subject TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL DEFAULT '',
-    auto TEXT NOT NULL DEFAULT '',                -- '' a person | machine (never mailed back) | reply (an automatic reply or a bounce)
-    outcome TEXT NOT NULL DEFAULT '',             -- bug | feature | reply | unrouted | ignored | dismissed | error | sent
-    note TEXT NOT NULL DEFAULT '',
-    project_id TEXT NOT NULL DEFAULT '',
-    issue_id TEXT NOT NULL DEFAULT '',
-    issue_key TEXT NOT NULL DEFAULT '',
-    goal_id TEXT NOT NULL DEFAULT '',
-    files TEXT NOT NULL DEFAULT '[]',             -- JSON: [{ name, type, size, path }]
-    received_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_mail_messages_outcome ON mail_messages(outcome, id);
-  CREATE INDEX IF NOT EXISTS idx_mail_messages_issue ON mail_messages(issue_key);
-`);
+// The old email intake is removed: its table and its two settings go with it.
+db.exec("DROP TABLE IF EXISTS mail_messages; DELETE FROM settings WHERE key IN ('mail_intake', 'mail_intake_state');");
 
 
 // project_imports.parts arrived after the table did (same probe-then-ALTER rule as above).
@@ -2278,6 +2319,10 @@ for (const [col, def] of [
 ] as const) {
   try { db.exec(`ALTER TABLE tester_feedback ADD COLUMN ${col} ${def}`); } catch { /* already there */ }
 }
+// A finished epic goes to testers as ONE version (lib/tester/epic-gate.ts): what was made for it carries the epic.
+for (const table of ['tester_previews', 'tester_releases'] as const) {
+  try { db.exec(`ALTER TABLE ${table} ADD COLUMN epic_id TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
+}
 // A phone can run a web preview in its own browser instead of a native build.
 try { db.exec(`ALTER TABLE tester_sim_sessions ADD COLUMN preview_id TEXT NOT NULL DEFAULT ''`); } catch { /* already there */ }
 // A preview says which step of its build it is on (lib/tester/previews.ts PREVIEW_STAGES) …
@@ -2336,6 +2381,15 @@ db.exec(`
     created_at TEXT NOT NULL,
     UNIQUE (goal_id, delivery_key, tester_id)
   );
+  -- "Reopen" deletes the sign-off; that it happened stays here (lib/first-time.ts: sent back, for good).
+  CREATE TABLE IF NOT EXISTS tester_reopens (
+    project_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    delivery_key TEXT NOT NULL,
+    tester_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tester_reopens_goal ON tester_reopens(goal_id, delivery_key);
   -- Another tester's word on an issue (lib/tester/confirm.ts): "Me too" or "Didn't experience this".
   CREATE TABLE IF NOT EXISTS tester_confirmations (
     group_id TEXT NOT NULL,

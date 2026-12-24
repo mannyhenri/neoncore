@@ -1,9 +1,8 @@
 /**
  * A THEME IS A PACK OF ART AND WORDS OVER THE SAME DATA — switching it changes nothing else.
  *
- * The design document's rule: the application refers only to core concepts, a workspace picks one
- * theme, and "the fantasy theme is the test that the pack format is complete". So this checks the
- * pack against the base, as sets: every sprite, every character and cycle, every deck figure and
+ * The design document's rule: the application refers only to core concepts. So this checks the
+ * pack against the registries, as sets: every sprite, every character and cycle, every deck figure and
  * look, every word. A pack that is missing one is a screen with a hole in it.
  */
 import { describe, it, expect } from 'vitest';
@@ -21,10 +20,9 @@ const PUBLIC = resolve(dirname(fileURLToPath(import.meta.url)), '../../../public
 const onDisk = (src: string) => existsSync(resolve(PUBLIC, src.replace(/^\//, '')));
 
 describe('themes', () => {
-  it('there are two themes, sci-fi is the default, and anything unreadable is sci-fi', () => {
-    expect([...THEMES]).toEqual(['scifi', 'fantasy']);
-    for (const v of [null, undefined, '', 'SCIFI', 'steampunk', '{}', 'scifi']) expect(themeFrom(v), String(v)).toBe('scifi');
-    expect(themeFrom('fantasy')).toBe('fantasy');
+  it('one theme is built in, and anything else stored — the retired village included — is that one', () => {
+    expect([...THEMES]).toEqual(['scifi']);
+    for (const v of ['fantasy', null, undefined, '', 'SCIFI', 'steampunk', '{}', 'scifi']) expect(themeFrom(v), String(v)).toBe('scifi');
   });
 
   it.each(THEMES)('%s: draws every scenery sprite the base draws, from its own files', (theme) => {
@@ -33,11 +31,6 @@ describe('themes', () => {
     const missing = Object.entries(kit).filter(([, s]) => !onDisk(s.src)).map(([name]) => name);
     expect(missing).toEqual([]);
     for (const [name, s] of Object.entries(kit)) { expect(s.w, name).toBeGreaterThan(0); expect(s.h, name).toBeGreaterThan(0); }
-    // A pack's sprites are its OWN: everything it has a sheet for comes from its folder.
-    if (theme !== 'scifi') {
-      const own = Object.values(kit).filter((s) => s.src.startsWith(`/world/${theme}/`)).length;
-      expect(own, 'sprites drawn for this theme').toBeGreaterThanOrEqual(60);
-    }
   });
 
   it.each(THEMES)('%s: has the same characters as the base, each with every cycle', (theme) => {
@@ -48,7 +41,6 @@ describe('themes', () => {
     for (const [id, c] of Object.entries(crew.characters)) {
       expect(onDisk(c.src), `${theme}/${id}`).toBe(true);
       expect(Object.keys(c.tops).sort(), `${theme}/${id} cycles`).toEqual([...BASE_CREW.rows].sort());
-      if (theme !== 'scifi') expect(c.src.startsWith(`/world/${theme}/`), `${id} is not drawn for ${theme}`).toBe(true);
     }
   });
 
@@ -82,28 +74,10 @@ describe('themes', () => {
     expect(Object.keys(art.waypoints ?? {}).sort()).toEqual(['delivered', 'late', 'planned', 'under-way']);
   });
 
-  it('the two maps are different places, and each has the same pods, the same buildings and the same work spots by name', () => {
-    const [base, other] = [PLATE_BY_THEME.scifi, PLATE_BY_THEME.fantasy];
-    expect(base.id).not.toBe(other.id);
-    expect(base.src).not.toBe(other.src);
-    const ids = (xs: { id: string }[]) => xs.map((x) => x.id).sort();
-    expect(ids(other.districts)).toEqual(ids(base.districts));
-    expect(ids(other.structures)).toEqual(ids(base.structures));
-    expect(ids(other.sites)).toEqual(ids(base.sites));
-    expect(ids(other.meet)).toEqual(ids(base.meet));
-    // Same roles: a building is a building, the pad the pad — only where they stand differs.
-    const role = (s: (typeof base.structures)[number]) => `${s.id}|${s.district}|${Boolean(s.building)}|${Boolean(s.flat)}|${s.when ?? ''}|${s.on ?? ''}|${s.sprite}`;
-    expect(other.structures.map(role).sort()).toEqual(base.structures.map(role).sort());
-    const work = (s: (typeof base.sites)[number]) => `${s.id}|${s.at ?? ''}|${s.district ?? ''}|${s.work}|${s.faces}`;
-    expect(other.sites.map(work).sort()).toEqual(base.sites.map(work).sort());
-  });
-
-  it('every word has a name in every theme — and the themes do not share the game words', () => {
+  it('every word has a name', () => {
     for (const theme of THEMES) {
       expect(Object.keys(VOCAB[theme]).sort(), theme).toEqual([...VOCAB_KEYS].sort());
       for (const key of VOCAB_KEYS) expect(VOCAB[theme][key].trim(), `${theme}.${key}`).not.toBe('');
     }
-    const same = VOCAB_KEYS.filter((k) => VOCAB.scifi[k] === VOCAB.fantasy[k]);
-    expect(same, 'words that are the same in both themes').toEqual([]);
   });
 });

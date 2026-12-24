@@ -136,7 +136,7 @@ describe('world plates and placement', () => {
       for (const other of all) {
         if (other.id < prop.id && Math.hypot((prop.x - other.x) * plate.width, (prop.y - other.y) * plate.height) < 60) crowded.push(`${prop.id} on ${other.id}`);
       }
-      for (const st of plate.structures) {
+      for (const st of plate.structures.filter((q) => !q.painted)) {
         const h = st.w * plate.width * (KIT[st.sprite].h / KIT[st.sprite].w);
         const hit = Math.abs(prop.x - st.x) * plate.width < st.w * plate.width / 2 + 14 && (prop.y - st.y) * plate.height < 30 && (st.y - prop.y) * plate.height < h;
         if (hit && !st.flat) crowded.push(`${prop.id} on ${st.id}`);

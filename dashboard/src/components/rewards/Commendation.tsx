@@ -3,12 +3,12 @@
  *
  * Unlike the other badges it is a decoration, not a medal: a laurel wreath around the explorer
  * statue (the map's own statue sprite), a red ribbon hanging below, and its name. Five of them:
- * General's Star, Commander's Cross, Admiral's Anchor, Presidential Medal (each with a promotion of
- * the project's captain) and the Order of the Fleet at ten. The trophy case shows the rank ladder
- * beside them, the captain's current rank lit.
+ * General's Star, Commander's Cross, Admiral's Anchor, Presidential Medal and the Order of the Fleet
+ * at ten. The trophy case shows the rank ladder too: the captain's current rank lit, what a
+ * promotion takes, and the epic nearest to earning one with its three checks.
  */
 import { PACK } from '../../world/theme';
-import { RANKS } from '../../world/bridge/rank';
+import { RANKS, RANK_RULE } from '../../world/bridge/rank';
 import type { ProjectRank } from '../../types';
 import { metalOf } from './RewardMedal';
 
@@ -55,9 +55,16 @@ export function CommendationMedal({ tier, threshold, earned, label, name, size =
   );
 }
 
-/** The ranks from Captain up, the current one lit, the ones passed ticked, the next saying what it takes. */
+/** The ranks from Captain up, the current one lit, the ones passed ticked; what a promotion takes; the epic nearest to one. */
 export function RankLadder({ rank }: { rank: ProjectRank }) {
+  const c = rank.closest ?? null;
+  const checks = c ? [
+    { id: 'on-time', met: c.onTime, text: c.onTime ? 'Delivered on or before its date' : c.delivered ? 'Delivered after its date' : 'Not delivered yet' },
+    { id: 'qa', met: c.qaPassed, text: c.qaPassed ? 'Its QA passed' : 'Its QA has not passed yet' },
+    { id: 'tester', met: c.tested, text: c.tested ? `${c.tester || 'One tester'} signed off all ${c.features} ${c.features === 1 ? 'feature' : 'features'}` : `${c.signed} of ${c.features} ${c.features === 1 ? 'feature' : 'features'} signed off by one tester` },
+  ] : [];
   return (
+    <div data-rank-block>
     <ol data-rank-ladder aria-label="The captain's rank" className="flex items-stretch gap-1.5 flex-wrap">
       {RANKS.map((r, i) => {
         const now = i === rank.index;
@@ -66,10 +73,24 @@ export function RankLadder({ rank }: { rank: ProjectRank }) {
           <li key={r.id} data-rank-step={r.id} data-current={now || undefined} data-passed={passed || undefined} aria-current={now ? 'step' : undefined}
             className={`px-2.5 py-1 rounded-[8px] border text-[12px] font-semibold ${now ? 'border-[#F5C542] bg-[rgba(245,197,66,0.16)] text-[#FFE39A] shadow-[0_0_12px_rgba(245,197,66,0.35)]' : passed ? 'border-emerald-400/40 text-emerald-200' : 'border-white/[0.12] text-gray-400'}`}>
             {passed ? '✓ ' : now ? '★ ' : ''}{r.title}
-            <span className="block text-[10px] font-normal text-gray-400">{i === 0 ? 'to start' : `${i} ${i === 1 ? 'goal' : 'goals'} reached`}</span>
+            <span data-rank-needs className="block text-[10px] font-normal text-gray-400">{i === 0 ? 'to start' : `${i} ${i === 1 ? 'epic' : 'epics'}`}</span>
           </li>
         );
       })}
     </ol>
+    <p data-rank-rule className="mt-2 text-[12px] leading-snug text-gray-400">{RANK_RULE}</p>
+    {c && rank.next && (
+      <div data-rank-closest className="mt-2 rounded-[10px] border border-white/[0.1] bg-white/[0.03] px-3 py-2">
+        <p className="text-[12px] text-gray-300">Nearest to {rank.next.title}: <span className="font-semibold text-gray-100">{c.name}</span></p>
+        <ul className="mt-1 space-y-0.5">
+          {checks.map((k) => (
+            <li key={k.id} data-rank-check={k.id} data-met={k.met} className={`text-[12px] ${k.met ? 'text-emerald-300' : 'text-amber-200'}`}>
+              <span aria-hidden="true">{k.met ? '✓ ' : '○ '}</span>{k.text}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    </div>
   );
 }

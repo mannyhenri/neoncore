@@ -98,7 +98,7 @@ export interface TriageSource {
 }
 
 export interface TriageIssue {
-  id: string; sourceId: string; origin: 'jira' | 'qa' | 'email'; issueKey: string; projectKey: string;
+  id: string; sourceId: string; origin: 'jira' | 'qa'; issueKey: string; projectKey: string;
   summary: string; description: string; reporterId: string; reporterName: string; jiraCreatedAt: string | null;
   stage: Stage; state: IssueState; outcome: string;
   repoPath: string; worktreePath: string; branch: string; baseBranch: string;

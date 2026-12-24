@@ -55,7 +55,7 @@ const lastPrompt = (agentId: string) => {
 const rid = (pilotId: string) => getPilot(pilotId)!.currentRequestId;
 
 const BRIEF = {
-  slug: 'expenses', summary: 'Owners record expenses next to income.', successMetric: 'An owner sees monthly profit.',
+  slug: 'expenses', promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Owners record expenses next to income.', successMetric: 'An owner sees monthly profit.',
   inScope: 'Expense entry\nMonthly totals', acceptanceCriteria: 'When an owner saves an expense, the system shall list it.',
   invariants: 'Invoices unchanged.', outOfScope: 'Receipts', rabbitHoles: 'Float money', assumptions: 'Single currency (USD)',
 };

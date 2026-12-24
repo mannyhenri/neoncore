@@ -30,6 +30,7 @@ import { pilotsForGoal, deletePilotsForGoal } from '../lib/goal-pilot.js';
 import { cancelPilot, shipOnDone } from '../lib/goal-pilot-runner.js';
 import { entryForDoneFeature, retractEntryForReopenedFeature } from '../lib/project-changelog.js';
 import { docsChanged } from '../lib/project-docs.js';
+import { cleanPromise } from '../lib/promise.js';
 
 
 /**
@@ -130,6 +131,7 @@ function normalizeGoal(row: Record<string, unknown>, extra?: Partial<Goal>): Goa
     area: (row.area as string) || '',
     name: row.name as string,
     description: (row.description as string) || '',
+    promise: (row.promise as string) || '',
     successMetric: (row.success_metric as string) || '',
     acceptanceCriteria: (row.acceptance_criteria as string) || '',
     noGos: (row.no_gos as string) || '',
@@ -276,6 +278,11 @@ router.put('/:id', (req, res) => {
   if (roadmapLane !== undefined) {
     const lane = laneOf(roadmapLane);
     db.prepare('UPDATE goals SET roadmap_lane = ? WHERE id = ?').run(lane, req.params.id);
+  }
+
+  // THE PROMISE (lib/promise.ts): who gets what, in their words. The person may write what they like; the page says when it reads like a spec.
+  if (req.body.promise !== undefined) {
+    db.prepare('UPDATE goals SET promise = ? WHERE id = ?').run(cleanPromise(req.body.promise), req.params.id);
   }
 
   // Its capability group on the spec: '<group> · <sub-area>', '<group>', or '' (unsorted).

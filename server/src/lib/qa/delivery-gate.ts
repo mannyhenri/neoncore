@@ -25,6 +25,7 @@ import { getRun, onRunFinished } from './store.js';
 import { QaError } from './types.js';
 import { NOT_WITH_TESTERS, QA_STILL_FAILS } from './fix-loop-words.js';
 import { closeGate, gateOf, openGate, openGates, setGateState } from './delivery-gate-store.js';
+import { skipsFeatureQa } from '../epic-lightspeed.js';
 
 export { gateOf } from './delivery-gate-store.js';
 
@@ -112,7 +113,8 @@ export function sweepDeliveryGates(): void {
   }
 }
 
-setDeliveryGate(holdForQa);
+// A feature of a Lightspeed epic is not QA'd by itself: its epic's QA run is (lib/epic-lightspeed.ts).
+setDeliveryGate((pilotId) => !skipsFeatureQa(pilotId) && holdForQa(pilotId));
 
 let timer: NodeJS.Timeout | null = null;
 export function startDeliveryGate(intervalMs = 30_000): void {

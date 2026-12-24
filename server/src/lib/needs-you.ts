@@ -60,6 +60,8 @@ export interface NeedsYouItem {
   goalId: string;
   pilotId: string;
   workflowId: string;
+  /** A goal's measure item ('measure-checkin' / 'measure-flat'): the goal it opens. */
+  objectiveId?: string;
 }
 
 /**
@@ -234,7 +236,7 @@ function everythingWaiting(): NeedsYouItem[] {
   }
   try { out.push(...testerNeedsYou()); } catch (err) { console.warn('[needs-you] tester feedback:', err); }
   try {
-    for (const n of objectiveNeedsYou()) out.push({ key: n.key, kind: n.kind, title: n.title, what: n.what, since: n.since, projectId: '', goalId: '', pilotId: '', workflowId: '' });
+    for (const n of objectiveNeedsYou()) out.push({ key: n.key, kind: n.kind, title: n.title, what: n.what, since: n.since, projectId: '', goalId: '', pilotId: '', workflowId: '', objectiveId: n.objectiveId });
   } catch (err) { console.warn('[needs-you] goals:', err); }
   return out.sort((a, b) => b.since.localeCompare(a.since));
 }

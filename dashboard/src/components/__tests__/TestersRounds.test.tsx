@@ -39,7 +39,9 @@ describe('Test rounds', () => {
   it('shows the brief and, per version, how the testers answered', () => {
     render(<TestRounds view={view({ rounds: [round] })} busy={false} act={vi.fn()} />);
     expect(screen.getByText('Gallery: early search')).toBeTruthy();
-    expect(screen.getByText('written by the cartridge')).toBeTruthy();
+    // 2.2.4: a feature is one line; its steps and answers are behind Details.
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Steps: written by the cartridge')).toBeTruthy();
     expect(screen.getByText('Type 00002 at once')).toBeTruthy();
     const versions = screen.getAllByTestId('round-answers');
     expect(versions[0].textContent).toMatch(/Version bbb2222 \(testing now\) — 3 testers answered/);
@@ -52,6 +54,7 @@ describe('Test rounds', () => {
   it('the owner edits the brief: steps a line each, questions with their kind', async () => {
     const act = vi.fn((fn: () => Promise<unknown>) => fn().then(() => undefined));
     render(<TestRounds view={view({ rounds: [round] })} busy={false} act={act} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Steps, one per line'), { target: { value: 'Open it\nSearch fast' } });
     fireEvent.change(screen.getByLabelText('Questions, one per line'), { target: { value: 'yes/no: Did it filter?\nrating: How easy?\ntext: Anything odd?' } });

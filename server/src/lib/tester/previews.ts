@@ -51,6 +51,7 @@ import { getServerBaseUrl } from '../server-url.js';
 import { TesterError, nowIso, getTesterProject, same, type TesterProject } from './store.js';
 import { tunnelStatus, waitReachable, cloudflaredBin } from './tunnel.js';
 import { pidAlive, commandOf, isQuickTunnelTo, follow, sizeOf } from './detached.js';
+import { heldForEpic, epicOfGoal } from './epic-gate.js';
 
 export const PREVIEW_DAYS = 7;
 /** Read when used, so a test (or a restart with new settings) can move it. */
@@ -69,11 +70,13 @@ export interface Preview {
   stage: PreviewStage | ''; stageAt: string;
   /** The project's standing preview — the app as it is today, not one feature's. */
   standing: boolean;
+  /** Set when it is the one version of a finished epic (epic-delivery.ts): every feature of the epic is tested on it. */
+  epicId: string;
 }
 
 const toPreview = (r: Record<string, unknown>): Preview => ({
   id: String(r.id), projectId: String(r.project_id), slug: String(r.slug), featureName: String(r.feature_name ?? ''),
-  featureGoalId: String(r.feature_goal_id ?? ''), repoPath: String(r.repo_path), branch: String(r.branch ?? ''), commitSha: String(r.commit_sha ?? ''),
+  featureGoalId: String(r.feature_goal_id ?? ''), epicId: String(r.epic_id ?? ''), repoPath: String(r.repo_path), branch: String(r.branch ?? ''), commitSha: String(r.commit_sha ?? ''),
   sourceMachine: String(r.source_machine ?? ''), changes: String(r.changes ?? ''), worktree: String(r.worktree ?? ''), dataDir: String(r.data_dir ?? ''),
   port: Number(r.port) || 0, gatewayPort: Number(r.gateway_port) || 0, pid: Number(r.pid) || 0, tunnelPid: Number(r.tunnel_pid) || 0, status: String(r.status) as PreviewStatus,
   error: String(r.error ?? ''), publicUrl: String(r.public_url ?? ''), log: String(r.log ?? ''), createdAt: String(r.created_at),
@@ -241,6 +244,8 @@ export function hubRepoFor(projectId: string, remote: string, repoName: string):
 export interface PreviewInput {
   projectId: string; repoPath?: string; remote?: string; repoName?: string; branch?: string; commit?: string;
   featureName?: string; featureGoalId?: string; changes?: string; sourceMachine?: string;
+  /** The finished epic this is the version of ('' = a feature's own, or by hand). */
+  epicId?: string;
   /** The project's standing preview (ensureStanding starts it; nothing else should). */
   standing?: boolean;
 }
@@ -272,10 +277,10 @@ export async function startPreview(input: PreviewInput): Promise<Preview> {
   const id = randomUUID(); const t = nowIso();
   // A folder of its own per build: the build before it is still running out of its own.
   const base = path.join(previewsRoot(), input.projectId.slice(0, 8), `${slug}.${id.slice(0, 8)}`);
-  db.prepare(`INSERT INTO tester_previews (id, project_id, slug, feature_name, feature_goal_id, repo_path, branch, commit_sha, source_machine, changes, worktree, data_dir, status, created_at, updated_at, expires_at, standing)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'starting', ?, ?, ?, ?)`)
+  db.prepare(`INSERT INTO tester_previews (id, project_id, slug, feature_name, feature_goal_id, repo_path, branch, commit_sha, source_machine, changes, worktree, data_dir, status, created_at, updated_at, expires_at, standing, epic_id)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'starting', ?, ?, ?, ?, ?)`)
     .run(id, input.projectId, slug, featureName, standing ? '' : input.featureGoalId ?? '', repoPath, branch, commit, String(input.sourceMachine ?? os.hostname()).slice(0, 80),
-      String(input.changes ?? '').slice(0, 2000), base, `${base}.data`, t, t, new Date(Date.now() + PREVIEW_DAYS * 86_400_000).toISOString(), standing ? 1 : 0);
+      String(input.changes ?? '').slice(0, 2000), base, `${base}.data`, t, t, new Date(Date.now() + PREVIEW_DAYS * 86_400_000).toISOString(), standing ? 1 : 0, standing ? '' : String(input.epicId ?? ''));
   atStage(id, 'code');
   launch(id, true);
   return getPreview(id)!;
@@ -521,9 +526,11 @@ function serving(p: Preview): boolean {
 export async function restartPreview(id: string, fresh = false): Promise<Preview> {
   const p = getPreview(id);
   if (!p) throw new TesterError('preview not found', 404);
+  const held = heldNote(p);
+  if (held) throw new TesterError(held, 409);
   if (fresh && serving(p)) {
     return startPreview({ projectId: p.projectId, repoPath: p.repoPath, branch: p.branch, commit: p.commitSha, featureName: p.featureName,
-      featureGoalId: p.featureGoalId, changes: p.changes, sourceMachine: p.sourceMachine, standing: p.standing });
+      featureGoalId: p.featureGoalId, epicId: p.epicId, changes: p.changes, sourceMachine: p.sourceMachine, standing: p.standing });
   }
   const r = running.get(id);
   running.delete(id);
@@ -539,6 +546,15 @@ export async function restartPreview(id: string, fresh = false): Promise<Preview
  * A quick tunnel that also survived keeps its address; one that did not is replaced, the app untouched.
  * False when the app is gone or is not ours any more — then it has to be started again.
  */
+/**
+ * A feature's own preview while its epic is still open (epic-gate.ts): testers get the epic whole, so
+ * this one has nobody to serve. The sentence the owner reads, or '' when the preview may run.
+ */
+function heldNote(p: Preview): string {
+  if (p.standing || !p.featureGoalId || !heldForEpic(p.featureGoalId)) return '';
+  return `Testers get the epic "${epicOfGoal(p.featureGoalId)?.name ?? ''}" whole, once every feature in it is done — this feature has no preview of its own until then.`;
+}
+
 async function adopt(p: Preview): Promise<boolean> {
   const project = getTesterProject(p.projectId);
   if (!project || p.status !== 'live' || !p.port || !p.gatewayPort || !appIsOurs(p)) return false;
@@ -571,6 +587,9 @@ export async function sweepPreviews(now = Date.now()): Promise<void> {
   const rows = (db.prepare(`SELECT * FROM tester_previews WHERE status IN ('starting', 'live')`).all() as Record<string, unknown>[]).map(toPreview);
   for (const p of rows) {
     if (!p.standing && Date.parse(p.expiresAt) < now) { await stopPreview(p.id); continue; }
+    // Held for its epic: taken down, whether this process started it or a NeonCore before it did.
+    const held = heldNote(p);
+    if (held && !builds.has(p.id)) { await stopPreview(p.id); setPreview(p.id, { error: held }); continue; }
     const r = running.get(p.id);
     if (r || builds.has(p.id)) {
       // An adopted app is not this process's child: nobody tells us when it stops.

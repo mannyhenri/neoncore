@@ -105,7 +105,7 @@ test('goals-home: the briefing with the captain, the goal sheet, the deck', () =
   // A sheet with no measure is not a goal sheet.
   assert.throws(() => submitObjectiveBriefing(briefing.id, { message: 'x', sheet: { name: 'Faster fixes', why: 'because' } }), ObjectiveError);
   submitObjectiveBriefing(briefing.id, { message: 'Here is the sheet', sheet: {
-    name: 'Teams ship weekly', why: 'Customers leave when fixes take a month.', measure: 'Teams shipping weekly', unit: 'teams',
+    promise: 'A customer gets the fix the week they ask for it', name: 'Teams ship weekly', why: 'Customers leave when fixes take a month.', measure: 'Teams shipping weekly', unit: 'teams',
     startValue: 4, targetValue: 20, targetDate: '2027-06-30', owner: 'Manny', doc: '# Teams ship weekly\n\nThe executives agreed on this.',
   } });
   assert.equal(getObjectiveBriefing(briefing.id)!.status, 'sheet');
@@ -122,7 +122,7 @@ test('goals-home: the briefing with the captain, the goal sheet, the deck', () =
   const again = startObjectiveBriefing('agent-1', 'The target is too low now', objective.id).briefing;
   assert.match(last(), /Teams ship weekly/);
   assert.match(last(), /CURRENT GOAL SHEET/);
-  submitObjectiveBriefing(again.id, { message: 'Raised', sheet: { name: 'Teams ship weekly', why: 'Same', measure: 'Teams shipping weekly', unit: 'teams', startValue: 4, targetValue: 40, targetDate: '2027-06-30' } });
+  submitObjectiveBriefing(again.id, { message: 'Raised', sheet: { promise: 'A customer gets the fix the week they ask for it', name: 'Teams ship weekly', why: 'Same', measure: 'Teams shipping weekly', unit: 'teams', startValue: 4, targetValue: 40, targetDate: '2027-06-30' } });
   assert.equal(commitObjectiveBriefing(again.id).objective.id, objective.id);
   assert.equal(getObjectiveBriefing(again.id)!.objectiveId, objective.id);
   assert.equal(getObjective(objective.id)!.targetValue, 40);
@@ -244,9 +244,12 @@ test('measure-checkin: asked after a release, typed or by command, and "shipped 
   attachProject(g.id, pid, 'all');
   assert.deepEqual(objectiveNeedsYou().filter((i) => i.objectiveId === g.id), [], 'nothing shipped, nothing asked');
 
-  const release = (v: string, at: string) => db.prepare(`INSERT INTO project_changelog (id, project_id, kind, title, release, released_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`)
-    .run(`cl-${++n}`, pid, 'added', `Shipped ${v}`, v, at, at, at);
-  release('1.0.0', new Date(Date.now() + 1000).toISOString());
+  // A release counts for the goal by the work in it: an entry tied to a feature that serves the goal.
+  const release = (v: string, at: string, featureId = '') => db.prepare(`INSERT INTO project_changelog (id, project_id, goal_id, kind, title, release, released_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`)
+    .run(`cl-${++n}`, pid, featureId, 'added', `Shipped ${v}`, v, at, at, at);
+  release('0.9.0', new Date(Date.now() + 500).toISOString());
+  assert.deepEqual(objectiveNeedsYou().filter((i) => i.objectiveId === g.id), [], 'a release with no work for the goal asks nothing');
+  release('1.0.0', new Date(Date.now() + 1000).toISOString(), feature(pid, 'Ship on Fridays'));
   let asks = objectiveNeedsYou().filter((i) => i.objectiveId === g.id);
   assert.equal(asks.length, 1);
   assert.equal(asks[0].kind, 'measure-checkin');
@@ -284,17 +287,19 @@ test('measure-checkin: asked after a release, typed or by command, and "shipped 
   assert.equal(rewardCounts(pid)!.goal, 1);
   assert.throws(() => checkIn(g.id, { value: 'lots' }), ObjectiveError);
 
-  // THE CAPTAIN'S RANK is the goals the project has reached, not its epics: a project moves on to the
-  // next goal once this one is reached, and the reached one still counts.
-  assert.equal(projectRewards(pid)!.rank.title, 'General');
-  assert.equal(projectRewards(pid)!.rank.goals, 1);
+  // A goal reached is a medal, not a promotion (2.2.3: the rank is earned by epics delivered on time,
+  // through QA, and signed off by one tester). A project moves on to the next goal once this one is
+  // reached, and the reached one still counts.
+  assert.equal(projectRewards(pid)!.rank.title, 'Captain');
+  assert.equal(projectRewards(pid)!.rank.epics, 0);
   const next = goal({ name: 'The next goal' });
   attachProject(next.id, pid, 'all');
   assert.equal(servingOf(pid).objective!.id, next.id);
   assert.equal(objectivesReachedForProject(pid), 1, 'the reached goal still counts');
   checkIn(next.id, { value: 20 });
-  assert.equal(projectRewards(pid)!.rank.title, 'Commander');
-  // A project with epics delivered on time and no goal reached has a Captain.
+  assert.equal(rewardCounts(pid)!.goal, 2);
+  assert.equal(projectRewards(pid)!.rank.title, 'Captain');
+  // A project with nothing delivered has a Captain too.
   const plain = project();
   assert.equal(projectRewards(plain)!.rank.title, 'Captain');
 });
@@ -381,7 +386,7 @@ test('scout-reports: market and competition, sourced or marked unverified, kept 
   assert.throws(() => submitObjectiveBriefing(b.id, { message: 's', sheet: { name: 'Agencies ship weekly', why: 'w', measure: 'Agencies', startValue: 0, targetValue: 10 } }), /ask your questions first/);
   submitObjectiveBriefing(b.id, { message: 'q', questions: [{ id: 'o', topic: 'outcome', text: 'Which agencies?', suggested: 'Small ones' }] });
   answerObjectiveBriefing(b.id, { o: { delegated: true } }, true);
-  submitObjectiveBriefing(b.id, { message: 's', sheet: { name: 'Agencies ship weekly', why: 'w', measure: 'Agencies', startValue: 0, targetValue: 10 } });
+  submitObjectiveBriefing(b.id, { message: 's', sheet: { promise: 'A customer gets the fix the week they ask for it', name: 'Agencies ship weekly', why: 'w', measure: 'Agencies', startValue: 0, targetValue: 10 } });
   const made = commitObjectiveBriefing(b.id).objective;
   assert.deepEqual(scoutsOf({ objectiveId: made.id }).map((r) => r.id).sort(), [early.id, rivals.id].sort());
 });
@@ -428,7 +433,7 @@ test('the routes: a goal from creation to its report page', async () => {
     assert.equal((await call('POST', `/briefings/${bid}/continue`)).json.briefing.status, 'asking');
     assert.equal((await call('POST', `/briefings/${bid}/submit`, { result: { message: 'm', questions: [{ id: 'o', topic: 'outcome', text: 'What is true when this is reached?', suggested: 'Signups double' }] } })).json.status, 'answering');
     assert.equal((await call('POST', `/briefings/${bid}/answers`, { answers: { o: { delegated: true } }, writeNow: true })).json.briefing.status, 'asking');
-    assert.equal((await call('POST', `/briefings/${bid}/submit`, { result: { message: 'm', sheet: { name: 'Double signups', why: 'w', measure: 'Signups', startValue: 1, targetValue: 2 } } })).json.status, 'sheet');
+    assert.equal((await call('POST', `/briefings/${bid}/submit`, { result: { message: 'm', sheet: { promise: 'A customer gets the fix the week they ask for it', name: 'Double signups', why: 'w', measure: 'Signups', startValue: 1, targetValue: 2 } } })).json.status, 'sheet');
     assert.equal((await call('POST', `/briefings/${bid}/commit`)).status, 201);
 
     const scan = await call('POST', `/${id}/reports`, { kind: 'market', agentId: 'agent-1' });

@@ -32,7 +32,7 @@ import { createFeature } from '../src/routes/goals.ts';
 
 installStubIO();
 const ISO = new Date().toISOString();
-const BRIEF = { slug: 's', summary: 'Skill instructions reach the Work agent.' };
+const BRIEF = { slug: 's', promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Skill instructions reach the Work agent.' };
 const OWN = [
   'AC-1: When a message is sent with an instructions-only skill on, the system shall give the Work agent the skill’s instructions. Expected: answer in French',
   'AC-2: When a skill has no instructions, the system shall route and answer exactly as today. Expected: same route',

@@ -47,6 +47,7 @@ import { createFeature } from '../routes/goals.js';
 import { addEntry, normalizeKind, type ChangeKind } from './project-changelog.js';
 import { planFeature, setVision, createEpic } from './roadmap.js';
 import { goalOutcomeLine } from './objective-link.js';
+import { PROMISE_RULE, promiseRejection, promiseChain, promiseBlock } from './promise.js';
 import { FEATURE_SIZES, CRITERION_RULES, DEFAULT_FEATURE_SIZE, featureSize, criteriaBudget, type FeatureSize } from './acceptance-contract.js';
 import {
   FEATURE_SCOPE_FIELDS, PROJECT_CONTEXT_FIELDS, WORK_TYPE_VALUES, writeFeatureScope, writeProjectContext, addDecisions, type Decision,
@@ -384,6 +385,7 @@ function buildPlanPrompt(imp: ProjectImport): string {
     `REPOS: ${repos.join(', ') || '(none)'}`,
     ...(outcome ? [`${outcome}. The vision and the epics you propose must lead to it.`] : []),
     ...(p.vision ? [`CURRENT VISION: ${p.vision.replace(/\s+/g, ' ')}`] : []),
+    ...(promiseBlock(promiseChain({ projectId: imp.projectId }), 'project') ? [promiseBlock(promiseChain({ projectId: imp.projectId }), 'project'), 'Every epic\'s promise must keep these.'] : []),
     ...(epics.length ? ['EPICS THE PROJECT ALREADY HAS. File features under these by the same name where they fit, and include each one the',
       'document describes in `epics` under EXACTLY this name, with its outcome and gate — its blanks are filled, nothing is overwritten:',
       ...epics.map((n) => `  · ${n}`)] : []),
@@ -412,9 +414,11 @@ function buildPlanPrompt(imp: ProjectImport): string {
     '- project — what holds for the WHOLE project (omit a key the document does not cover):',
     ...PROJECT_CONTEXT_FIELDS.map((f) => `    "${f.key}": ${f.guidance}`),
     `- epics — the bodies of work the document describes (phases, milestones, themes), in its order, at most ${MAX_PLAN_EPICS}. Each`,
-    '  {"name", "outcome": "<what is true when it is done, one sentence>", "icon": "<one emoji>", "doneWhen": "<the gate or',
+    '  {"name", "outcome": "<THE PROMISE of the epic: who gets what when it is done, one sentence in THEIR words>", "icon": "<one emoji>", "doneWhen": "<the gate or',
     '  exit criterion that closes it, as the document states it>"}. Use the document\'s own names. If it has no epics, group',
     '  its features into a few the business would recognise.',
+    ...PROMISE_RULE.map((l) => `  ${l}`),
+    '  An epic whose outcome is a task or a spec is REJECTED. "" when the document does not say who the epic is for.',
     `- features — every feature, requirement, user story or build step the document asks for, at most ${MAX_PLAN_FEATURES}, in the`,
     '  order they should be built. Each:',
     '    "name": what a user or builder gets, as they would say it',
@@ -540,7 +544,9 @@ export function normalizeImport(
   }
 
   const planErrors: string[] = [];
-  const plan = parts.has('plan') ? normalizePlan(r.plan, ctx.listed, ctx.epics ?? [], notes, planErrors) : EMPTY_PLAN;
+  const notPromises: string[] = [];
+  const plan = parts.has('plan') ? normalizePlan(r.plan, ctx.listed, ctx.epics ?? [], notes, planErrors, notPromises) : EMPTY_PLAN;
+  if (notPromises.length) return { value: null, notes, error: notPromises.join('; ') };
   if (planErrors.length) {
     return { value: null, notes, error: `too many acceptance criteria for the feature's size: ${planErrors.join('; ')}. Merge criteria that check the same thing, drop implementation steps, use one "command" check for build/setup work — or give the feature a bigger "size" if it really is bigger` };
   }
@@ -567,7 +573,7 @@ function realDate(v: unknown): string {
  * on features that exist — proposed or already on the project — with no circle. Whatever does not fit
  * is dropped WITH A NOTE, never guessed at.
  */
-export function normalizePlan(raw: unknown, listed: string[], existingEpics: string[], notes: string[], errors: string[] = []): PlanProposal {
+export function normalizePlan(raw: unknown, listed: string[], existingEpics: string[], notes: string[], errors: string[] = [], notPromises: string[] = []): PlanProposal {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     if (raw !== undefined) notes.push('plan was not an object — dropped');
     return EMPTY_PLAN;
@@ -595,6 +601,9 @@ export function normalizePlan(raw: unknown, listed: string[], existingEpics: str
     if (!name || epicByKey.has(key(name))) continue;
     const existing = existingByKey.get(key(name));
     epicByKey.set(key(name), existing ?? name);
+    // An epic's outcome IS its promise (lib/promise.ts): one written as a spec goes back; one left blank is asked of the person.
+    const notPromise = str(o.outcome, 600) ? promiseRejection(str(o.outcome, 600), `the epic "${name}"`) : '';
+    if (notPromise) notPromises.push(notPromise);
     epics.push({ name: existing ?? name, outcome: str(o.outcome, 600), icon: str(o.icon, 40), existing: !!existing, doneWhen: str(o.doneWhen, 1000) });
   }
   for (const [k, n] of existingByKey) if (!epicByKey.has(k)) epicByKey.set(k, n);

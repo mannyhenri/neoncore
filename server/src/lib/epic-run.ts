@@ -14,6 +14,7 @@
 import db from '../db.js';
 import { chartOf, RoadmapError } from './roadmap.js';
 import { goalOutcomeLine } from './objective-link.js';
+import { promiseChain } from './promise.js';
 import { featureScope } from './plan-scope.js';
 import { featureSize } from './acceptance-contract.js';
 import { activePilotForGoal, createPilotRow, involvementOf, WORK_TYPES } from './goal-pilot.js';
@@ -21,6 +22,7 @@ import { dispatchPlannerRequest } from './goal-pilot-runner.js';
 import { cartridgeExists } from './cartridge-exists.js';
 import { dispatchRequest, type RequestSender } from './dispatch-request.js';
 import { createImportRow, buildImportPrompt, setImportPrompt, failImport } from './project-import.js';
+import { isLightspeed, advanceLightspeed, clearLightspeed } from './epic-lightspeed.js';
 
 for (const [col, decl] of [['run_agent', "TEXT NOT NULL DEFAULT ''"], ['running', 'INTEGER NOT NULL DEFAULT 0'], ['run_note', "TEXT NOT NULL DEFAULT ''"]] as const) {
   try { db.prepare(`SELECT ${col} FROM epics LIMIT 1`).get(); } catch { db.exec(`ALTER TABLE epics ADD COLUMN ${col} ${decl}`); }
@@ -63,6 +65,8 @@ const note = (epicId: string, text: string, running?: boolean) =>
 export function advanceEpic(epicId: string): string | null {
   const e = epicRow(epicId);
   if (!e || !e.running) return null;
+  // A Lightspeed run moves on by its own step (lib/epic-lightspeed.ts).
+  if (isLightspeed(epicId)) return advanceLightspeed(epicId);
   const features = db.prepare('SELECT id, name FROM goals WHERE epic_id = ?').all(epicId) as { id: string; name: string }[];
   const busy = features.find((f) => activePilotForGoal(f.id));
   if (busy) { note(epicId, `Running: ${busy.name}`); return null; }
@@ -92,6 +96,7 @@ export function startEpic(epicId: string, agentId: string): { started: string | 
   if (!cartridgeExists(agentId)) throw new RoadmapError('that cartridge no longer exists');
   const count = (db.prepare('SELECT COUNT(*) AS n FROM goals WHERE epic_id = ?').get(epicId) as { n: number }).n;
   if (!count) throw new RoadmapError('this epic has no features yet — break it into features first');
+  clearLightspeed(epicId);
   db.prepare("UPDATE epics SET running = 1, run_agent = ?, run_note = 'Starting' WHERE id = ?").run(agentId, epicId);
   const started = advanceEpic(epicId);
   return { started, note: epicRow(epicId)!.run_note };
@@ -136,8 +141,10 @@ export function epicBriefDocument(epicId: string): { projectId: string; name: st
     `Project: ${p.name}${p.description ? ` — ${p.description}` : ''}`,
     ...(goalOutcomeLine(e.project_id, { epicId }) ? [goalOutcomeLine(e.project_id, { epicId })] : []),
     ...(p.vision ? [`Project vision: ${p.vision}`] : []),
+    ...(promiseChain({ epicId }).goal ? [`The goal's promise: ${promiseChain({ epicId }).goal}`] : []),
+    ...(promiseChain({ epicId }).project ? [`The product's promise: ${promiseChain({ epicId }).project}`] : []),
     '',
-    `Outcome: ${e.outcome || '(not written yet)'}`,
+    `This epic's promise (who gets what when it is done; every feature below is written against it): ${e.outcome || '(not written yet)'}`,
     `Done when: ${e.done_when || '(not written yet)'}`,
     '',
     has.length ? 'Features this epic already has:' : 'This epic has no features yet.',

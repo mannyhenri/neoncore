@@ -409,6 +409,8 @@ export interface Goal {
   pilot?: FeaturePilotSummary | null;
   name: string;
   description: string;
+  /** THE PROMISE (lib/promise.ts): who gets what, in their words. '' = not written yet. */
+  promise?: string;
   successMetric: string;
   /** EARS-form statements. What "done" is judged against — the executive's `verify:` line. */
   acceptanceCriteria: string;

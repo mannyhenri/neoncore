@@ -55,6 +55,17 @@ const obj = (v: unknown): Record<string, unknown> => {
   if (typeof v === 'string') { try { const p = JSON.parse(v); return p && typeof p === 'object' ? p : {}; } catch { return {}; } }
   return {};
 };
+/**
+ * A STANDING WATCH is a subscription, not work: Claude Code arms "live updates for artifact <url>" when a
+ * page is published and lists it in every Stop for the rest of the session. It never finishes and nothing
+ * waits on it, so it is never background work: counted, it held the cartridge in `background` and then
+ * raised "overran its time limit" for as long as the session lived (2026-12-22).
+ */
+export function isStandingWatch(task: unknown): boolean {
+  const t = obj(task);
+  return /^live updates for artifact\b/i.test((str(t.description) || str(t.name)).trim());
+}
+
 const plus = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
 
 /**
@@ -76,7 +87,7 @@ export function recordBackgroundStart(agentId: string, toolName: string, toolInp
     const t = Number(result.timeoutMs ?? input.timeout_ms);
     if (Number.isFinite(t) && t > 0) limitMs = t;
   }
-  if (!taskId) return false;
+  if (!taskId || isStandingWatch(input)) return false;
   const description = (str(input.description) || str(input.command)).slice(0, 300);
   const deadline = limitMs ? plus(nowIso, limitMs + BACKGROUND_GRACE_MS) : plus(nowIso, BACKGROUND_DEFAULT_MS);
   db.prepare(`
@@ -92,7 +103,10 @@ export function recordBackgroundStart(agentId: string, toolName: string, toolInp
  * Reconcile with a Stop's `background_tasks` — the documented list of what is still in flight.
  * `tasks` undefined (an older Claude Code, or a hook that did not send it) changes nothing: no
  * field is not an empty list. Listed tasks are opened (kept as they are if already known); open
- * tasks it no longer lists finished. Returns how many are open now.
+ * tasks it no longer lists finished. Two things a listing never does: open a standing watch
+ * (isStandingWatch), and reopen a task that overran. Reopened, it kept its old deadline, so the next
+ * sweep called it overran again: one alert per Stop for as long as the task stayed listed. An overrun
+ * is said once; only a new start (recordBackgroundStart) makes it work again. Returns how many are open now.
  */
 export function syncBackgroundTasks(agentId: string, tasks: unknown, nowIso: string): number {
   if (!Array.isArray(tasks)) return openBackgroundTasks(agentId).length;
@@ -103,13 +117,14 @@ export function syncBackgroundTasks(agentId: string, tasks: unknown, nowIso: str
     ON CONFLICT (agent_id, task_id) DO UPDATE SET
       kind = CASE WHEN agent_background_tasks.kind = '' THEN excluded.kind ELSE agent_background_tasks.kind END,
       description = CASE WHEN agent_background_tasks.description = '' THEN excluded.description ELSE agent_background_tasks.description END,
-      ended_at = '', end_reason = ''
+      ended_at = CASE WHEN agent_background_tasks.end_reason = 'overran' THEN agent_background_tasks.ended_at ELSE '' END,
+      end_reason = CASE WHEN agent_background_tasks.end_reason = 'overran' THEN 'overran' ELSE '' END
   `);
   db.transaction(() => {
     for (const raw of tasks) {
       const t = obj(raw);
       const id = str(t.id) || str(t.task_id);
-      if (!id) continue;
+      if (!id || isStandingWatch(t)) continue;
       const status = str(t.status).toLowerCase();
       // A listed task that already says it is done is not open work.
       if (['completed', 'failed', 'killed', 'stopped', 'cancelled'].includes(status)) continue;
@@ -121,7 +136,7 @@ export function syncBackgroundTasks(agentId: string, tasks: unknown, nowIso: str
     const finish = db.prepare("UPDATE agent_background_tasks SET ended_at = ?, end_reason = 'finished' WHERE agent_id = ? AND task_id = ?");
     for (const { task_id } of open) if (!listedIds.has(task_id)) finish.run(nowIso, agentId, task_id);
   })();
-  return listedIds.size;
+  return openBackgroundTasks(agentId).length;
 }
 
 export function openBackgroundTasks(agentId: string): BackgroundTask[] {

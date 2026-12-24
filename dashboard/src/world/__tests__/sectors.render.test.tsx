@@ -191,8 +191,7 @@ describe('sectors on the map', () => {
       render(scene(crewFor(2)));
       await waitFor(() => expect(chip()).not.toBeNull());
       expect(tabs()).toHaveLength(0);
-      expect(chip().getAttribute('data-unlocked')).toBe('false');
-      expect(chip().textContent).toContain('New map');
+      expect(chip().textContent).toContain('Next map');
       expect(chip().querySelector('[data-new-map-count]')!.textContent).toBe('4 of 6 done');
       expect(document.querySelector('[data-new-map-panel]')).toBeNull();
       fireEvent.click(chip().querySelector('button')!);
@@ -203,16 +202,17 @@ describe('sectors on the map', () => {
       expect(rows.map((r) => r.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow'))).toEqual(['10', '5', '2', '0', '5', '5']);
       expect(document.querySelector('[data-new-map-state]')!.textContent).toMatch(/Opens when all your projects together have done every one/);
       cleanup();
-      // Unlocked: it says so, and that the map is open — travelled to from the map switch (maps.render.test.tsx).
-      earned.maps = [map([12, 5, 5, 5, 5, 9], '2026-11-22T12:00:00Z')];
+      // One requirement: the chip gives its own count.
+      earned.maps = [{ id: 'frontier', name: 'The new frontier', requirements: [req('epics', 2, 3)], met: 0, total: 1, unlocked: false, unlockedAt: null }];
       render(scene(crewFor(2)));
       await waitFor(() => expect(chip()).not.toBeNull());
-      expect(chip().getAttribute('data-unlocked')).toBe('true');
-      expect(chip().textContent).toContain('New map open');
-      expect(chip().textContent).toContain('The new frontier');
-      fireEvent.click(chip().querySelector('button')!);
-      expect(document.querySelector('[data-new-map-state]')!.textContent).toMatch(/^Unlocked .*2026\. It is open — travel there from the map switch\./);
-      expect(document.querySelectorAll('[data-map-requirement][data-met="true"]')).toHaveLength(6);
+      expect(chip().querySelector('[data-new-map-count]')!.textContent).toBe('2 of 3 epics');
+      cleanup();
+      // Earned, and nothing left to earn: no chip (the map is in the map switch: maps.render.test.tsx).
+      earned.maps = [map([12, 5, 5, 5, 5, 9], '2026-11-22T12:00:00Z')];
+      render(scene(crewFor(2)));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(chip()).toBeNull();
     } finally { earned.maps = []; }
   });
 });

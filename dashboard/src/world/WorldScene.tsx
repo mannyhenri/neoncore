@@ -54,13 +54,13 @@ import { queueFor, burnShares, formatRate } from './extras';
 import type { CrewQueue, CrewBurn } from './extras';
 import { useCrewExtras } from './useCrewExtras';
 import { KIT, crateSpriteFor, cellSpriteFor } from './kit';
-import { AMBIENT_GROUND, AMBIENT_PROPS } from './ambient.generated';
+import { AMBIENT_PROPS } from './ambient.generated';
+import { MAP_AMBIENT } from './mapAmbient.generated';
 import type { AmbientStrip as AmbientArt } from './ambient.generated';
 
 // The ambient frames are cut from the BASE theme's own map and props (scripts/world/build_ambient.py):
 // laid over another theme's art they would be the wrong pond and the wrong table, so a pack
 // without its own is simply still.
-const AMBIENT: typeof AMBIENT_GROUND = THEME === 'scifi' ? AMBIENT_GROUND : {};
 const MOVING_PROPS: typeof AMBIENT_PROPS = THEME === 'scifi' ? AMBIENT_PROPS : {};
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, scaleFor, clampCamera, homeCamera, zoomAt, panBy } from './camera';
 import type { Camera } from './camera';
@@ -173,6 +173,8 @@ function WorldSceneOn({
   onDecidePermission, onSetMode, onSendCommand, onDelete, onDismiss, onRestore, onDismissStuck, onActivityClick,
   statusFilter = 'all', onStatusCounts, hud, offSceneCount = 0, onOpenList, plate = PLATE, newMaps, travel,
 }: WorldSceneProps & SceneTravel) {
+  // The maps open one at a time: only the next one still to earn is shown.
+  const nextMap = newMaps.find((m) => !m.unlocked);
   const rootRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [tick, setTick] = useState(() => Date.now());
@@ -608,12 +610,13 @@ function WorldSceneOn({
             className={`absolute inset-0 w-full h-full select-none ${cam && cam.zoom > MIN_ZOOM ? 'cursor-grab active:cursor-grabbing' : ''}`}
             style={{ objectFit: 'cover', touchAction: 'none' }}
           />
-          {/* AMBIENT MOTION: the water, drawn over the terrain and under everything else. It
-              plays all the time, whatever the agents are doing (ambient.generated.ts). */}
-          {Object.entries(plate.id === 'base' ? AMBIENT : {}).map(([id, art]) => (
+          {/* AMBIENT MOTION: each map's water and lights, drawn over the terrain and under everything else. It
+              plays all the time, whatever the agents are doing (mapAmbient.generated.ts). */}
+          {Object.entries(MAP_AMBIENT[plate.id] ?? {}).map(([id, art]) => (
             <AmbientStrip key={id} id={id} art={art} style={{ left: `${art.x * 100}%`, top: `${art.y * 100}%`, width: `${art.w * 100}%`, height: `${art.h * 100}%`, zIndex: 0 }} />
           ))}
           {plate.structures.map((st) => {
+            if (st.painted) return null;   // it is in the terrain itself
             if (st.when === 'in-service') {
               return ready ? <ShuttleCraft key={st.id} st={st} online={(service.get(st.on ?? '') ?? 0) > 0} /> : null;
             }
@@ -857,8 +860,8 @@ function WorldSceneOn({
       {/* SECTORS: with more projects than the world has districts, the rest are on the next
           sector. Each says which projects it holds, how many agents are there, and whether one
           of them needs you — so nothing waits unseen on a map you are not looking at. */}
-      {(sectors.length > 1 || newMaps.length > 0 || travel) && (
-        <nav data-world-nav data-sectors={(sectors.length > 1 || newMaps.length > 0) || undefined} aria-label={`Maps and ${word('sector').toLowerCase()}s`} className="absolute top-3 left-1/2 -translate-x-1/2 z-hud flex items-stretch gap-1.5 p-1.5 rounded-[14px] border border-white/[0.14] bg-[rgba(10,16,32,0.92)] max-w-[calc(100%-420px)] flex-wrap justify-center">
+      {(sectors.length > 1 || nextMap !== undefined || travel) && (
+        <nav data-world-nav data-sectors={(sectors.length > 1 || nextMap !== undefined) || undefined} aria-label={`Maps and ${word('sector').toLowerCase()}s`} className="absolute top-3 left-1/2 -translate-x-1/2 z-hud flex items-stretch gap-1.5 p-1.5 rounded-[14px] border border-white/[0.14] bg-[rgba(10,16,32,0.92)] max-w-[calc(100%-420px)] flex-wrap justify-center">
           {/* MAPS: the home map and the ones the outfit has unlocked — the rest are not shown until earned. */}
           {travel && <MapSwitch maps={travel.maps} current={travel.current} unlocked={travel.unlocked} onGo={travel.go} />}
           {sectors.length > 1 && sectors.map((sec) => {
@@ -885,7 +888,7 @@ function WorldSceneOn({
             );
           })}
           {/* The next map to discover: what all the projects together have done towards it. */}
-          {newMaps.map((m) => <NewMapPanel key={m.id} map={m} ready />)}
+          {nextMap && <NewMapPanel key={nextMap.id} map={nextMap} />}
         </nav>
       )}
 

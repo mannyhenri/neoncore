@@ -82,12 +82,3 @@ For the square pieces (2–8) also add:
 
 > [style][magenta] The tape-reel recorder unit, reels still, record lamp dark, a single faint
 > footprint on a small glowing pad in front of it, waiting for the first visitor.
-
-## Fantasy theme (optional, later)
-
-The world map also has a fantasy village theme. If you want the QA section to follow it, generate
-the same eight with this style line instead and save them under `designs/qa/fantasy/`: *"Detailed
-16-bit pixel art, a cozy medieval fantasy village: warm timber and stone, brass fittings, glowing
-blue rune light, candle-amber accents, a twilight sky."* Swap the drones for small brass
-clockwork owls, the tape recorder for an enchanted quill and scroll, the toolbox for a
-tinker's satchel.

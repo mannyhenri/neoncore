@@ -32,7 +32,7 @@ import { createFeature } from '../src/routes/goals.ts';
 
 installStubIO();
 const ISO = new Date().toISOString();
-const BRIEF = { slug: 's', summary: 'Set up the workspace.' };
+const BRIEF = { slug: 's', promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Set up the workspace.' };
 const crit = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `When check ${i + 1} runs, the system shall pass.`, expect: `check ${i + 1} → ok`, verify: 'test', onScreen: true }));
 let n = 0;
 function project(): string {

@@ -3,7 +3,7 @@
  * whether it is ready and which stage a missing one blocks.
  *
  * The settings themselves live where they always did (the projects row, the check settings, the QA
- * targets, the tester settings, the delivery profile, the design system, the mail intake settings);
+ * targets, the tester settings, the delivery profile, the design system);
  * this file only READS them, through the lib functions that own them, and never writes.
  *
  * READINESS_ITEMS is the one list: the API answer, the Setup page and the test are all driven off
@@ -25,8 +25,6 @@ import { getDesignSystem } from './design-system.js';
 import { getTesterProject } from './tester/store.js';
 import { buildsAnything } from './tester/build-settings.js';
 import { deliveryProfile } from './delivery-profile.js';
-import { getMailSettings, liveProjects, mailStatus } from './mail/intake.js';
-import { findProject } from './mail/subject.js';
 import { planSyncStatus } from './plan-sync.js';
 
 export const READINESS_STAGES = ['goal', 'plan', 'design', 'build', 'prove', 'testers', 'release', 'measure'] as const;
@@ -182,22 +180,6 @@ export const READINESS_ITEMS: ReadinessItem[] = [
       if (ch.kind === 'artifact') return yes(`Artifacts collected in ${ch.folder}`);
       if (ch.kind === 'payload') return yes(`Payload served at ${ch.baseUrl}`);
       return no('No channel');
-    },
-  },
-  {
-    key: 'mail-name', label: 'Mail intake name', blocks: 'measure',
-    hint: 'Turn the mailbox on and give the project a name a subject can use (Settings → Mail)',
-    check: (id) => {
-      const settings = getMailSettings();
-      if (!settings.enabled || !settings.address) return no('The mailbox is not turned on');
-      if (!mailStatus().passwordSet) return no(`The mailbox password is not set on the server (environment variable ${settings.passwordEnv})`);
-      const row = projectRow(id);
-      const name = String(row?.name ?? '');
-      const aliases = Object.entries(settings.aliases).filter(([, pid]) => pid === id).map(([alias]) => alias);
-      // Asked exactly as the intake asks: would a subject naming this project land here?
-      const names = [name, ...aliases].filter((typed) => { const hit = findProject(typed, liveProjects(), settings.aliases); return 'project' in hit && hit.project.id === id; });
-      if (!names.length) return no(String(row?.archived_at ?? '') ? 'The project is archived, so mail is not filed to it' : `A subject naming "${name}" does not reach this project — give it another name for mail`);
-      return yes(`Mail to ${settings.address} with the subject "${names[0]}: Bug: …"${names.length > 1 ? ` (also: ${names.slice(1).join(', ')})` : ''}`);
     },
   },
   {

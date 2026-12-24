@@ -67,6 +67,8 @@ export function unlinkHub(projectId: string): void {
 /** What a finished feature is, for a preview. */
 export interface Delivery {
   projectId: string; goalId: string; featureName: string; changes: string;
+  /** Set (with goalId '') when this is the one version of a finished epic (epic-delivery.ts). */
+  epicId?: string;
   /** `commit`: set for a feature built in the project's own folder — the folder as it stood (see folderCommit). */
   repos: { repoPath: string; branch: string; commit?: string }[];
 }
@@ -140,14 +142,14 @@ export async function deliverPreview(d: Delivery, fetchImpl: typeof fetch = fetc
     // Stage 3: tester builds (desktop, phones, simulators) are made right here, whether or not there is a web preview.
     if (buildsAnything(local.builds)) {
       try {
-        const rel = requestBuild({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, commit: repo.commit, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes });
+        const rel = requestBuild({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, commit: repo.commit, featureName: d.featureName, featureGoalId: d.goalId, epicId: d.epicId, changes: d.changes });
         out.push({ where: 'here', ...(rel?.status === 'failed' ? { error: rel.error } : {}) });
       } catch (err) { out.push({ where: 'here', error: err instanceof Error ? err.message : String(err) }); }
       if (!local.recipe.command) return out;
     }
     if (!local.recipe.command) return [{ where: 'none', error: 'no preview command set' }];
     try {
-      await startPreview({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, commit: repo.commit, featureName: d.featureName, featureGoalId: d.goalId, changes: d.changes, sourceMachine: os.hostname() });
+      await startPreview({ projectId: d.projectId, repoPath: repo.repoPath, branch: repo.branch, commit: repo.commit, featureName: d.featureName, featureGoalId: d.goalId, epicId: d.epicId, changes: d.changes, sourceMachine: os.hostname() });
       out.push({ where: 'here' });
     } catch (err) { out.push({ where: 'here', error: err instanceof Error ? err.message : String(err) }); }
     return out;

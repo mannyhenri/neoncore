@@ -28,6 +28,7 @@ import { findDeadInboxes } from '../src/lib/dead-inbox.ts';
 import {
   openBackgroundTasks, sweepBackgroundDeadlines, BACKGROUND_DEFAULT_MS, BACKGROUND_GRACE_MS,
   sweepQuietWorking, IDLE_THRESHOLD_MS, recordBackgroundStart, syncBackgroundTasks,
+  isStandingWatch,
 } from '../src/lib/background-tasks.ts';
 import { BUSY_STATUSES } from '../src/lib/activity-status.ts';
 import { installStubIO } from './helpers/stub-io.ts';
@@ -278,4 +279,62 @@ test('the silence sweep sends a quiet cartridge with open background work to bac
   assert.equal(row(nothing).status, 'idle');
   assert.equal(row(recent).status, 'working');
   assert.deepEqual([...changed].sort(), [shell, monitor, subagent, workflow, nothing].sort());
+});
+
+/**
+ * REPORTED (2026-12-22): "Stuck · Background task overran its time limit: live updates for artifact … (auto-armed
+ * on publish)", raised constantly while terminals are busy.
+ *
+ * THE SET — 2 causes × the 2 things each must not do (4 assertions), plus the one alert that must stay:
+ *   W  a standing watch (an artifact's live updates) is a subscription, not work: it never ends, so it
+ *      W1 never makes the cartridge `background`, W2 never raises an overrun
+ *   R  a task that overran and is still listed by the next Stop was reopened with its old (past) deadline:
+ *      R1 it is not reopened, R2 it is not alerted a second time
+ *   K  a real task that overruns is still alerted, once
+ */
+const WATCH = { id: 's4hw424xw', type: 'monitor', status: 'running', description: 'live updates for artifact https://claude.ai/artifact/UTRPrADHkpuyAauymNJCWG (auto-armed on publish)' };
+const stuckFor = (id: string) => io.emissions.filter((e) => e.event === 'agent_stuck' && (e.payload as { agentId: string }).agentId === id);
+
+test('W · an artifact watch is not background work: no background status, no overrun, ever', async () => {
+  const { id } = cartridge();
+  assert.equal(isStandingWatch(WATCH), true);
+  assert.equal(isStandingWatch({ type: 'monitor', description: 'Wait for the gateway suite' }), false);
+  io.emissions.length = 0;
+  await activity(id, { eventType: 'Stop', backgroundTasks: [WATCH] });
+  assert.notEqual(row(id).status, 'background', 'W1: a watch alone is not work in flight');
+  assert.equal(openBackgroundTasks(id).length, 0);
+  sweepBackgroundDeadlines(Date.now() + 10 * BACKGROUND_DEFAULT_MS);
+  assert.equal(stuckFor(id).length, 0, 'W2: a watch never overruns');
+  // One recorded as open before the fix is closed by the next Stop, quietly.
+  db.prepare(`INSERT INTO agent_background_tasks (agent_id, task_id, kind, description, started_at, deadline_at) VALUES (?,?,?,?,?,?)`)
+    .run(id, WATCH.id, 'monitor', WATCH.description, '2026-12-20T14:06:26.034Z', '2026-12-20T16:06:26.034Z');
+  await activity(id, { eventType: 'Stop', backgroundTasks: [WATCH] });
+  assert.equal(openBackgroundTasks(id).length, 0);
+  sweepBackgroundDeadlines();
+  assert.equal(stuckFor(id).length, 0);
+  // A watch next to real work: only the work counts.
+  await activity(id, { eventType: 'Stop', backgroundTasks: [WATCH, { id: 'b-suite', type: 'shell', status: 'running', description: 'Run the suite' }] });
+  assert.deepEqual(openBackgroundTasks(id).map((t) => t.taskId), ['b-suite']);
+  assert.equal(row(id).status, 'background');
+});
+
+test('R + K · a task that overran is alerted once; a Stop that still lists it does not reopen it', async () => {
+  const { id } = cartridge();
+  const task = { id: 'b-devserver', type: 'shell', status: 'running', description: 'Start local dev server' };
+  await activity(id, { eventType: 'Stop', backgroundTasks: [task] });
+  const [open] = openBackgroundTasks(id);
+  io.emissions.length = 0;
+  const late = Date.parse(open.deadlineAt) + 1000;
+  sweepBackgroundDeadlines(late);
+  assert.equal(stuckFor(id).length, 1, 'K: the overrun is alerted');
+  for (let i = 0; i < 3; i++) {
+    await activity(id, { eventType: 'Stop', backgroundTasks: [task] });
+    assert.equal(openBackgroundTasks(id).length, 0, 'R1: still listed, still closed');
+    assert.notEqual(row(id).status, 'background');
+    sweepBackgroundDeadlines(late + (i + 1) * 60_000);
+  }
+  assert.equal(stuckFor(id).length, 1, 'R2: one alert, not one per Stop');
+  // Started again (a new PostToolUse with the same id) it is new work.
+  await activity(id, { eventType: 'PostToolUse', toolName: 'Bash', toolInput: { command: 'npm run dev', description: 'Start local dev server' }, toolResult: { backgroundTaskId: task.id } });
+  assert.equal(openBackgroundTasks(id).length, 1);
 });

@@ -2,7 +2,10 @@
  * THE TESTER'S PAGE — /api/t/<key>/p/<token>. Two columns: what to test on the left, the
  * Feedback/Bug Form on the right. The left column is made to stay short however many features
  * there are: "Use the app" (the standing app, previews.ts) on top, then one row per feature,
- * grouped — New for you · You tested · Signed off · Earlier · Also running. A round the tester signed off
+ * grouped — New for you · You tested · Signed off · Earlier · Also running. The features of an EPIC
+ * (testers get an epic whole, epic-gate.ts) are one block above those: what the epic is for, the one
+ * link that opens its version, how far they are, and its features as a numbered checklist — sending
+ * the answers of one offers the next. Feedback names its feature and the list narrows to one. A round the tester signed off
  * (lib/tester/signoff.ts) and a report that is settled fold away; nothing is deleted. A row opens to its steps, its
  * questions, the link that opens it as them, and a feedback box of its own.
  * Below the form, in that right column, all feedback and bugs: their own items and what became of
@@ -76,6 +79,12 @@ details.fold>summary::-webkit-details-marker{display:none}details.fold>summary:a
 details.fold>summary:focus-visible{outline:2px solid var(--neon);outline-offset:4px;border-radius:8px}details.fold>.stack{margin-top:4px}
 .q{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
 .choice{display:inline-flex;align-items:center;gap:6px;min-height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 14px;cursor:pointer;color:var(--t2)}
+.epic{display:flex;flex-direction:column;gap:12px}.epic>.stack{padding-left:12px;border-left:2px solid var(--line2)}
+.bar{height:6px;border-radius:999px;background:rgba(120,150,255,.12);overflow:hidden}.bar>i{display:block;height:100%;width:0;border-radius:999px;background:var(--neon);box-shadow:0 0 10px var(--neon);transition:width .3s}
+@media (prefers-reduced-motion:reduce){.bar>i,.chev{transition:none}}
+select{width:100%;min-height:44px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:var(--well);color:var(--t1);font:inherit}select:focus{border-color:var(--neon);box-shadow:0 0 0 2px rgba(90,174,255,.25);outline:none}
+.chip{min-height:36px;border-radius:999px;padding:0 14px;font:inherit;font-size:14px;cursor:pointer;color:var(--t2);background:transparent;border:1px solid var(--line2)}.chip[aria-pressed=true]{background:rgba(90,174,255,.2);color:#EAF3FF;border-color:rgba(90,174,255,.6)}
+.chip:focus-visible{outline:2px solid var(--neon);outline-offset:2px}
 .choice input{margin:0;accent-color:var(--neon)}.choice:has(input:checked){background:rgba(90,174,255,.2);color:#EAF3FF;box-shadow:inset 0 0 0 1px rgba(90,174,255,.6)}
 </style></head>
 <body><main>
@@ -95,6 +104,8 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
   <h2>Feedback/Bug Form</h2>
   <div class="card" id="form">
     <div class="label">Found a bug, or something that could be better? Tell us here.</div>
+    <label class="label" for="about" id="aboutl" hidden>What is it about?</label>
+    <select id="about" hidden><option value="">The whole app</option></select>
     <textarea id="note" placeholder="What did you notice? What did you expect?"></textarea>
     <label class="label" for="file">A screenshot helps (optional)</label>
     <input id="file" type="file" accept="image/png,image/jpeg,image/webp">
@@ -106,6 +117,7 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     <div class="row"><button class="btn ghost" id="again" type="button">Send another</button></div>
   </div>
   <div class="sec"><h2>All feedback and bugs</h2><div class="meta">Everything the testers have reported. Seen the same thing? Say “Me too”. Tried it and it was fine? Say “Didn't experience this” — both tell the team how far a problem goes.</div>
+  <div id="feedfilter" class="row" hidden></div>
   <div id="feed" class="stack"><p class="meta">Loading…</p></div></div>
 </div>
 </div>
@@ -129,7 +141,7 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     var c = el('div', 'card mine');
     var top = el('div', 'top'); top.appendChild(el('strong', '', it.title)); top.appendChild(el('span', 'pill ' + it.status, it.statusWords)); c.appendChild(top);
     if (it.note !== it.title) c.appendChild(el('div', 'note', it.note));
-    c.appendChild(el('div', 'meta', 'Yours · ' + when(it.createdAt)));
+    c.appendChild(el('div', 'meta', 'Yours · ' + when(it.createdAt) + (it.feature ? ' · ' + it.feature : '')));
     if (it.ownerNote) c.appendChild(el('div', 'msg owner', it.ownerNote));
     if (it.status === 'to_check') c.appendChild(el('div', 'msg owner', 'This is fixed in ' + (it.checkVersion || 'the newest version') + '. Please try it and tell us whether it works for you now.'));
     if (it.tryIt && /^https?:/.test(it.tryIt) && (it.status === 'to_check' || it.status === 'fixed')) { var tr = el('div', 'row'); tr.appendChild(link('Try the fix', it.tryIt)); c.appendChild(tr); }
@@ -179,17 +191,34 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     row.appendChild(same); row.appendChild(works); row.appendChild(msg); c.appendChild(row);
     return c;
   }
+  // With an epic there are many features: the list can be narrowed to one (null = all of it).
+  var feedFilter = null, feedAll = [];
+  function filterFeed() {
+    var bar = document.getElementById('feedfilter'), count = {}, names = [];
+    feedAll.forEach(function (x) { if (!(x.feature in count)) { count[x.feature] = 0; names.push(x.feature); } count[x.feature]++; });
+    names.sort(function (a, b) { return a === '' ? 1 : b === '' ? -1 : a < b ? -1 : a > b ? 1 : 0; });
+    if (feedFilter !== null && !(feedFilter in count)) feedFilter = null;
+    bar.textContent = ''; bar.hidden = names.length < 2;
+    if (names.length < 2) feedFilter = null;
+    else [null].concat(names).forEach(function (n) {
+      var b = el('button', 'chip', n === null ? 'All (' + feedAll.length + ')' : (n || 'General') + ' (' + count[n] + ')'); b.type = 'button';
+      b.setAttribute('aria-pressed', feedFilter === n ? 'true' : 'false');
+      b.onclick = function () { feedFilter = n; filterFeed(); };
+      bar.appendChild(b);
+    });
+    feedAll.forEach(function (x) { x.card.hidden = feedFilter !== null && x.feature !== feedFilter; });
+  }
   function loadFeed(now) {
     // The timed refresh leaves the list alone while someone is writing in it.
     var at = document.activeElement;
     if (now !== true && at && at.tagName === 'TEXTAREA' && feed.contains(at)) return;
     Promise.all([get('/items', null), get('/issues', null)]).then(function (got) {
       if (!got[0] && !got[1]) { feed.textContent = ''; feed.appendChild(el('p', 'meta', 'Could not load the feedback.')); return; }
-      var all = ((got[0] || {}).items || []).map(function (it) { return { id: it.id, at: it.createdAt, finished: it.finished === true, card: mineCard(it) }; })
-        .concat(((got[1] || {}).issues || []).map(function (it) { return { id: it.groupId, at: it.at, finished: it.open === false, card: otherCard(it) }; }));
+      var all = ((got[0] || {}).items || []).map(function (it) { return { id: it.id, at: it.createdAt, feature: it.feature || '', finished: it.finished === true, card: mineCard(it) }; })
+        .concat(((got[1] || {}).issues || []).map(function (it) { return { id: it.groupId, at: it.at, feature: it.feature || '', finished: it.open === false, card: otherCard(it) }; }));
       all.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
       var wasOpen = !!(feed.querySelector('details.fold') || {}).open;
-      feed.textContent = '';
+      feed.textContent = ''; feedAll = all; filterFeed();
       if (!all.length) { feed.appendChild(el('p', 'meta', 'Nothing reported yet. Be the first.')); return; }
       // Settled reports fold into one line at the end: still there, out of the way.
       var done = all.filter(function (x) { return x.finished; });
@@ -221,19 +250,71 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
   // A row: the feature's name is the button that opens it. Which rows are open is kept while the list is redrawn.
   var openRows = {}, openedFirst = false;
   function rowCard(key, title, pillCls, pillText, live) {
-    var card = el('div', live ? 'card rowc live' : 'card rowc'), head = el('button', 'top rowhead'), body = el('div', 'stack'), end = el('span', 'rowend');
-    head.type = 'button'; head.appendChild(el('strong', '', title));
-    if (pillText) end.appendChild(el('span', 'pill ' + pillCls, pillText));
+    var card = el('div', live ? 'card rowc live' : 'card rowc'), head = el('button', 'top rowhead'), body = el('div', 'stack'), end = el('span', 'rowend'), pill = el('span', 'pill ' + pillCls, pillText);
+    head.type = 'button'; head.appendChild(el('strong', '', title)); card.setAttribute('data-row', key);
+    if (pillText) end.appendChild(pill);
     end.appendChild(el('span', 'chev', '▾')); head.appendChild(end);
     function set(on) { openRows[key] = on; body.hidden = !on; head.setAttribute('aria-expanded', on ? 'true' : 'false'); card.className = card.className.replace(' open', '') + (on ? ' open' : ''); }
     head.onclick = function () { set(body.hidden); };
     card.appendChild(head); card.appendChild(body); set(openRows[key] === true);
-    return { card: card, body: body, open: function () { set(true); } };
+    return { card: card, body: body, end: end, pill: pill, open: function () { set(true); }, close: function () { set(false); } };
   }
-  function roundRow(rd, pv) {
+  // AN EPIC: one version with all its features. The head opens it once and says how far they are;
+  // the features are a numbered checklist under it, and sending one's answers offers the next.
+  function epicOf(list, byId) {
+    var ep = { list: list, rows: {}, head: el('div', 'card live epichead'), body: el('div', 'stack') }, n = list.length, h = ep.head;
+    var top = el('div', 'top'), prog = el('span', 'pill plain'), bar = el('div', 'bar'), fill = el('i'), stat = el('div', 'meta'), hr = el('div', 'row');
+    var all = el('button', 'btn ghost'), am = el('span', 'meta'), first = list.filter(function (rd) { return rd.link && /^https?:/.test(rd.link); })[0];
+    h.appendChild(el('div', 'eyebrow', 'Epic · ' + n + (n === 1 ? ' feature' : ' features')));
+    top.appendChild(el('strong', '', list[0].epicName)); prog.setAttribute('data-progress', ''); top.appendChild(prog); h.appendChild(top);
+    if (list[0].epicOutcome) h.appendChild(el('div', 'note', list[0].epicOutcome));
+    bar.appendChild(fill); h.appendChild(bar); h.appendChild(stat);
+    if (first) hr.appendChild(link('Open it to test', first.link));
+    all.type = 'button'; all.setAttribute('data-signall', ''); hr.appendChild(all); hr.appendChild(am); h.appendChild(hr);
+    if (first && byId[first.previewId]) phoneButtons(h, byId[first.previewId]);
+    h.appendChild(el('div', 'meta', 'One version has all of it. Open it once, then go through the features below: each has its steps and a few questions.'));
+    function ready() { return list.filter(function (rd) { return rd.answered && !rd.signedOff && !(rd.openItems > 0); }); }
+    ep.refresh = function () {
+      var tested = list.filter(function (rd) { return rd.answered || rd.signedOff; }).length, signed = list.filter(function (rd) { return rd.signedOff; }).length, k = ready().length;
+      prog.textContent = tested + ' of ' + n + ' tested'; fill.style.width = Math.round(100 * tested / n) + '%';
+      stat.textContent = (tested < n ? (n - tested) + ' still to test' : 'You tested all of them') + (signed ? ' · ' + signed + ' signed off' : '');
+      all.hidden = !k; all.textContent = 'Sign off the ' + k + ' I tested';
+    };
+    all.onclick = function () {
+      var todo = ready(); all.disabled = true; am.className = 'meta'; am.textContent = 'Signing off…';
+      (function one() {
+        var rd = todo.shift();
+        if (!rd) { all.disabled = false; am.textContent = ''; loadRounds(); return; }
+        post('/rounds/' + encodeURIComponent(rd.goalId) + '/signoff', { deliveryKey: rd.deliveryKey }).then(function () { openRows['g:' + rd.goalId] = false; one(); })
+          .catch(function (e) { all.disabled = false; am.className = 'err'; am.textContent = rd.feature + ': ' + e.message; });
+      })();
+    };
+    // The answers of one feature were sent: count it, and offer the next one still to test.
+    ep.moved = function (rd, r, box) {
+      var i = list.indexOf(rd), nxt = null, j;
+      for (j = 1; j < n && !nxt; j++) { var c = list[(i + j) % n]; if (!c.answered && !c.signedOff) nxt = c; }
+      r.pill.className = 'pill answered'; r.pill.textContent = 'You answered this';
+      ep.refresh(); box.textContent = '';
+      if (!nxt) { var th = el('div', 'done', 'That was the last one. Thank you — you can sign them off at the top of this epic.'); th.setAttribute('data-through', ''); box.appendChild(th); return; }
+      var nb = el('button', 'btn', 'Next: ' + nxt.feature); nb.type = 'button'; nb.setAttribute('data-next', nxt.goalId);
+      nb.onclick = function () { var to = ep.rows[nxt.goalId]; r.close(); to.open(); if (to.card.scrollIntoView) to.card.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      box.appendChild(nb);
+    };
+    list.forEach(function (rd, i) {
+      var r = roundRow(rd, null, ep), nth = el('span', 'meta', (i + 1) + ' of ' + n); nth.setAttribute('data-nth', '');
+      r.end.insertBefore(nth, r.end.firstChild); ep.rows[rd.goalId] = r;
+      if (!openedFirst && !rd.answered && !rd.signedOff) { openedFirst = true; r.open(); }
+      ep.body.appendChild(r.card);
+    });
+    ep.refresh();
+    return ep;
+  }
+  function roundRow(rd, pv, ep) {
     var r = rowCard('g:' + rd.goalId, rd.feature, rd.answered || rd.signedOff ? 'answered' : 'plain', rd.signedOff ? 'Signed off' : rd.answered ? 'You answered this' : rd.writing ? 'Steps on the way' : 'To test', !rd.answered && !rd.signedOff), c = r.body;
+    if (rd.promise) c.appendChild(el('div', 'meta', 'What you should get: ' + rd.promise));
     if (rd.intro) c.appendChild(el('div', 'note', rd.intro));
-    if (rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'); tr.appendChild(link('Open it to test', rd.link)); c.appendChild(tr); }
+    // In an epic the one link is in its head: every feature is on that version.
+    if (!ep && rd.link && (/^https?:/.test(rd.link))) { var tr = el('div', 'row'); tr.appendChild(link('Open it to test', rd.link)); c.appendChild(tr); }
     if (pv) phoneButtons(c, pv);
     if (rd.writing) { clearTimeout(loadRounds.again); loadRounds.again = setTimeout(function () { loadRounds(true); }, 20000); return r; }
     c.appendChild(el('div', 'eyebrow', 'How to test it'));
@@ -261,17 +342,20 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
       c.appendChild(qd);
     });
     var sr = el('div', 'row'), sb = el('button', 'btn', rd.answered ? 'Update my answers' : 'Send my answers'); sb.type = 'button';
-    var sm = el('span', rd.answered ? 'done' : 'meta', rd.answered ? 'Thank you — you answered this one.' : '');
+    var sm = el('span', rd.answered ? 'done' : 'meta', rd.answered ? 'Thank you — you answered this one.' : ''), nx = el('div', 'row');
     sb.onclick = function () {
       var answers = {};
       Object.keys(got).forEach(function (k) { var v = got[k](); if (v) answers[k] = v; });
       if (!Object.keys(answers).length) { sm.className = 'err'; sm.textContent = 'Answer at least one question.'; return; }
       sb.disabled = true;
       post('/rounds/' + encodeURIComponent(rd.goalId) + '/answers', { deliveryKey: rd.deliveryKey, answers: answers })
-        .then(function (x) { sb.disabled = false; sb.textContent = 'Update my answers'; sm.className = 'done'; sm.textContent = 'Thank you — sent.' + (x.reported ? ' What did not work went to the team as feedback; it is in the list of feedback.' : ''); loadFeed(true); })
+        .then(function (x) {
+          sb.disabled = false; sb.textContent = 'Update my answers'; sm.className = 'done'; sm.textContent = 'Thank you — sent.' + (x.reported ? ' What did not work went to the team as feedback; it is in the list of feedback.' : ''); loadFeed(true);
+          if (ep) { if (x.reported && !rd.answered) rd.openItems = (rd.openItems || 0) + 1; rd.answered = true; ep.moved(rd, r, nx); }
+        })
         .catch(function (e) { sb.disabled = false; sm.className = 'err'; sm.textContent = e.message; });
     };
-    sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr);
+    sr.appendChild(sb); sr.appendChild(sm); c.appendChild(sr); c.appendChild(nx);
     // SIGN-OFF: "I am done with this one, it works for me." Only once it is answered and none of their
     // own reports about it is still open; "Reopen" takes it back. A signed-off round folds away.
     if (rd.answered || rd.signedOff) {
@@ -310,9 +394,20 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     // A redraw on a timer waits while someone is writing in the list.
     if (timed === true && at && at.tagName === 'TEXTAREA' && box.contains(at)) { clearTimeout(loadRounds.again); loadRounds.again = setTimeout(function () { loadRounds(true); }, 20000); return; }
     Promise.all([get('/rounds', {}), get('/previews', {})]).then(function (got) {
-      var rs = got[0].rounds || [], earlier = got[0].earlier || [], ps = (got[1].previews || []).filter(function (p) { return /^https?:/.test(p.link); });
-      var wasOpen = !!(box.querySelector('details.fold') || {}).open;
+      var every = got[0].rounds || [], coming = got[0].coming || [], rs = every.filter(function (rd) { return !rd.epicId; }), earlier = got[0].earlier || [], ps = (got[1].previews || []).filter(function (p) { return /^https?:/.test(p.link); });
+      var folds = {}; [].forEach.call(box.querySelectorAll('details.fold'), function (d) { folds[d.getAttribute('data-fold')] = d.open; });
+      var wasOpen = folds.signed === true;
       box.textContent = '';
+      // The form asks what the feedback is about: the whole app, or one of the features they have.
+      var about = document.getElementById('about'), was = about.value, groups = {};
+      about.textContent = ''; var whole = el('option', '', 'The whole app'); whole.value = ''; about.appendChild(whole);
+      every.forEach(function (rd) {
+        var o = el('option', '', rd.feature), into = about; o.value = rd.goalId;
+        if (rd.epicId) { into = groups[rd.epicId]; if (!into) { into = groups[rd.epicId] = document.createElement('optgroup'); into.label = rd.epicName; about.appendChild(into); } }
+        into.appendChild(o);
+      });
+      about.value = was; if (about.value !== was) about.value = '';
+      about.hidden = document.getElementById('aboutl').hidden = !every.length;
       // USE THE APP: the app as it is today, to look around in — not something to test.
       var app = document.getElementById('app'), standing = ps.filter(function (p) { return p.standing; })[0];
       app.textContent = ''; app.hidden = !standing;
@@ -326,6 +421,15 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
       function group(words) { box.appendChild(el('h3', 'group', words)); }
       // Every round opens the newest version that has its feature; a preview some round opens, or that is a round's own, is not listed again.
       var byId = {}, shown = {}; ps.forEach(function (p) { byId[p.id] = p; });
+      // EPICS first: each one block. One they signed off completely folds into a line, further down.
+      var epicIds = [], epicRounds = {}, doneEpics = [], openEpics = 0;
+      every.forEach(function (rd) { if (!rd.epicId) return; if (!epicRounds[rd.epicId]) { epicRounds[rd.epicId] = []; epicIds.push(rd.epicId); } epicRounds[rd.epicId].push(rd); shown[rd.previewId] = shown[rd.ownPreviewId] = true; });
+      epicIds.forEach(function (id) {
+        var list = epicRounds[id];
+        if (!list.some(function (rd) { return !rd.signedOff; })) { doneEpics.push(id); return; }
+        var ep = epicOf(list, byId), sec = el('section', 'epic'); sec.setAttribute('data-epic', id); openEpics++;
+        sec.appendChild(ep.head); sec.appendChild(ep.body); box.appendChild(sec);
+      });
       var signed = rs.filter(function (rd) { return rd.signedOff; }), live = rs.filter(function (rd) { return !rd.signedOff; });
       var fresh = live.filter(function (rd) { return !rd.answered; }), tested = live.filter(function (rd) { return rd.answered; });
       [['New for you', fresh], ['You tested', tested]].forEach(function (g) {
@@ -341,13 +445,27 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
       });
       // SIGNED OFF: done with, folded into one line. Each can be reopened.
       if (signed.length) {
-        if (!live.length) box.appendChild(el('p', 'meta', 'Nothing left to test. You signed off everything you were given.'));
+        if (!live.length && !openEpics) box.appendChild(el('p', 'meta', 'Nothing left to test. You signed off everything you were given.'));
         var sf = el('details', 'fold'), si = el('div', 'stack');
-        sf.setAttribute('data-signed-off', String(signed.length)); sf.open = wasOpen;
+        sf.setAttribute('data-signed-off', String(signed.length)); sf.setAttribute('data-fold', 'signed'); sf.open = wasOpen;
         sf.appendChild(el('summary', '', 'Signed off (' + signed.length + ')'));
         signed.forEach(function (rd) { shown[rd.previewId] = shown[rd.ownPreviewId] = true; si.appendChild(roundRow(rd, byId[rd.previewId]).card); });
         sf.appendChild(si); box.appendChild(sf);
       }
+      doneEpics.forEach(function (id) {
+        var list = epicRounds[id], ep = epicOf(list, byId), df = el('details', 'fold');
+        df.setAttribute('data-epic-done', id); df.setAttribute('data-fold', 'e:' + id); df.open = folds['e:' + id] === true;
+        df.appendChild(el('summary', '', list[0].epicName + ': signed off (' + list.length + ')'));
+        df.appendChild(ep.body); box.appendChild(df);
+      });
+      // COMING NEXT: an epic still being built. They get it when all of it is finished — named, nothing to open.
+      if (coming.length) group('Coming next');
+      coming.forEach(function (e) {
+        var c = el('div', 'card rowc'), top = el('div', 'top rowhead'); top.style.cursor = 'default';
+        top.appendChild(el('strong', '', e.name));
+        top.appendChild(el('span', 'pill plain', e.ready + ' of ' + e.total + ' features built'));
+        c.appendChild(top); box.appendChild(c);
+      });
       // EARLIER: what they were given before and nothing runs any more. Named, with nothing to open.
       if (earlier.length) group('Earlier');
       earlier.forEach(function (e) {
@@ -412,7 +530,9 @@ ${open ? `<a class="btn ghost" href="${esc(open)}" target="_blank" rel="noopener
     var f = fileBox.files[0];
     function go(shot) {
       send.disabled = true; sent.textContent = 'Sending…'; sent.className = 'meta';
-      post('/feedback', { note: note, screenshot: shot, url: '', userAgent: navigator.userAgent })
+      var body = { note: note, screenshot: shot, url: '', userAgent: navigator.userAgent }, about = document.getElementById('about').value;
+      if (about) body.feature = about;
+      post('/feedback', body)
         .then(function () { send.disabled = false; noteBox.value = ''; fileBox.value = ''; sent.textContent = ''; form.hidden = true; thanks.hidden = false; loadFeed(true); })
         .catch(function (e) { send.disabled = false; sent.textContent = e.message; sent.className = 'err'; });
     }

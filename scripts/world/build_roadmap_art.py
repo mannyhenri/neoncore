@@ -24,7 +24,6 @@ from build_world_kit import keyed
 
 THEMES = {
     'scifi': {'designs': 'designs', 'web': '/world/roadmap', 'icons': ['planet', 'antenna', 'gear', 'compass', 'rocket', 'shield', 'flask', 'satellite']},
-    'fantasy': {'designs': 'designs/fantasy', 'web': '/world/fantasy/roadmap', 'icons': ['tower', 'horn', 'anvil', 'compass', 'ship', 'shield', 'potion', 'scroll']},
 }
 WAYPOINTS = ['planned', 'under-way', 'delivered', 'late']
 

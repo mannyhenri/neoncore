@@ -69,15 +69,6 @@ export function setMessengerJira(fn: JiraFor | null): void { jiraFor = fn ?? ((s
 export const jiraOf = (source: TriageSource) => jiraFor(source);
 
 /**
- * How a bug that came by mail hears back: a reply on its thread. Set by the mail intake
- * (lib/mail/intake.ts), which owns the mailbox; 'off' when replies are turned off or the mail came
- * from a machine. The lines are the same words Jira would get — never the link to the code.
- */
-export type EmailMessenger = (issue: TriageIssue, moment: Moment, lines: string[]) => Promise<'sent' | 'off'>;
-let emailMessenger: EmailMessenger | null = null;
-export function setEmailMessenger(fn: EmailMessenger | null): void { emailMessenger = fn; }
-
-/**
  * Send a moment's comment. Returns 'sent', 'held' (external reporter, PR not approved yet) or
  * 'skipped' (an issue that is not in Jira — filed from QA with no Jira project).
  */
@@ -86,18 +77,6 @@ export async function sendMoment(source: TriageSource, issue: TriageIssue, momen
     updateIssue(issue.id, { heldMessage: JSON.stringify(d) });
     logEvent(issue.id, 'message', 'solution_found held: the reporter is external, so it goes out once a person approves the PR', { moment });
     return 'held';
-  }
-  if (issue.origin === 'email' && emailMessenger) {
-    const lines = renderMessage(moment, d);
-    if ((await emailMessenger(issue, moment, lines)) === 'off') {
-      logEvent(issue.id, 'message', `${moment}: not sent — replies by mail are off for this bug`, { moment, lines });
-      return 'skipped';
-    }
-    const fresh = getIssue(issue.id);
-    if (fresh && !fresh.firstCommentAt) updateIssue(issue.id, { firstCommentAt: nowIso() });
-    if (moment === 'solution_found') updateIssue(issue.id, { heldMessage: '' });
-    logEvent(issue.id, 'message', `told the reporter by mail: ${moment}`, { moment, lines });
-    return 'sent';
   }
   if (issue.origin !== 'jira') {
     logEvent(issue.id, 'message', `${moment}: not sent — this issue is not in Jira`, { moment, lines: renderMessage(moment, d) });

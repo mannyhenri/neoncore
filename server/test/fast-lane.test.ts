@@ -118,7 +118,7 @@ const submit = (requestId: string, result: unknown) => post(`/api/goal-pilots/re
 /** A fast-lane pilot through scoping, accepted and started in its repo — the tests request is out. */
 async function started(intake: Record<string, string> = {}, opts: { repo?: string; projectId?: string } = {}) {
   const p = await create(intake, opts);
-  let r = await submit(rid(p.pilotId), { status: 'complete', size: 'small', brief: { summary: 'Expenses next to income.' }, criteria: CRITERIA });
+  let r = await submit(rid(p.pilotId), { status: 'complete', size: 'small', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Expenses next to income.' }, criteria: CRITERIA });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   if (getPilot(p.pilotId)!.phase === 'planning') {
     r = await submit(rid(p.pilotId), { stages: [{ template: 'Feature Validation', title: 'Build it' }] });
@@ -258,14 +258,14 @@ for (const k of ROUND_CASES) {
     const more = await submit(rid(p.pilotId), { status: 'questions', questions: [{ id: 'extra', text: 'One more?' }] });
     assert.equal(more.status, 422, `round ${k.max + 1} was accepted`);
     assert.match(more.json.error, /submit status "complete"/);
-    const done = await submit(rid(p.pilotId), { status: 'complete', size: 'small', brief: { summary: 'S.' }, criteria: CRITERIA });
+    const done = await submit(rid(p.pilotId), { status: 'complete', size: 'small', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'S.' }, criteria: CRITERIA });
     assert.equal(done.status, 200, JSON.stringify(done.json));
   });
 }
 
 test('scoping done: the fast lane proposes its one stage itself; an explicit pipeline still asks the planner', async () => {
   const fast = await create();
-  let r = await submit(rid(fast.pilotId), { status: 'complete', size: 'small', brief: { summary: 'S.' }, criteria: CRITERIA });
+  let r = await submit(rid(fast.pilotId), { status: 'complete', size: 'small', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'S.' }, criteria: CRITERIA });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   let pilot = getPilot(fast.pilotId)!;
   assert.equal(pilot.phase, 'proposed');
@@ -274,7 +274,7 @@ test('scoping done: the fast lane proposes its one stage itself; an explicit pip
   assert.equal(noticed(fast.pilotId, 'plan').length, 1, 'the person was not told there is a plan to accept');
 
   const slow = await create({ lane: 'pipeline', size: 'large' });
-  r = await submit(rid(slow.pilotId), { status: 'complete', size: 'small', brief: { summary: 'S.' }, criteria: CRITERIA });
+  r = await submit(rid(slow.pilotId), { status: 'complete', size: 'small', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'S.' }, criteria: CRITERIA });
   pilot = getPilot(slow.pilotId)!;
   assert.equal(pilot.phase, 'planning');
   assert.deepEqual(requestsOf(slow.pilotId).map((x) => x.kind).sort(), ['pipeline', 'scope']);

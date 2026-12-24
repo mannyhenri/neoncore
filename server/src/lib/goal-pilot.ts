@@ -37,6 +37,7 @@ import { availableTemplates, templateIdForName } from './goal-decomposition.js';
 import { type Criterion, type FeatureSize, normalizeCriteria, acceptedCriteria, onScreenError, criteriaText, deleteContract, FEATURE_SIZES, DEFAULT_FEATURE_SIZE, featureSize, overBudget, TESTABLE_WORK_TYPES } from './acceptance-contract.js';
 import { FAST_LANE_TEMPLATE, FAST_LANE_MAX_ATTEMPTS } from './templates/fast-lane.js';
 import { skippableStepNames } from './stage-steps.js';
+import { PROMISE_LABEL, promiseRejection } from './promise.js';
 
 // ── registries ────────────────────────────────────────────────────────────────
 
@@ -183,6 +184,9 @@ export interface BriefField {
 }
 
 export const BRIEF_FIELDS: BriefField[] = [
+  // First, because everything under it is how the promise is kept (lib/promise.ts).
+  { key: 'promise', label: PROMISE_LABEL, goalColumn: 'promise',
+    guidance: 'ONE sentence from the side of whoever gets this: who they are and what they can now do, in their words. It keeps the epic\'s promise. Never what gets built.' },
   { key: 'summary', label: 'Summary', goalColumn: 'description',
     guidance: 'Two or three sentences: the outcome, who it is for, and why now. No implementation detail.' },
   { key: 'successMetric', label: 'Done when', goalColumn: 'success_metric',
@@ -238,6 +242,8 @@ export interface ScopeRound {
 
 export interface PilotBrief {
   slug: string;
+  /** Who gets what, in their words (lib/promise.ts). */
+  promise: string;
   summary: string;
   successMetric: string;
   inScope: string;
@@ -589,6 +595,8 @@ export function normalizeScopeResult(raw: unknown, alreadyAsked: ReadonlySet<str
     const rawCriteria = Array.isArray(r.criteria) ? r.criteria : Array.isArray(b?.criteria) ? b!.criteria : undefined;
     const brief = normalizeBrief(r.brief, notes, Array.isArray(rawCriteria) && rawCriteria.length > 0);
     if (!brief) return fail('status "complete" needs a brief with at least a summary, and acceptance criteria');
+    const noPromise = promiseRejection(brief.promise, 'this feature');
+    if (noPromise) return fail(noPromise);
     const criteria = normalizeCriteria(rawCriteria, { fallback: brief.acceptanceCriteria, workType }, notes);
     if (criteria.length === 0) return fail('status "complete" needs at least one acceptance criterion (`criteria`: [{ "text", "expect", "verify", "onScreen" }])');
     // The size: the person's, when they gave one (the planner cannot re-size it); else the planner's.

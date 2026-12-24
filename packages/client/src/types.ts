@@ -875,6 +875,8 @@ export interface Goal {
    */
   projectId?: string | null;
   position?: number;
+  /** THE PROMISE (server lib/promise.ts): who gets what from this feature, in their words. '' = not written yet. */
+  promise?: string;
   /** 'imported' = it already existed when the project was taken on (generated from the codebase — "✦ Generate with AI"). */
   origin?: 'imported' | '';
   /** When it was marked done ('' while it is not). */
@@ -1492,6 +1494,48 @@ export interface PlanProposal {
   questions?: PlanQuestion[];
 }
 
+// ── Release to production (server lib/release-plan.ts) ──
+export type ReleaseKind = 'web' | 'server' | 'desktop' | 'mobile' | 'package' | 'container' | 'other';
+/** One way the project ships, as a cartridge read it from the repos. Credentials are NAMES, never values. */
+export interface ReleaseOption {
+  id: string; title: string; where: string; how: string; kind: ReleaseKind;
+  steps: string[]; commands: string[]; needs: string[]; verify: string; undo: string;
+  risk: 'low' | 'medium' | 'high'; recommended: boolean;
+}
+export interface ReleasePlan {
+  id: string; projectId: string; agentId: string; agentName: string;
+  status: 'pending' | 'ready' | 'failed' | 'superseded';
+  projectType: string; summary: string; evidence: string[]; options: ReleaseOption[]; notes: string[];
+  error: string; createdAt: string; completedAt: string | null;
+}
+export interface ProjectRelease {
+  id: string; projectId: string; planId: string; optionId: string; title: string; where: string;
+  agentId: string; agentName: string; version: string; status: 'running' | 'done' | 'failed';
+  detail: string; url: string; error: string; shipped: number; startedAt: string; finishedAt: string | null;
+}
+export interface ReleaseSigns { version: string; desktop: boolean; android: boolean; ios: boolean; files: string[] }
+export interface ReleasePlanView { plan: ReleasePlan | null; releases: ProjectRelease[]; detected: ReleaseSigns }
+
+// ── The four numbers and a look back per release (server lib/delivery-numbers.ts) ──
+export interface ReleaseProblem { id: string; release: string; note: string; startedAt: string; restoredAt: string | null; hours: number | null }
+export interface ReleaseLookBack {
+  release: string; releasedAt: string; inWindow: boolean; entries: number;
+  kinds: Record<'added' | 'changed' | 'fixed' | 'removed' | 'security', number>;
+  features: { id: string; name: string; leadDays: number | null }[];
+  sentBack: number; testerFinds: { bugs: number; changes: number };
+  deploy: { status: string; title: string; where: string; url: string } | null;
+  problem: ReleaseProblem | null;
+}
+/** A null number means "nothing to count yet" — never zero. */
+export interface DeliveryNumbers {
+  windowDays: number;
+  leadTime: { days: number | null; features: number };
+  frequency: { last30: number; last90: number; perWeek: number | null };
+  changeFailure: { rate: number | null; failed: number; total: number; failedDeploys: number };
+  restore: { hours: number | null; restored: number; open: number };
+  releases: ReleaseLookBack[];
+}
+
 export interface ProjectImport {
   id: string;
   projectId: string;
@@ -1542,6 +1586,8 @@ export interface RoadmapFeature {
   name: string;
   /** Above the MVP cut line a Mission Briefing set. */
   mvp?: boolean;
+  /** Does it serve the project's goal: it does when its epic does. Absent on an older server. */
+  serves?: boolean;
   slug: string;
   state: RoadmapFeatureState;
   /** '' when it is in no epic. */
@@ -1557,6 +1603,19 @@ export interface RoadmapFeature {
   /** The epics its own epic waits on that are not delivered yet (absent from an older server). */
   waitsOnEpics?: string[];
   summary: string;
+  /** Its QA and tester result, read from the records (server lib/first-time.ts). Absent on an older server. */
+  firstTime?: FirstTime;
+}
+
+/** A feature's QA and tester result: sent back is for good (server lib/first-time.ts). */
+export type FirstTime = 'first-time' | 'sent-back' | 'no-tester-yet' | 'no-qa-run';
+/** The share of an epic's features that were first-time. */
+export interface FirstTimeShare {
+  firstTime: number;
+  /** ALL its features: sent back, no tester yet and no QA run stay in the base. */
+  total: number;
+  /** A whole percent; null when it has no feature. */
+  percent: number | null;
 }
 
 /** What a feature needs first (server GET /api/roadmap/features/:id/needs). */
@@ -1571,7 +1630,53 @@ export interface FeatureNeeds {
   candidates: { id: string; name: string; state: RoadmapFeatureState }[];
 }
 
+/** The clock on an epic: from its outcome being written to its being accepted (server lib/epic-clock.ts). */
+export interface EpicClock {
+  /** When its outcome was first written — null when it never was. */
+  outcomeAt: string | null;
+  /** The outcome is older than this record: the epic's creation time stands in. */
+  outcomeEstimated: boolean;
+  /** When it was accepted (QA passed and a tester sign-off on every feature's latest delivery) — null while it is not. */
+  acceptedAt: string | null;
+  /** Days from outcome to accepted, to one decimal — null when there is no count. */
+  days: number | null;
+  /** '' when counted; otherwise why not. */
+  reason: string;
+}
+
+/** A delivery score (server lib/delivery-score.ts): days over the first-time share. */
+export interface DeliveryScore {
+  /** null when none of the features was first-time. */
+  value: number | null;
+  /** No finite score: it reads "all sent back". */
+  allSentBack: boolean;
+}
+/** The score of one epic. */
+export interface EpicDeliveryScore extends DeliveryScore {
+  /** Its outcome time is the clock's estimate. */
+  estimated: boolean;
+}
+/** The delivery score of a period of a project, by the day its epics were accepted. */
+export interface DeliveryReading {
+  /** YYYY-MM-DD, both days included (UTC). */
+  from: string;
+  to: string;
+  /** The epics accepted in the period, earliest first. */
+  epics: { id: string; name: string; outcomeAt: string; acceptedAt: string; days: number; firstTime: number; total: number; score: EpicDeliveryScore }[];
+  /** null when no epic was accepted in the period. */
+  median: DeliveryScore | null;
+  /** value null = no baseline yet; accepted = the n of "n of 3"; resets = each reset by a person. */
+  baseline: { value: number | null; accepted: number; resets: { previous: number; at: string }[] };
+  /** The median as a whole percent of the baseline; null without a baseline or a finite median. */
+  percent: number | null;
+}
 export interface RoadmapEpic {
+  /** Its delivery score: null when it is not accepted or has no feature. Absent on an older server. */
+  score?: EpicDeliveryScore | null;
+  /** Its clock: the days from outcome to accepted, or why it is not counted. Absent on an older server. */
+  clock?: EpicClock;
+  /** How many of its features were first-time, over all of them. Absent on an older server. */
+  firstTimeShare?: FirstTimeShare;
   /** Its QA as a whole: none · open (a feature not done) · waiting (all done, not QA'd) · passed. */
   qa?: 'none' | 'open' | 'waiting' | 'passed';
   qaPassedAt?: string;
@@ -1586,6 +1691,8 @@ export interface RoadmapEpic {
   doneWhen?: string;
   icon: string;
   position: number;
+  /** Does it serve the project's goal — false for all when the project serves none. Absent on an older server. */
+  serves?: boolean;
   /** Along the timeline: dated features by date, then the undated ones. */
   features: RoadmapFeature[];
   progress: { done: number; total: number };
@@ -1612,7 +1719,14 @@ export interface RoadmapChart {
   vision: string;
   /** The outcome of the goal the project serves (its name and measure): shown with the vision. null or absent when it serves none. */
   goal?: { id: string; name: string; measure: string } | null;
+  /** The product's promise, and the promise of the goal it serves: every epic's outcome is written against them. '' = none yet. */
+  promise?: string;
+  goalPromise?: string;
+  /** The MVP cut line read against the goal: the features above it, and how many of those serve the goal. */
+  mvp?: { total: number; serving: number };
   epics: RoadmapEpic[];
+  /** The delivery score of the last 30 days. Absent on an older server. */
+  deliveryScore?: DeliveryReading;
   unassigned: RoadmapFeature[];
   /** Whole months holding today and every dated feature. */
   range: { from: string; to: string };
@@ -1696,8 +1810,24 @@ export interface RewardFamily {
   /** The next threshold to reach, or null when every tier is earned. */
   next: number | null;
 }
-/** The captain's rank: one promotion per GOAL the project reached (server RANKS). Epics on time earn medals, not rank. */
-export interface ProjectRank { index: number; id: string; title: string; /** Goals reached. */ goals: number; commendations: number; next: { title: string; at: number } | null }
+/** Where one epic stands against what a promotion takes (server lib/project-rewards.ts epicPromotions). */
+export interface RankEpic {
+  id: string; name: string; delivered: boolean; onTime: boolean; qaPassed: boolean;
+  /** One tester signed off every feature; `tester` is who. */
+  tested: boolean; tester: string;
+  /** The most features any one tester signed off, of `features`. */
+  signed: number; features: number; earned: boolean; missing: string[];
+}
+/**
+ * The captain's rank: one promotion per EPIC delivered on time, with its QA passed and one tester
+ * signing off every feature in it (server RANKS). Goals reached and epics merely on time earn medals.
+ */
+export interface ProjectRank {
+  index: number; id: string; title: string; /** Epics that earned a promotion. */ epics: number; commendations: number;
+  next: { title: string; at: number } | null;
+  /** The epic nearest to the next promotion, of those that still can earn it. */
+  closest: RankEpic | null;
+}
 export interface ProjectRewards { projectId: string; name: string; color: string; families: RewardFamily[]; earned: number; total: number; rank?: ProjectRank }
 /** A new map the whole outfit can unlock (server lib/project-rewards.ts worldProgress). */
 export interface MapRequirement { family: RewardFamilyId; label: string; count: number; target: number; met: boolean }
@@ -1743,6 +1873,8 @@ export type ObjectiveMoving = 'up' | 'flat' | 'down' | 'unknown';
 export type ScoutKind = 'market' | 'competition';
 export interface ObjectiveRecommendation { id: string; text: string; reportId: string; kind: ScoutKind; addedAt: string }
 export interface Objective {
+  /** Who gets what when this is reached, in their words: the customer's side of the outcome. */
+  promise?: string;
   id: string; name: string; why: string; measure: string; unit: string;
   startValue: number | null; targetValue: number | null; currentValue: number | null;
   targetDate: string; owner: string; status: ObjectiveStatus; doc: string;
@@ -1757,6 +1889,7 @@ export interface ObjectiveCard extends Objective {
 }
 export interface ObjectiveCheckIn { id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command'; release: string; at: string }
 export interface ObjectiveSheet {
+  promise?: string;
   name: string; why: string; measure: string; unit: string;
   startValue: number | null; targetValue: number | null; targetDate: string; owner: string; doc: string;
 }

@@ -39,6 +39,8 @@ import { testingNow } from '../lib/tester/presence.js';
 import { previewForGoal, startPreview, stopPreview, restartPreview, listPreviews, livePreviews, getPreview, previewLink, publishKeyOf, ensureStanding, type Preview } from '../lib/tester/previews.js';
 import { getHubLink, linkHub, unlinkHub, hubCode, deliveryOf, deliverPreview } from '../lib/tester/hub.js';
 import { pilotsForGoal } from '../lib/goal-pilot.js';
+import { heldForEpic, epicOfGoal, holdOfEpic, epicHolds, epicTests } from '../lib/tester/epic-gate.js';
+import { deliverEpicIfReady, resendEpic } from '../lib/tester/epic-delivery.js';
 import { gateOf } from '../lib/qa/delivery-gate-store.js';
 import { updateFor, latestInstallers, releaseFilePath, listReleases, simulatable, platformLabel, type Release } from '../lib/tester/releases.js';
 import { requestBuild } from '../lib/tester/builds.js';
@@ -193,6 +195,8 @@ export function publicItem(f: Feedback, token = '') {
   const status = itemStatus(f);
   return {
     id: f.id, note: f.note, url: f.url, createdAt: f.createdAt, status, statusWords: STATUS_WORDS[status],
+    /** The feature it is about, by name ('' = the app in general): the page's list can be narrowed to one. */
+    feature: (db.prepare('SELECT name FROM goals WHERE id IN (?, ?) ORDER BY id = ? DESC LIMIT 1').get(g?.goalId || '', f.feature || '', g?.goalId || '') as { name?: string } | undefined)?.name ?? '',
     /** Needs nothing more from anyone: the page folds it away. */
     finished: isFinished(status),
     title: g && g.kind !== 'noise' ? g.title : f.note.slice(0, 60),
@@ -232,12 +236,16 @@ testerPublicRouter.get('/:key/p/:token/rounds', (req: KeyedRequest, res) => {
   const t = personal(req);
   if (!t) { res.status(404).json({ error: 'this link is not active' }); return; }
   const p = req.testerProject!;
-  if (p.revokedAt) { res.json({ rounds: [], earlier: [] }); return; }
+  if (p.revokedAt) { res.json({ rounds: [], earlier: [], coming: [] }); return; }
   const token = param(req, 'token');
   res.json({
     // What they were given before and nothing runs any more — listed, without a link.
     earlier: earlierForTester(p.projectId, t.id),
+    // Epics still being built: they get each one whole, when it is finished (lib/tester/epic-gate.ts).
+    coming: epicHolds(p.projectId).map((h) => ({ name: h.name, ready: h.ready, total: h.total })),
     rounds: roundsWithSignoff(p.projectId, t.id).map((r) => ({
+      // The epic it is part of: the page shows an epic's features as one block.
+      epicId: r.epicId, epicName: r.epicName, epicOutcome: r.epicOutcome, promise: r.promise,
       goalId: r.goalId, feature: r.feature, version: r.version, deliveryKey: r.deliveryKey, kind: r.open.kind, writing: r.writing,
       // What they open is the newest version with this feature's code; `ownPreviewId` is the feature's own preview.
       link: deliveryLink(r.open, p.projectId, token, personalUrl(p.key, token)), previewId: r.open.previewId, ownPreviewId: r.delivery.previewId,
@@ -480,7 +488,11 @@ export function projectView(projectId: string) {
     planner: plannerFor(projectId),
     testers: listTesters(projectId).map((t) => ({ ...t, link: personalUrl(p.key, t.token), items: feedbackOfTester(t.id).length })),
     groups, items: items.map(ownerItem),
-    rounds: roundsView(projectId).map((r) => ({ ...r, signoff: signoffOf(projectId, r.goalId) })),
+    rounds: roundsView(projectId).map((r) => { const e = epicOfGoal(r.goalId); return { ...r, signoff: signoffOf(projectId, r.goalId), epicId: e?.id ?? '', epicName: e?.name ?? '' }; }),
+    // Per epic the testers have: has ONE tester signed off every feature of it (what a promotion asks for)?
+    epicTests: epicTests(projectId),
+    // Epics the testers do not have yet: nothing of them is built or asked until they are whole (lib/tester/epic-gate.ts).
+    epicHolds: epicHolds(projectId),
     previews: listPreviews(projectId).map((pv) => ({ ...pv, link: previewLink(pv, p), testing: testingNow(pv.id) })),
     hubCode: p.revokedAt ? '' : hubCode(testerBase(), p.key, publishKeyOf(projectId)),
     // What the project's repo holds, so the Builds settings offer only what the project is (null = no repo on this Mac).
@@ -610,9 +622,24 @@ router.post('/features/:goalId/send', asyncRoute(async (req, res) => {
   if (!pilot) { res.status(409).json({ error: 'that feature is not built yet' }); return; }
   const gate = gateOf(goalId);
   if (gate && gate.state !== 'sent') { res.status(409).json({ error: `QA has not passed this feature (${gate.state}) — it goes to testers when it does` }); return; }
+  // Part of an epic the testers do not have: it goes with its epic, when that is whole (lib/tester/epic-gate.ts).
+  if (heldForEpic(goalId)) {
+    const epic = epicOfGoal(goalId)!;
+    const hold = holdOfEpic(epic.id);
+    if (hold && (hold.status === 'ready' || hold.status === 'failed')) { res.status(202).json(await resendEpic(epic.id)); return; }
+    res.status(409).json({ error: `this feature is part of the epic "${epic.name}" — testers get the whole epic at once, and ${hold ? `${hold.ready} of ${hold.total}` : 'not all'} of its features are ready. ${hold?.reason ?? ''}`.trim() });
+    return;
+  }
   const d = deliveryOf(pilot.id);
   if (!d) { res.status(409).json({ error: 'there is no code to send: the feature has no branch and its project has no folder' }); return; }
   res.status(202).json(await deliverPreview(d));
+}));
+/** Send a finished epic to the testers (again): its one version failed to start, or the sweep has not reached it yet. */
+router.post('/epics/:epicId/send', asyncRoute(async (req, res) => {
+  const hold = holdOfEpic(param(req, 'epicId'));
+  if (!hold) { res.status(409).json({ error: 'the testers already have that epic, or it has no features' }); return; }
+  if (hold.status === 'building' || hold.status === 'waiting') { res.status(409).json({ error: hold.reason }); return; }
+  res.status(202).json(hold.status === 'failed' ? await resendEpic(hold.id) : await deliverEpicIfReady(hold.id));
 }));
 
 router.post('/previews/:id/stop', asyncRoute(async (req, res) => {

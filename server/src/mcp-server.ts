@@ -17,6 +17,8 @@
  *   neoncore_submit_goal_draft  — submit a proposed goal intent (a draft; changes nothing)
  *   neoncore_submit_goal_decomposition — submit a proposed goal → projects → tasks plan (creates nothing)
  *   neoncore_submit_project_import — answer "Generate with AI": architecture, existing features + specs, changelog, backlog — or a plan (vision, epics, features) read from an uploaded document (a proposal)
+ *   neoncore_submit_release_plan — answer a release plan request: the project type and the ways it is released to production (runs nothing)
+ *   neoncore_report_release     — report how a release you were asked to run went: done or failed, and where it is live
  *   neoncore_submit_qa          — answer a QA request: a test's actions (author), one repaired step (repair), explorer findings, or where a project's app runs (target)
  *   neoncore_submit_triage      — answer a Bug Triage request: classification, code verdict, a reproduction, or a fix (each stage its own fields)
  *   neoncore_submit_tester_feedback — answer a tester-feedback classify request: kind, title, summary, duplicate group, feature, size, cause
@@ -359,6 +361,50 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           },
         },
         required: ['requestId', 'result'],
+      },
+    },
+    {
+      name: 'neoncore_submit_release_plan',
+      description:
+        'Answer a NeonCore release plan request you were given (its header reads "[NeonCore release plan request …]"): how this project is released to production. Read the repos — deploy configuration, CI workflows, release scripts, hosting files, docs; change nothing and deploy nothing. Submit {message, projectType:"<what kind of project>", summary:"<where it runs today and how it gets there>", evidence:["<file you read>"], options:[{title, where:"<host, store or registry>", how:"<the file or script that says so>", kind:"web|server|desktop|mobile|package|container|other", steps:["<plain-language step>"], commands:["<exact command, from the repo>"], needs:["<credential or account NAME>"], verify:"<what proves it is up>", undo:"<how it is undone>", risk:"low|medium|high", recommended:true|false}]} — at most 6 options, each with at least one step or command. Credentials are NAMES only (e.g. "VERCEL_TOKEN", referred to as $VERCEL_TOKEN in commands): never read, print or submit the value of a secret. This stores options a person picks from; nothing runs until they click one. If rejected, the reply says why — fix it and submit again.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'The request id from the header of the request you were given' },
+          result: {
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+              projectType: { type: 'string' },
+              summary: { type: 'string' },
+              evidence: { type: 'array', items: { type: 'string' } },
+              options: { type: 'array', items: { type: 'object', properties: {
+                title: { type: 'string' }, where: { type: 'string' }, how: { type: 'string' },
+                kind: { type: 'string', enum: ['web', 'server', 'desktop', 'mobile', 'package', 'container', 'other'] },
+                steps: { type: 'array', items: { type: 'string' } }, commands: { type: 'array', items: { type: 'string' } },
+                needs: { type: 'array', items: { type: 'string' } }, verify: { type: 'string' }, undo: { type: 'string' },
+                risk: { type: 'string', enum: ['low', 'medium', 'high'] }, recommended: { type: 'boolean' },
+              }, required: ['title'] } },
+            },
+            required: ['options'],
+          },
+        },
+        required: ['requestId', 'result'],
+      },
+    },
+    {
+      name: 'neoncore_report_release',
+      description:
+        'Report how a NeonCore release you were asked to run went (its header reads "[NeonCore release …]"). status "done" only after the proof in the request passed; "failed" otherwise, with the step that failed and its real output in detail. Never include the value of a secret, token, key or password.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          releaseId: { type: 'string', description: 'The release id from the header of the request you were given' },
+          status: { type: 'string', enum: ['done', 'failed'] },
+          detail: { type: 'string', description: 'What happened, in two or three sentences' },
+          url: { type: 'string', description: 'Where it is live, if anywhere' },
+        },
+        required: ['releaseId', 'status'],
       },
     },
     {
@@ -874,6 +920,34 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     } catch (err) {
       log(`submit_goal_decomposition rejected: ${err}`);
       return text(`Decomposition ${decompositionId} was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_submit_release_plan') {
+    const { requestId, result } = args as { requestId?: string; result?: unknown };
+    if (!requestId) return text('ERROR: requestId is required.');
+    try {
+      const out = await post(`/api/project-releases/plans/${requestId}/submit`, { result }) as { options?: number; notes?: string[] };
+      const notes = out?.notes ?? [];
+      return text(
+        `Release plan ${requestId} answered — ${out?.options ?? 0} option(s) stored for the person to pick from. Do not release, deploy or change anything yourself.` +
+        (notes.length ? `\n\nValidation adjusted your submission:\n- ${notes.join('\n- ')}` : ''),
+      );
+    } catch (err) {
+      log(`submit_release_plan rejected: ${err}`);
+      return text(`Release plan ${requestId} was NOT accepted. ${err}`);
+    }
+  }
+
+  if (name === 'neoncore_report_release') {
+    const { releaseId, status, detail, url } = args as { releaseId?: string; status?: string; detail?: string; url?: string };
+    if (!releaseId) return text('ERROR: releaseId is required.');
+    try {
+      const out = await post(`/api/project-releases/${releaseId}/report`, { status, detail, url }) as { status?: string; shipped?: number };
+      return text(`Release ${releaseId} recorded as ${out?.status ?? status}${out?.shipped ? ` — ${out.shipped} changelog entr${out.shipped === 1 ? 'y' : 'ies'} shipped in it` : ''}.`);
+    } catch (err) {
+      log(`report_release rejected: ${err}`);
+      return text(`The report for release ${releaseId} was NOT accepted. ${err}`);
     }
   }
 

@@ -47,8 +47,6 @@ import { startQaEngine } from './lib/qa/engine.js';
 import triageRouter, { triageWebhook } from './routes/triage.js';
 import { startTriageEngine } from './lib/triage/engine.js';
 import { startSilentRequestSweep } from './lib/request-silence.js';
-import mailRouter from './routes/mail.js';
-import { startMailIntake } from './lib/mail/intake.js';
 import testerRouter, { testerPublicRouter } from './routes/tester.js';
 import { startTesterEngine } from './lib/tester/engine.js';
 import { resumeTunnel, stopTunnelOnExit } from './lib/tester/tunnel.js';
@@ -59,6 +57,7 @@ import { openBackgroundTasks, sweepBackgroundDeadlines, sweepQuietWorking } from
 import designSystemRouter from './routes/design-system.js';
 import rewardsRouter from './routes/rewards.js';
 import projectImportsRouter from './routes/project-imports.js';
+import projectReleasesRouter from './routes/project-releases.js';
 import briefingsRouter from './routes/briefings.js';
 import objectivesRouter from './routes/objectives.js';
 import projectReadinessRouter from './routes/project-readiness.js';
@@ -154,8 +153,6 @@ app.use('/api/qa', qaRouter);
 app.use('/qa', qaRecorderRouter);
 // Bug Triage (docs/plans/bug-triage.md): Jira bugs worked through triage → fix → PR.
 app.use('/api/triage', triageRouter);
-// Email intake (docs/plans/email-intake.md): a mailbox whose mail becomes bugs and features.
-app.use('/api/mail', mailRouter);
 // The tester loop (lib/tester/*): /api/t is the testers' side (key-checked, auth-exempt), /api/tester the owner's.
 app.use('/api/t', testerPublicRouter);
 app.use('/api/tester', testerRouter);
@@ -165,6 +162,7 @@ app.use('/api/logs', logsRouter);
 // The phone app's over-the-air updates (lib/mobile-updates.ts).
 app.use('/api/mobile', mobileRouter);
 app.use('/api/project-imports', projectImportsRouter);
+app.use('/api/project-releases', projectReleasesRouter);
 app.use('/api/briefings', briefingsRouter);
 app.use('/api/objectives', objectivesRouter);
 app.use('/api/project-readiness', projectReadinessRouter);
@@ -390,7 +388,6 @@ startCleanupScheduler();
 startQaEngine();
 startTriageEngine();
 startSilentRequestSweep();
-startMailIntake();
 startTesterEngine();
 setPreviewServerPort(PORT);
 void resumeTunnel(PORT);

@@ -123,7 +123,6 @@ const labelsOf = (issue: TriageIssue): string[] => (Array.isArray(issue.findings
  */
 function repoOf(issue: TriageIssue, source: TriageSource): { repo: string; problem: string } {
   if (issue.repoPath) return { repo: issue.repoPath, problem: '' };
-  if (issue.origin === 'email') return { repo: '', problem: 'the project this mail named has no repository in NeonCore — give the project one, then Retry' };
   const labelled = reposOfLabels(labelsOf(issue));
   const usable = repoLabels().map((l) => l.label);
   if (labelled.length === 1) return { repo: labelled[0], problem: '' };
@@ -596,7 +595,7 @@ async function openPullRequest(issueId: string): Promise<void> {
 // ── intake ────────────────────────────────────────────────────────────────────────────────
 
 /** A Jira issue NeonCore has not seen → a new state machine, and its first comment. */
-export async function intake(source: TriageSource, j: JiraIssue, origin: 'jira' | 'qa' | 'email' = 'jira', known: { repoPath?: string } = {}): Promise<TriageIssue | null> {
+export async function intake(source: TriageSource, j: JiraIssue, origin: 'jira' | 'qa' = 'jira', known: { repoPath?: string } = {}): Promise<TriageIssue | null> {
   if (findIssue(source.id, j.key)) return null;
   // Closed in Jira before NeonCore ever saw it: not ours to start on (a board clean-up updates hundreds).
   if (origin === 'jira' && j.done) return null;
@@ -610,7 +609,7 @@ export async function intake(source: TriageSource, j: JiraIssue, origin: 'jira' 
   addFindings(issue.id, 'labels', (j.labels ?? []).map(String));
   // Mail names its project in the subject: the repository is known before triage starts.
   if (known.repoPath) updateIssue(issue.id, { repoPath: known.repoPath });
-  logEvent(issue.id, 'stage', `intake: ${j.key} from ${origin === 'jira' ? source.name : origin === 'email' ? 'the mailbox' : 'the QA section'}`, { key: j.key, reporter: j.reporter.displayName }, { stage: 'intake' });
+  logEvent(issue.id, 'stage', `intake: ${j.key} from ${origin === 'jira' ? source.name : 'the QA section'}`, { key: j.key, reporter: j.reporter.displayName }, { stage: 'intake' });
   await withLock(issue.id, () => applyOutcome(issue.id, 'queued', 'new bug'));
   return getIssue(issue.id);
 }

@@ -87,19 +87,25 @@ const num = (v: number | null | undefined) => (v === null || v === undefined ? n
 /**
  * What each stage reads: how many features are at it, and how many things there wait on a person.
  * `needs` is the whole Needs-you list; only this project's items, and its goal's measure items, count.
+ * `epicTests` are the epics the testers have (server lib/tester/epic-gate.ts): a feature whose report
+ * waits to be checked and whose epic is out with testers, not yet tested, is counted under Testers
+ * instead of Prove. null or absent = the project sends nothing to testers, and Testers reads nothing.
  */
 export function stageReadings(input: {
   projectId: string;
   features: readonly Goal[];
   needs: readonly NeedsYouItem[];
   serving: ObjectiveServing | null;
+  epicTests?: readonly { tested: boolean; featureIds?: readonly string[] }[] | null;
 }): StageReading[] {
-  const { projectId, features, needs, serving } = input;
+  const { projectId, features, needs, serving, epicTests = null } = input;
+  const withTesters = new Set((epicTests ?? []).filter((e) => !e.tested).flatMap((e) => e.featureIds ?? []));
   const at: Record<ProjectStage, number> = { goal: 0, plan: 0, design: 0, build: 0, prove: 0, testers: 0, release: 0, measure: 0 };
   // Delivered is work done here: a feature imported as already in the product is history, not a delivery.
   let delivered = 0;
   for (const f of features) {
-    const stage = stageOfFeature(f);
+    const own = stageOfFeature(f);
+    const stage = own === 'prove' && withTesters.has(f.id) ? 'testers' : own;
     at[stage] += 1;
     if (stage === 'release' && f.origin !== 'imported') delivered += 1;
   }
@@ -116,7 +122,7 @@ export function stageReadings(input: {
     design: '',
     build: `${at.build} building`,
     prove: `${at.prove} to check`,
-    testers: '',
+    testers: epicTests ? `${at.testers} with testers` : '',
     release: `${delivered} delivered`,
     measure: !serving ? '' : !goal ? 'No goal' : now === null ? 'Not measured' : `${now}${target === null ? '' : ` · target ${target}`}`,
   };

@@ -231,6 +231,8 @@ test('all eight guardBusy call sites are still there', () => {
   // which queues as its own `goal-pilot` kind. 8 → 9 with "Generate with AI" (routes/projects.ts,
   // the project-import request to a cartridge, V6 drop). 9 → 10 with lib/dispatch-request.ts, the one
   // dispatcher Mission Briefing, Blueprint Bay mockups and "Break this epic into features" share.
+  // 10 → 11 with the Release stage (routes/projects.ts, dispatchRelease): the one site both the
+  // release plan request and the release itself go through.
   // A count that changes must change on purpose.
   const walk = (d: string, out: string[] = []): string[] => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -244,7 +246,7 @@ test('all eight guardBusy call sites are still there', () => {
     if (f.endsWith('queue-if-busy.ts')) continue;
     sites += [...fs.readFileSync(f, 'utf8').matchAll(/guardBusy\(/g)].length;
   }
-  assert.equal(sites, 10, `expected 10 guardBusy call sites, found ${sites}`);
+  assert.equal(sites, 11, `expected 11 guardBusy call sites, found ${sites}`);
 });
 
 /* ── Open question 4 ─────────────────────────────────────────────────────── */

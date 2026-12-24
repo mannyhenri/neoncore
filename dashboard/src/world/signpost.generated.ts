@@ -13,5 +13,4 @@ export interface SignpostArt {
 }
 export const SIGNPOST: Record<string, SignpostArt> = {
   scifi: { post: { src: '/world/signpost/post.png', w: 126, h: 307 }, left: { src: '/world/signpost/left.png', w: 26, h: 76 }, mid: { src: '/world/signpost/mid.png', w: 52, h: 76 }, right: { src: '/world/signpost/right.png', w: 24, h: 76 }, boardY: 56, boardH: 76, mode: 'hang', attach: 74, ink: '#3B1A00' },
-  fantasy: { post: { src: '/world/fantasy/signpost/post.png', w: 222, h: 280 }, left: { src: '/world/fantasy/signpost/left.png', w: 22, h: 64 }, mid: { src: '/world/fantasy/signpost/mid.png', w: 48, h: 64 }, right: { src: '/world/fantasy/signpost/right.png', w: 44, h: 64 }, boardY: 40, boardH: 64, mode: 'center', attach: 0, ink: '#3A2208' },
 };

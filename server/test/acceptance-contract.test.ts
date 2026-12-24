@@ -106,7 +106,7 @@ async function contractPilot(opts: { criteria?: unknown[]; templates?: string[];
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
   const rid = () => getPilot(pilotId)!.currentRequestId;
-  let r = await post(`/api/goal-pilots/requests/${rid()}/submit`, { result: { status: 'complete', brief: { summary: 'Expenses next to income.' }, criteria: opts.criteria ?? TWO_TESTS } });
+  let r = await post(`/api/goal-pilots/requests/${rid()}/submit`, { result: { status: 'complete', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Expenses next to income.' }, criteria: opts.criteria ?? TWO_TESTS } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   r = await post(`/api/goal-pilots/requests/${rid()}/submit`, { result: { stages: (opts.templates ?? ['Feature Validation', 'Release Documentation']).map((template) => ({ template, title: `Do ${template}` })) } });
   assert.equal(r.status, 200, JSON.stringify(r.json));

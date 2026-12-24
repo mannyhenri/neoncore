@@ -251,15 +251,22 @@ MANAGED_LABEL = {
 }
 
 
-def managed_over(model, cached=True):
+def open_token_cost(model, cache_share=None):
+    """Model spend for one run on a third-party host. Input the host does not serve from cache is billed as input."""
+    c = A("open_cache_read_share") if cache_share is None else cache_share
+    tin = A("input_tokens_per_attempt")
+    return (tin * c * A(model + "_cache_read") + tin * (1 - c) * A(model + "_input")
+            + tin * A("output_to_input_ratio") * A(model + "_output")) / 1e6
+
+
+def managed_over(model, cache_share=None, p=None):
     """Overrides that turn the NeonCore-pays option into one served by this open-weight model."""
-    cost = api_token_cost(model) if cached else flat_token_cost(A(model + "_input"), A(model + "_output"))
-    return {"p_api": A("p_success_open_" + model), "token_cost": cost}
+    return {"p_api": A("p_success_open_" + model) if p is None else p, "token_cost": open_token_cost(model, cache_share)}
 
 
-def managed_case(model, sandbox_hours, customers, util, cached=True):
+def managed_case(model, sandbox_hours, customers, util, cache_share=None, p=None):
     """The model-included plan when every customer uses this many sandbox-hours a month."""
-    over = managed_over(model, cached)
+    over = managed_over(model, cache_share, p)
     attempts = sandbox_hours / hours_per_attempt()
     tasks = attempts * over["p_api"] / (1 + A("infra_retry_rate"))
     revenue = A("managed_price") + max(0.0, sandbox_hours - A("managed_included_sandbox_hours")) * A("managed_overage_sandbox_hour")
@@ -272,18 +279,26 @@ def managed_case(model, sandbox_hours, customers, util, cached=True):
     }
 
 
+def hours_for(tasks, p):
+    """Sandbox-hours a customer needs for this many successful tasks at success rate p."""
+    return tasks * (1 + A("infra_retry_rate")) / p * hours_per_attempt()
+
+
 def task_cogs(model):
     """Marginal cost of one more successful task on a per-token open-weight model."""
-    run = managed_over(model)["token_cost"] + sandbox_cost() * (1 + A("aws_support_rate_1"))
+    run = open_token_cost(model) + sandbox_cost() * (1 + A("aws_support_rate_1"))
     return run * (1 + A("infra_retry_rate")) / A("p_success_open_" + model)
 
 
 def plan_terms(model, gm):
-    """A plan at managed_price: tasks it can include, and the overage rate per task, both holding gm."""
+    """A per-task plan at managed_price, sold as a line on the Solo invoice (no second $0.30).
+
+    Returns the successful tasks it can include and the price of an extra task, at margin gm and at cost.
+    """
     n, _, u = scenario("base")
     unit = task_cogs(model)
     fixed = evaluate("api_paid", n, 0.0001, u, managed_over(model))["per_customer"]  # platform share with no usage
-    room = A("managed_price") * (1 - A("stripe_pct") - gm) - A("stripe_fixed") - fixed
+    room = A("managed_price") * (1 - A("stripe_pct") - gm) - fixed
     included = max(0, math.floor(room / unit + 1e-9))
     return included, unit / (1 - A("stripe_pct") - gm), unit / (1 - A("stripe_pct")), fixed
 
@@ -293,8 +308,17 @@ def plan_bill(model, tasks, gm, at_cost=False):
     return A("managed_price") + max(0, tasks - included) * (cost_rate if at_cost else rate)
 
 
-def kimi_selfhost_over():
-    return {"p_self": A("p_success_open_kimi"), "gpu_hour": A("gpu_kimi_hour"), "gpu_tps": A("gpu_kimi_tokens_per_second")}
+def crossover(model, gm, ref, at_cost=False):
+    """Most successful tasks a month at which Solo plus the per-task plan still costs less than ref."""
+    t = 0
+    while A("price_solo") + plan_bill(model, t + 1, gm, at_cost) < ref and t < 100000:
+        t += 1
+    return t if A("price_solo") + plan_bill(model, 0, gm, at_cost) < ref else None
+
+
+def kimi_selfhost_over(tps=None, p=None):
+    return {"p_self": A("p_success_open_kimi") if p is None else p, "gpu_hour": A("gpu_kimi_hour"),
+            "gpu_tps": A("gpu_kimi_tokens_per_second") if tps is None else tps, "fleet": "peak"}
 
 
 def money(x):
@@ -467,65 +491,74 @@ def report():
     ref = evaluate("api_paid", n, t, u)
     rows = [("Claude Sonnet 5.6 (reference)", api_token_cost("sonnet"), None, A("p_success_api"), ref)]
     for m in MANAGED:
-        rows.append((MANAGED_LABEL[m], managed_over(m)["token_cost"], managed_over(m, False)["token_cost"],
+        rows.append((MANAGED_LABEL[m], managed_over(m)["token_cost"], managed_over(m, 0.0)["token_cost"],
                      A("p_success_open_" + m), evaluate("api_paid", n, t, u, managed_over(m))))
     for label, tok, flat, p, r in rows:
         w(f"   {label:<36}{money(tok):>15}{(money(flat) if flat is not None else '-'):>15}{p:>9.0%}{r['attempts'] / n:>11.0f}"
           f"{money(r['per_task']):>10}{money(r['per_customer']):>14}{money(invoice_price(r['per_customer'], gm, False)):>11}")
-    w("   success rates are ASSUMED from benchmark ratios; 'no cache hits' bills every input token at the input price")
+    w("   success rates are ASSUMED placeholders taken from benchmark ratios, not measured; 'no cache hits' bills every input token at the input price")
     m = "deepseek"
     mp, mi, mo = A("managed_price"), A("managed_included_sandbox_hours"), A("managed_overage_sandbox_hour")
     w(f"   Plan with {MANAGED_LABEL[m]} included: {money(mp)} per month, {mi} sandbox-hours, {money(mo)} per extra sandbox-hour")
     w(f"   {'every customer uses':<34}{'runs':>6}{'tasks':>7}{'revenue':>9}{'COGS':>8}{'margin':>8}{'net per month':>15}   break-even")
     base_hours = evaluate("api_paid", n, t, u, managed_over(m))["attempts"] / n * hours_per_attempt()
-    for label, hours, cached in (("base usage", base_hours, True), ("the full allowance", mi, True),
-                                 ("allowance plus overage", A("managed_overage_case_sandbox_hours"), True),
-                                 ("allowance, no cache hits", mi, False)):
-        c = managed_case(m, hours, n, u, cached)
+    cases = [("base usage", base_hours, None, None), ("the full allowance", mi, None, None),
+             ("allowance plus overage", A("managed_overage_case_sandbox_hours"), None, None)]
+    cases += [(f"allowance, {c:.0%} cache hits", mi, c, None) for c in A("open_cache_stress_shares")]
+    cases += [(f"allowance, {A('open_success_stress'):.0%} success", mi, None, A("open_success_stress"))]
+    for label, hours, share, p in cases:
+        c = managed_case(m, hours, n, u, share, p)
         w(f"   {label + f' ({hours:.1f} h)':<34}{c['attempts']:>6.0f}{c['tasks']:>7.0f}{money(c['revenue']):>9}{money(c['cogs']):>8}{c['gm']:>8.1%}"
           f"{money(c['net']):>15}   {be_text(c['break_even'])}")
     runs_hour = 1 / hours_per_attempt()
-    for label, cached in (("cached", True), ("no cache hits", False)):
-        hc = (sandbox_cost() * runs_hour) * (1 + A("aws_support_rate_1")) + runs_hour * managed_over(m, cached)["token_cost"]
-        w(f"   one overage sandbox-hour, {label}: COGS {money(hc)}, gross margin {gross_margin(mo, hc, False):.1%}")
+    for share in [A("open_cache_read_share")] + A("open_cache_stress_shares"):
+        hc = (sandbox_cost() * runs_hour) * (1 + A("aws_support_rate_1")) + runs_hour * open_token_cost(m, share)
+        w(f"   one overage sandbox-hour at {share:.0%} cache hits: COGS {money(hc)}, gross margin {gross_margin(mo, hc, False):.1%}")
     w("")
 
     vols = A("bill_task_volumes")
     n, _, u = scenario("base")
-    ultra, cmax = A("claude_ultra_price"), A("claude_max_price")
-    w(f"13. What one customer pays a month, by successful tasks (per-token rows at {n} customers; target gross margin {gm:.0%})")
+    solo, ultra, cmax = A("price_solo"), A("claude_ultra_price"), A("claude_max_price")
+    w(f"13. What one customer pays a month, by successful tasks ({n} customers; target gross margin {gm:.0%})")
+    w(f"   every NeonCore row includes Solo at {money(solo)}; the Claude Ultra rows assume the customer stays inside Ultra's unpublished weekly limit")
     head = "".join(f"{v:>11}" for v in vols)
     w(f"   {'successful tasks a month':<58}{head}")
 
-    def row(label, f):
-        w(f"   {label:<58}" + "".join(f"{money(f(v)):>11}" for v in vols))
-    row("Claude Ultra alone, flat (weekly limit unpublished)", lambda v: ultra)
+    def row(label, f, fmt=money):
+        w(f"   {label:<58}" + "".join(f"{fmt(f(v)):>11}" for v in vols))
+    pct = lambda x: f"{x:.1%}"
+    row("Claude Ultra alone, no NeonCore", lambda v: ultra)
     row("  the same runs at Claude Sonnet 5.6 list price", lambda v: v * (1 + A("infra_retry_rate")) / A("p_success_api") * api_token_cost("sonnet"))
-    row("NeonCore add-on plus the customer's own Claude Ultra", lambda v: ultra + A("addon_price"))
+    row("Solo + cloud runs add-on + the customer's own Ultra", lambda v: solo + ultra + addon_case(hours_for(v, A("p_success_api")), n, u)["revenue"])
+    dp = A("p_success_open_deepseek")
+    row("Solo + DeepSeek plan as proposed (hours, $2.00 extra)", lambda v: solo + managed_case("deepseek", hours_for(v, dp), n, u)["revenue"])
+    row("  gross margin on the plan", lambda v: managed_case("deepseek", hours_for(v, dp), n, u)["gm"], pct)
     for m in ("kimi", "deepseek"):
+        name = MANAGED_LABEL[m].split(" (")[0].split(" V4")[0].split(" K3")[0]
+        row(f"Solo + {name} per-task plan, extras at {gm:.0%} margin", lambda v, m=m: solo + plan_bill(m, v, gm))
+        row(f"Solo + {name} per-task plan, extras at cost", lambda v, m=m: solo + plan_bill(m, v, gm, True))
+    w("   per-task plans are alternatives to the hourly plan, built to hold the target margin; lines on the Solo invoice")
+    for m in ("kimi", "glm", "deepseek", "qwen"):
         inc, rate, cost_rate, fixed = plan_terms(m, gm)
         name = MANAGED_LABEL[m].split(" (")[0]
-        row(f"NeonCore with {name}: our cost", lambda v, m=m: evaluate("api_paid", n, v, u, managed_over(m))["per_customer"])
-        row(f"  bill, extras at {gm:.0%} margin", lambda v, m=m: plan_bill(m, v, gm))
-        row("  bill, extras at cost", lambda v, m=m: plan_bill(m, v, gm, True))
-    for m in ("kimi", "deepseek"):
-        inc, rate, cost_rate, fixed = plan_terms(m, gm)
-        name = MANAGED_LABEL[m].split(" (")[0]
-        w(f"   {name} plan: {money(A('managed_price'))} includes {inc} successful tasks at a {gm:.0%} margin; "
-          f"each extra task costs us {money(task_cogs(m))}, bills {money(rate)} at margin or {money(cost_rate)} at cost")
+        w(f"   {name}: {money(A('managed_price'))} includes {inc} successful tasks; an extra task costs us {money(task_cogs(m))}, bills {money(rate)} at margin or {money(cost_rate)} at cost")
         for ref_label, ref in (("Claude Ultra", ultra), ("Claude Max", cmax)):
-            at_margin = inc + (ref - A("managed_price")) / rate
-            at_cost = inc + (ref - A("managed_price")) / cost_rate
-            w(f"      cheaper than {ref_label} ({money(ref)}) up to {math.floor(at_margin)} tasks at margin, {math.floor(at_cost)} with extras at cost")
+            a, b = crossover(m, gm, ref), crossover(m, gm, ref, True)
+            txt = lambda x: "never" if x is None else f"up to {x} tasks"
+            w(f"      with Solo, cheaper than {ref_label} ({money(ref)}): {txt(a)} at margin, {txt(b)} with extras at cost")
     w("   NeonCore hosts Kimi K3.1 Pro on AWS (eight B300 GPUs per replica, throughput ASSUMED, fleet sized for the peak)")
     for c in A("selfhost_customer_counts"):
-        cells = [evaluate("self_large", c, v, u, dict(kimi_selfhost_over(), fleet="peak")) for v in vols]
+        cells = [evaluate("self_large", c, v, u, kimi_selfhost_over()) for v in vols]
         w(f"   {f'  {c:,} customers: our cost per customer':<58}" + "".join(f"{money(r['per_customer']):>11}" for r in cells))
         w(f"   {'    replicas':<58}" + "".join(f"{r['replicas']:>11.0f}" for r in cells))
-        w(f"   {'    bill at ' + format(gm, '.0%') + ' margin':<58}" + "".join(f"{money(invoice_price(r['per_customer'], gm)):>11}" for r in cells))
+        w(f"   {'    Solo + line priced at ' + format(gm, '.0%') + ' margin':<58}" + "".join(f"{money(solo + invoice_price(r['per_customer'], gm, False)):>11}" for r in cells))
+    big = max(A("selfhost_customer_counts"))
+    st, sp = A("kimi_stress_tokens_per_second"), A("kimi_stress_success")
+    for label, tps, p in (("as assumed", None, None), (f"{st:,} tokens a second", st, None), (f"{st:,} tokens a second, {sp:.0%} success", st, sp)):
+        r = evaluate("self_large", big, 100, u, kimi_selfhost_over(tps, p))
+        w(f"   stress, {big:,} customers x 100 tasks, {label}: {r['replicas']:.0f} replicas, {money(r['per_customer'])} per customer")
     one = A("gpu_kimi_hour") * A("hours_per_month")
-    run_tok = managed_over("kimi")["token_cost"]
-    w(f"   one idle Kimi replica costs {money(one)} a month, the price of {one / run_tok:,.0f} runs' tokens on Baseten")
+    w(f"   one idle Kimi replica costs {money(one)} a month, the price of {one / open_token_cost('kimi'):,.0f} runs' tokens on Baseten")
     return "\n".join(out)
 
 
@@ -623,40 +656,58 @@ def check():
         ok((dips == 0) == (last_dip is None), f"{opt}: later losses are reported with their last count")
     # open-weight models bought per token
     for m in MANAGED:
-        ok(managed_over(m, False)["token_cost"] >= managed_over(m)["token_cost"] - 1e-12, f"{m}: losing the cache never lowers token cost")
+        ok(open_token_cost(m, 0.0) >= open_token_cost(m, 0.5) >= open_token_cost(m) - 1e-12, f"{m}: fewer cache hits never lower token cost")
+        ok(near(open_token_cost(m, 0.0), flat_token_cost(A(m + "_input"), A(m + "_output"))), f"{m}: zero cache hits is the flat price")
         r = evaluate("api_paid", n, t, u, managed_over(m))
-        ok(near(r["tokens"], r["attempts"] * managed_over(m)["token_cost"]), f"{m}: token spend is runs times cost per run")
+        ok(near(r["tokens"], r["attempts"] * open_token_cost(m)), f"{m}: token spend is runs times cost per run")
         ok(near(r["attempts"], n * t * (1 + A("infra_retry_rate")) / A("p_success_open_" + m)), f"{m}: runs follow the model's own success rate")
-    ok(managed_over("deepseek")["token_cost"] < api_token_cost("sonnet") / 5, "deepseek: tokens cost under a fifth of Claude Sonnet 5.6 per run")
-    ok(managed_over("kimi")["token_cost"] > api_token_cost("sonnet"), "kimi: tokens cost more than Claude Sonnet 5.6 per run")
-    mc = managed_case("deepseek", A("managed_included_sandbox_hours"), n, u)
-    ok(near(mc["revenue"], A("managed_price")), "managed plan: no overage revenue inside the allowance")
-    mo_ = managed_case("deepseek", A("managed_overage_case_sandbox_hours"), n, u)
-    ok(near(mo_["revenue"], A("managed_price") + (A("managed_overage_case_sandbox_hours") - A("managed_included_sandbox_hours")) * A("managed_overage_sandbox_hour")),
-       "managed plan: overage revenue is the billed hours")
-    for c in (mc, mo_):
+    ok(open_token_cost("deepseek") < api_token_cost("sonnet") / 5, "deepseek: tokens cost under a fifth of Claude Sonnet 5.6 per run")
+    ok(open_token_cost("kimi") > api_token_cost("sonnet"), "kimi: tokens cost more than Claude Sonnet 5.6 per run")
+    mi_, mp_, mo_ = A("managed_included_sandbox_hours"), A("managed_price"), A("managed_overage_sandbox_hour")
+    gms = [managed_case("deepseek", mi_, n, u, c)["gm"] for c in [A("open_cache_read_share")] + A("open_cache_stress_shares")]
+    ok(gms == sorted(gms, reverse=True), "managed plan: margin falls as cache hits fall")
+    ok(managed_case("deepseek", mi_, n, u, None, A("open_success_stress"))["tasks"] < managed_case("deepseek", mi_, n, u)["tasks"],
+       "managed plan: a lower success rate delivers fewer tasks from the same allowance")
+    dp = A("p_success_open_deepseek")
+    for v in A("bill_task_volumes"):
+        h = hours_for(v, dp)
+        c = managed_case("deepseek", h, n, u)
+        ok(near(c["tasks"], v), f"managed plan at {v} tasks: the hours deliver exactly that many tasks")
+        ok(near(c["revenue"], mp_ + max(0.0, h - mi_) * mo_), f"managed plan at {v} tasks: bill is the price plus billed overage hours")
+        a = addon_case(hours_for(v, A("p_success_api")), n, u)
+        ok(near(a["revenue"], A("addon_price") + max(0.0, hours_for(v, A("p_success_api")) - A("addon_included_sandbox_hours")) * A("overage_sandbox_hour")),
+           f"add-on at {v} tasks: bill is the price plus billed overage hours")
+        for m in ("kimi", "deepseek"):
+            ok(plan_bill(m, v, gm) >= plan_bill(m, v, gm, True) >= mp_, f"{m} per-task plan at {v} tasks: margin bill at least the cost bill at least the price")
+    for c in (managed_case("deepseek", mi_, n, u), managed_case("deepseek", A("managed_overage_case_sandbox_hours"), n, u)):
         first = c["break_even"][0]
         over = managed_over("deepseek")
         ok(first is not None and net_profit("api_paid", first, c["tasks"], u, c["revenue"], over) >= 0
            and (first == 1 or net_profit("api_paid", first - 1, c["tasks"], u, c["revenue"], over) < 0),
            "managed plan: the count before the first profitable one loses money")
-    # customer bills
-    for m in ("kimi", "deepseek"):
+    # per-task plans
+    for m in MANAGED:
         inc, rate, cost_rate, fixed = plan_terms(m, gm)
         ok(rate > cost_rate > task_cogs(m), f"{m} plan: margin rate above cost rate above unit cost")
-        ok(near(plan_bill(m, inc, gm), A("managed_price")), f"{m} plan: no extras inside the included tasks")
+        ok(near(plan_bill(m, inc, gm), mp_), f"{m} plan: no extras inside the included tasks")
         cogs_inc = fixed + inc * task_cogs(m)
-        ok(gross_margin(A("managed_price"), cogs_inc) >= gm - 1e-9, f"{m} plan: the included tasks keep the target margin")
-        ok(gross_margin(A("managed_price"), cogs_inc + task_cogs(m)) < gm, f"{m} plan: one more included task would break it")
+        ok(gross_margin(mp_, cogs_inc, False) >= gm - 1e-9, f"{m} plan: the included tasks keep the target margin")
+        ok(gross_margin(mp_, cogs_inc + task_cogs(m), False) < gm, f"{m} plan: one more included task would break it")
         ok(near(gross_margin(rate, task_cogs(m), False), gm), f"{m} plan: an extra task at the margin rate earns the target margin")
         ok(near(gross_margin(cost_rate, task_cogs(m), False), 0.0), f"{m} plan: an extra task at cost earns nothing")
-        big = max(A("bill_task_volumes"))
-        full = evaluate("api_paid", n, big, u, managed_over(m))["per_customer"]
-        ok(0 <= fixed + big * task_cogs(m) - full < 0.02 * full, f"{m} plan: fixed share plus unit cost covers the model's per-customer cost within 2%")
+        for ref in (A("claude_ultra_price"), A("claude_max_price")):
+            for at_cost in (False, True):
+                x = crossover(m, gm, ref, at_cost)
+                ok(x is None or (A("price_solo") + plan_bill(m, x, gm, at_cost) < ref <= A("price_solo") + plan_bill(m, x + 1, gm, at_cost)),
+                   f"{m} plan: the crossover against {ref:.0f} is the last cheaper task count")
     for c in A("selfhost_customer_counts"):
-        r = evaluate("self_large", c, 100, u, dict(kimi_selfhost_over(), fleet="peak"))
+        r = evaluate("self_large", c, 100, u, kimi_selfhost_over())
         ok(near(r["gpu"], r["replicas"] * A("gpu_kimi_hour") * A("hours_per_month")), "self-hosted Kimi: GPU bill is replicas times the B300 price")
         ok(r["peak_ratio"] <= 1 + 1e-9, "self-hosted Kimi: the peak-sized fleet does not queue")
+    big = max(A("selfhost_customer_counts"))
+    reps = [evaluate("self_large", big, 100, u, kimi_selfhost_over(tps, p))["replicas"]
+            for tps, p in ((None, None), (A("kimi_stress_tokens_per_second"), None), (A("kimi_stress_tokens_per_second"), A("kimi_stress_success")))]
+    ok(reps == sorted(reps) and reps[0] < reps[-1], "self-hosted Kimi: each stress case needs at least as many replicas")
     # every assumption is tagged
     for k, e in ENTRIES.items():
         ok(e.get("tag") in ("MEASURED", "SOURCED", "ASSUMED", "DERIVED"), f"assumption {k} is tagged")

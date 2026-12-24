@@ -30,14 +30,11 @@ describe('the pictures and sounds of a theme', () => {
     for (const s of Object.values(SOUND_PACKS[t])) expect(paths.has(s.src), s.src).toBe(true);
   });
 
-  it('the groups, in order: the captain first (with a uniform per rank in sci-fi), ambient motion only where it is drawn', () => {
+  it('the groups, in order: the captain first (with a uniform per rank)', () => {
     const sci = groupsOf(assetsFor('scifi'));
-    const fan = groupsOf(assetsFor('fantasy'));
     expect(sci.map((g) => g.group)).toEqual([...ASSET_GROUPS]);
-    expect(fan.map((g) => g.group)).toEqual(ASSET_GROUPS.filter((g) => g !== 'Ambient motion'));
     expect(sci[0].assets.map((a) => a.title)).toEqual(['The captain — his first uniform', "The captain — General's uniform", "The captain — Commander's uniform", "The captain — Admiral's uniform", "The captain — President's uniform"]);
-    expect(fan[0].assets).toHaveLength(1);
     expect(sci.find((g) => g.group === 'World map')!.assets).toHaveLength(1);
-    expect(sci.find((g) => g.group === 'Further maps')!.assets).toHaveLength(2);
+    expect(sci.find((g) => g.group === 'Further maps')!.assets).toHaveLength(3);
   });
 });

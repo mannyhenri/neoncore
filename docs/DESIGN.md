@@ -115,7 +115,7 @@ Enforced by the last two tests in `designGuard.test.ts`.
 
 **A pod holds four.** A project with more than four agents on the map takes a second pod — the next district no project holds — and its signpost goes up there too (`zones.ts planAnnexes`, `buildingFor`). Each agent has a sticky place in its project (0–3 home, 4–7 the second pod…), and a feature's team takes its places together, so two features of one project work in two pods. With no district free, the extra agents share the pods the project has.
 
-**Five or more projects: sectors.** The world has a district for four projects. Past that, the projects are spread over *sectors* ("provinces" in the fantasy theme) — the same world again, four projects each, oldest project first, so adding a project never moves one that is already there (`zones.ts planSectors`). One sector is on the map at a time; a switcher at the top of the map appears only when there is more than one, and each sector's tab names its projects, counts its agents and carries a badge when an agent there needs you — nothing waits unseen on a map you are not looking at. An agent is on the map of its own project's sector; one whose repo no project owns is on the open land of every sector. The status counts and the list always cover every agent. The sector you were on is remembered. **A sector keeps room to work**: a project with more than two repos counts for two districts (one agent per repo, two while a feature is built in a branch of each — eight agents, two pods of four), so its second pod is always on the same map, and the next project starts the next sector instead of squeezing it. A spot an agent was dragged to on open ground while its project had no district does not keep it away from the district the project has now; an agent of no project keeps any spot it was given.
+**Five or more projects: sectors.** The world has a district for four projects. Past that, the projects are spread over *sectors* — the same world again, four projects each, oldest project first, so adding a project never moves one that is already there (`zones.ts planSectors`). One sector is on the map at a time; a switcher at the top of the map appears only when there is more than one, and each sector's tab names its projects, counts its agents and carries a badge when an agent there needs you — nothing waits unseen on a map you are not looking at. An agent is on the map of its own project's sector; one whose repo no project owns is on the open land of every sector. The status counts and the list always cover every agent. The sector you were on is remembered. **A sector keeps room to work**: a project with more than two repos counts for two districts (one agent per repo, two while a feature is built in a branch of each — eight agents, two pods of four), so its second pod is always on the same map, and the next project starts the next sector instead of squeezing it. A spot an agent was dragged to on open ground while its project had no district does not keep it away from the district the project has now; an agent of no project keeps any spot it was given.
 
 **A project past the map's four districts** has no pod, but its agents still stand together: each such project camps around one open spot — the east road first, then the pond's banks (`zones.ts planCamps`).
 
@@ -184,8 +184,7 @@ built with the other base, switches once (`lib/activeTheme.ts`; remembered in
 `localStorage['neoncore.theme']`, read once when the page loads, so a switch reloads the page).
 
 **Themes of your own — the theme creator** (`components/ThemesSettings.tsx`, `components/AssetBrowser.tsx`,
-server `lib/custom-themes.ts`). Two themes are built in (*Neon Outpost* = `scifi`, *Guild Village* =
-`fantasy`). Each card shows its captain and its home map, the badges *Built in* / *In use for
+server `lib/custom-themes.ts`). One theme is built in (*Neon Outpost* = `scifi`; the fantasy village was retired on 2026-12-24). Each card shows its captain and its home map, the badges *Built in* / *In use for
 everyone*, and **Browse its assets** (built in) or **Edit its pictures and sounds** (yours),
 **Duplicate** (asks for a name), **Use for everyone**, and for your own **Rename** and **Delete**.
 The browser shows every picture and sound grouped — Captain, Bridge crew, Bridge decks, Crew on the
@@ -198,7 +197,7 @@ bottom-centred; a map is cropped to cover; an icon is contained — with **Make 
 see-through** on by default (off for maps). You see the result, then **Use this**; **Revert to the
 original** takes a replacement back. Sounds are kept as they are.
 
-A theme of your own is a base (`scifi` or `fantasy`) plus replacements, stored in
+A theme of your own is a base (`scifi`) plus replacements, stored in
 `~/.neoncore/themes/<id>/` (`NEONCORE_THEMES_DIR`) with `theme.json`; the server serves each
 replacement **at the original's own address** while that theme is in use (no-cache), so no screen
 knows a picture was replaced. A replacement keeps the original's shape (a sheet its grid, a map its
@@ -208,19 +207,9 @@ JPEG, GIF, WebP, MP3, WAV, OGG, by their bytes, up to 20 MB, under `/world/ /sou
 `PUT /api/themes/:id/assets {path, dataBase64}`, `DELETE /api/themes/:id/assets?path=`,
 `GET /api/themes/:id/files?path=` (to preview a theme not in use).
 
-| | `scifi` (default) | `fantasy` |
-|---|---|---|
-| Map | the outpost | the village (`VILLAGE` in `world/sites.ts` — the same sites, where the village art has them) |
-| Crew | mechanic · pilot · scout | blacksmith · ranger · apothecary |
-| Decks | captain · engineer · core · quartermaster | guildmaster · artificer · great crystal · storekeeper |
-| Roadmap | star chart, destination planet, the ship | quest map, journey's end, the party |
-
-- A pack keeps **the base pack's names** (sprite names, character ids, animation rows), so no screen knows
-  which theme it draws. `world/theme.ts` is the only place that chooses: `PACK`, `PLATE`, `word()`.
-- A piece a pack lacks is drawn from the base pack (or plainly), never left blank. Missing today: the
-  fantasy Tokens backdrop (`designs/fantasy/crystal-chamber.png`).
-- Build: `python3 scripts/world/build_theme_pack.py fantasy` and `python3 scripts/world/build_roadmap_art.py`,
-  from the sheets in `designs/fantasy/`. Art is generated sheets, never figures drawn in code.
+- `world/theme.ts` is the only place that chooses the art: `PACK`, `PLATE`, `word()`.
+- Build: `python3 scripts/world/build_roadmap_art.py` and the other builders in `scripts/world/`. Art is
+  generated sheets, never figures drawn in code.
 - The iOS app is not themed.
 
 ## The roadmap deck
@@ -253,7 +242,7 @@ Sparse on purpose: five interface sounds and ONE cue per kind of event — and n
 | Notice | any other workflow notice |
 | Turn finished | an agent finishes its turn, or a task is done |
 
-**A set per theme.** The same fourteen sounds exist once per world theme, in the same key, and the page plays the set of the theme it was loaded with (`SOUND_PACKS`): sci-fi is soft bell tones with a little echo; fantasy is a medieval village in D dorian — a lute with paired strings, a hunting horn, a church bell, a hand drum, a tambourine and knocks on wood, in a stone hall rather than an echo. A cue means the same thing in both — "needs you" rises a fourth, "failed" falls a fourth, "stuck" is the same sound three times.
+**A set per theme.** The same fourteen sounds exist once per world theme, in the same key, and the page plays the set of the theme it was loaded with (`SOUND_PACKS`): soft bell tones with a little echo. A cue always means the same thing — "needs you" rises a fourth, "failed" falls a fourth, "stuck" is the same sound three times.
 
 Rules (`lib/sound/cues.ts`, tested for every cue and every pair): nothing in the first 6 seconds after the page opens; the same cue is one sound however many arrive, and again only after its cooldown; a less important cue within 3 seconds of a more important one is dropped; at most 8 cues a minute, the four warnings (⚠) always get through; in a background tab only the warnings play.
 
@@ -331,10 +320,15 @@ medal; on the map, the same highest medals hang under the project's signpost.
 
 An epic delivered **on or before its date** — every feature in it delivered by that day — is a
 **commendation** for the project (`commend` family: one medal each for the first four, a star over
-a ribbon). Late, undated, unfinished and empty epics are not. Each commendation promotes the
-project's captain one rank (`RANKS` in `lib/project-rewards.ts`, `rankFor`):
+a ribbon). Late, undated, unfinished and empty epics are not. A commendation is a medal.
 
-| Commendations | 0 | 1 | 2 | 3 | 4+ |
+**The captain's rank takes more (2.2.3).** An epic promotes the project's captain one rank only when
+all three are true (`epicPromotions` in `lib/project-rewards.ts`): it was delivered on or before its
+date, its QA passed, and **one** tester signed off **every** feature in it (a sign-off from before a
+feature was last done does not count; two testers covering half each do not either). Goals reached
+are medals, not rank.
+
+| Epics that earned it | 0 | 1 | 2 | 3 | 4+ |
 |---|---|---|---|---|---|
 | Rank | Captain | General | Commander | Admiral | President |
 
@@ -342,13 +336,52 @@ The medals are earned at 1, 2, 3, 4 and 10 commendations and named **General's S
 Cross**, **Admiral's Anchor**, **Presidential Medal** and **Order of the Fleet**
 (`COMMENDATION_NAMES`). Each is drawn as a laurel wreath and a red ribbon with the explorer statue in
 the middle and its threshold on a plate (`components/rewards/Commendation.tsx`), named under it in the
-trophy case; under the family, **the rank ladder** shows the five ranks with the current one lit and
-those passed ticked.
+trophy case. Above the medals, **the rank ladder** shows the five ranks with the current one lit and
+those passed ticked, the rule in one sentence, and the epic nearest to the next promotion with its
+three checks (on time, QA, one tester on every feature) ticked or open.
+
+**Release, the way this project ships (2.2.3).** The Release stage opens on a panel
+(`components/ReleasePanel.tsx`, server `lib/release-plan.ts`): what the repo itself shows (version,
+desktop or mobile builds, deploy files), a cartridge picker that starts on nobody, and **Explore how
+to release**. The cartridge reads the repos and changes nothing; it comes back with the project type
+and one card per way to release: where it lands, steps, commands, what it needs (credential NAMES
+only), the proof it is up, how it is undone, a risk pill, and **Release this way**. That button asks
+for the version and the cartridge that runs it, both empty to start; the amber button is the go-ahead.
+Releases run from here are listed under the cards (releasing / Released / Did not go out). A release
+that went out stamps the unreleased changelog entries with its version. The changelog's own "cut a
+release" stays for projects released by hand.
+
+**The promise (2.2.4).** Who gets what, said the way they would say it: "1,000 songs in your pocket", not
+"a 5GB drive". One line per level (`components/PromiseChain.tsx`, check in `lib/promise.ts`, the server's
+`lib/promise.ts` pattern for pattern): a small neon caps tag (Goal / Product / Epic / This feature), the
+sentence in `text-gray-100`, italic grey when it is still a question. A line that reads like a spec gets
+one amber sentence under it and is still saved: a person may write what they like, only a cartridge is
+sent back. The goal page shows its promise in gold under the name; the roadmap's vision block shows the
+goal's and the product's above the vision; an epic's outcome is its promise and is tagged so on its card;
+a feature page shows the chain top down and edits only its own.
+
+**The epic pill (2.2.4).** Every feature on the build list, and the feature page's title, carries its
+epic (`components/EpicPill.tsx`): the epic's name and "10 of 20", turning amber with "2 to go" / "last
+one" and green with "finished". No pill for a feature in no epic.
+
+**Testers, for a long list (2.2.4).** One summary line, then one fold per epic (open until the epic is
+tested) with "x of n signed off"; inside, each feature is one row with a state pill (reports open,
+answered not signed, waiting, writing the steps, not with testers yet, signed off), most urgent first,
+signed ones folded under "Signed off (k)". Steps and answers open on Details. A preview server held
+because its epic is unfinished says so in place of "Start again".
+
+**Measure: the four numbers (2.2.3).** Under the goal's number, with or without a goal
+(`components/DeliveryNumbers.tsx`, server `lib/delivery-numbers.ts`): four tiles, lead time, release
+frequency, change failure rate and time to restore, over the last 90 days. A tile with nothing behind
+it reads "Nothing yet", never zero. NeonCore cannot see production, so the last two are counted from
+what the person records on the look back under the tiles, one row per release: what went into it,
+how long its features took, what was sent back, what testers found, **It caused a problem** and
+**It is fixed**.
 
 The rank is the project's own and is counted, never set. It shows as a **rank plate** — five stars,
 one lit per rank reached, and the title — under the captain on the Projects bridge (for the project
-on screen) and under the officer of the roadmap deck; pointing at it says how many commendations the
-project has and what the next rank takes (`world/bridge/rank.tsx`). **The costume is an art slot**:
+on screen) and under the officer of the roadmap deck; pointing at it says how many epics earned a
+promotion, what the next rank takes, and what the nearest epic still lacks (`world/bridge/rank.tsx`). **The costume is an art slot**:
 `RANK_SHEETS` holds a captain sheet per rank (same rows and frames as `captain.png`); a rank whose
 sheet is not drawn yet wears the captain's own, and the plate still says who he is.
 
@@ -357,35 +390,36 @@ The sci-fi captain has all four: **General** (olive field coat, gold epaulettes,
 peaked cap), **President** (black and gold coat, crimson cape, star medallion) — the same man, robot
 and six cycles, drawn as `designs/captain-<rank>-sheet.png` + `-sheet-2.png` and built by
 `scripts/world/build_bridge.py` into `public/world/bridge/captain-<rank>.png`. Costumes are read
-from the theme's OWN registry (`costumesFor`): the fantasy guildmaster never borrows the sci-fi
+from the theme's OWN registry (`costumesFor`): a theme's own captain never borrows the sci-fi
 captain's coat, and keeps his own until his are drawn.
 
 ### A new map to discover
 
-Rewards also open the world. A **new map** unlocks when every project together has done all of:
-10 features delivered · 5 epics delivered · 5 QA runs · 5 releases shipped · 5 features delivered on
-time · 5 bugs fixed (`NEW_MAPS` in `lib/project-rewards.ts`; `GET /api/rewards/world`). Counts add
-up across projects. It is unlocked the first time all six are true and stays unlocked — a feature
-reopened later does not close a place that was discovered; the date is kept.
+Rewards also open the world. The maps open **one at a time**, at 3, 8 and 15 epics delivered by every
+project together (`NEW_MAPS` in `lib/project-rewards.ts`; `GET /api/rewards/world`). A map is unlocked the
+first time its count is reached and stays unlocked — an epic reopened later does not close a place that was
+discovered; the date is kept.
 
-On the map, a chip beside the sector switch says how far it is ("🔒 New map · 4 of 6 done"); open,
-it lists each requirement with its count and a bar. Unlocked, it reads "★ New map open".
+On the map, a chip beside the sector switch says how far the NEXT map is ("🔒 Next map · 1 of 3 epics
+delivered"); open, it shows the count with a bar. Once every map is open there is no chip.
 
-**The maps.** Each theme has three (`theme.ts MAPS_BY_THEME`): its home map, an **interior**, and
-**the isles**. The one unlock opens both extra maps.
+**The maps.** Four places, each with a layout of its own (`theme.ts MAPS_BY_THEME`):
 
-| Theme | Home | Interior (four pods) | The isles (six pods) |
+| Map | Place | Pods | Opens at |
 |---|---|---|---|
-| Sci-fi | The outpost | Orbital station — four bays round the reactor | Sky isles — floating islands joined by light bridges |
-| Fantasy | The village | The great hall — four chambers round the rune dais | Lagoon isles — islands joined by bridges |
+| The Pit | An open-pit mine on one winding haul road | 4 | always open |
+| Night City | Rooftops over a street canyon, in the rain | 4 | 3 epics delivered |
+| The Buried Ruin | Courts of one excavated ruin in the desert | 6 | 8 epics delivered |
+| Frozen Base | An airstrip, a wreck and a crevasse on a frozen moon | 4 | 15 epics delivered |
 
-A new map is the same world charted onto another painted terrain (`sites.ts charted`): the same
-buildings, work spots, bench, pond and landing pad by id, each given a position read off the
-art, so every rule that holds on the home map (spacing, props clear of figures, nobody on the landing
-field) is checked on all six by the same tests. The isles add two pods (`withSixPods`: districts
-`p5`, `p6`), so a sector there holds six projects, or leaves a crowded project a neighbouring island.
-Source art: `designs/terrain-station.png`, `designs/terrain-sky.png`, `designs/fantasy/terrain-hall.png`,
-`designs/fantasy/terrain-lagoon.png`; served as `/world[/fantasy]/terrain-<map>.jpg`.
+What maps share is a LIST, not an arrangement (`sites.ts ROLES`): the pods with their buildings, work spots
+and prop spots, a place to meet, a bench, a landing field. Each map gives every id a position read off its
+art (`charted`), so every rule (spacing, props clear of figures, nobody on the landing field) is checked on
+every map by the same tests. The camera is tilted but flat: a person is the same size anywhere on a map.
+The big buildings are painted in the terrain (`painted`): they have a name plate and work spots, and nothing
+is drawn for them. The ruin has two more pods (`withSixPods`: `p5`, `p6`).
+Source art: `designs/maps/*.png`; `scripts/world/build_maps.py` writes the served terrain, and each map's
+moving water and lights.
 
 **Travelling.** A map still to earn is **not shown at all**: until the unlock, the progress chip is
 the only sign of it. Once unlocked, the map switch (`MapSwitch.tsx`) appears at the top of the map,

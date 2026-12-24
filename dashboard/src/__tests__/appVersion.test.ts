@@ -13,6 +13,16 @@ import { dirname, resolve } from 'node:path';
  * a request its cartridge never answered.
  * 2.2.2 (2026-12-21): the scouts research the one-line outcome before ANY question is asked, the goal's
  * outcome shows with the vision of every project that serves it, and no cartridge is picked for the room.
+ * 2.2.3 (2026-12-21): a promotion takes an epic on time, QA passed and one tester on every feature; testers
+ * get an epic whole, on a page organised by epic; the owner sees sign-off; the Release stage explores how
+ * the project ships and offers the ways as buttons; Measure counts the four numbers and looks back per release.
+ * 2.2.4 (2026-12-22): the promise (who gets what) is asked at every level and carried down; the tester preview
+ * servers of an unfinished epic are held; the Testers section folds by epic with a state pill per feature; every
+ * feature on the build list carries its epic and how close it is.
+ * 2.2.5 (2026-12-22): the Testers step of a project counts the features of the epics out with testers, and
+ * Prove no longer counts them: each feature is counted at one step.
+ * 2.2.6 (2026-12-24): the delivery score (days per accepted epic, over its first-time share) on every epic
+ * card and in a line above them, with a baseline and a CSV; an epic can be run at Lightspeed.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
@@ -35,6 +45,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.2.2');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.2.6');
   });
 });

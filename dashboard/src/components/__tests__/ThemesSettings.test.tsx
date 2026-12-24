@@ -9,7 +9,7 @@ import { urlFor } from '../AssetBrowser';
 import { assetsFor, groupsOf } from '../../lib/themeCatalog';
 
 const MINE = { id: 'abc12345', name: 'Harbour Night', base: 'scifi', createdAt: 'x', updatedAt: 'x', overrides: { '/world/terrain.jpg': { file: 'f.jpg', bytes: 10, at: '2026-11-23T10:00:00Z' } } };
-const LIST = (active = 'scifi'): ThemesList => ({ active, activeBase: 'scifi', builtIn: [{ id: 'scifi', name: 'Neon Outpost', blurb: 'The drawn sci-fi outpost NeonCore ships with.' }, { id: 'fantasy', name: 'Guild Village', blurb: 'The drawn fantasy village.' }], custom: [MINE] } as ThemesList);
+const LIST = (active = 'scifi'): ThemesList => ({ active, activeBase: 'scifi', builtIn: [{ id: 'scifi', name: 'Neon Outpost', blurb: 'The drawn sci-fi outpost NeonCore ships with.' }], custom: [MINE] } as ThemesList);
 beforeEach(() => { for (const f of Object.values(calls)) f.mockReset(); calls.getThemes.mockResolvedValue(LIST()); for (const k of ['createTheme', 'renameTheme', 'setActiveTheme', 'setThemeAsset', 'revertThemeAsset', 'deleteTheme'] as const) calls[k].mockResolvedValue({}); });
 afterEach(cleanup);
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-theme-card="${id}"]`)!;
@@ -18,14 +18,13 @@ const mount = async (props: Parameters<typeof ThemesSettings>[0] = {}) => { rend
 describe('Settings → Themes', () => {
   it('every theme a card: built in or yours, which is in use for everyone, and what it offers', async () => {
     await mount();
-    expect([...document.querySelectorAll('[data-theme-card]')].map((c) => c.getAttribute('data-theme-card'))).toEqual(['scifi', 'fantasy', 'abc12345']);
+    expect([...document.querySelectorAll('[data-theme-card]')].map((c) => c.getAttribute('data-theme-card'))).toEqual(['scifi', 'abc12345']);
     expect(card('scifi').querySelector('[data-badge="built-in"]')).not.toBeNull();
     expect(card('scifi').querySelector('[data-badge="in-use"]')!.textContent).toBe('In use for everyone');
     expect(card('abc12345').querySelector('[data-badge="built-in"]')).toBeNull();
     expect(card('abc12345').textContent).toContain('Based on Neon Outpost · 1 picture or sound replaced');
     const buttons = (id: string) => [...card(id).querySelectorAll('button')].map((b) => b.textContent);
     expect(buttons('scifi')).toEqual(['Browse its assets', 'Duplicate']);
-    expect(buttons('fantasy')).toEqual(['Browse its assets', 'Duplicate', 'Use for everyone']);
     expect(buttons('abc12345')).toEqual(['Edit its pictures and sounds', 'Duplicate', 'Use for everyone', 'Rename', 'Delete']);
     // Its preview shows its own map: the replaced one.
     expect(card('abc12345').querySelector('[data-theme-map]')!.getAttribute('src')).toBe(urlFor(MINE as never, '/world/terrain.jpg', 'scifi'));
@@ -34,11 +33,11 @@ describe('Settings → Themes', () => {
   it('Duplicate asks for a name, then creates it from that theme; Rename renames; Use for everyone switches and reloads; Delete asks first', async () => {
     const reload = vi.fn();
     await mount({ reload });
-    fireEvent.click(card('fantasy').querySelector('[data-theme-duplicate]')!);
-    expect((screen.getByLabelText('Name of the new theme') as HTMLInputElement).value).toBe('Guild Village copy');
+    fireEvent.click(card('scifi').querySelector('[data-theme-duplicate]')!);
+    expect((screen.getByLabelText('Name of the new theme') as HTMLInputElement).value).toBe('Neon Outpost copy');
     fireEvent.change(screen.getByLabelText('Name of the new theme'), { target: { value: 'Elfwood' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    await waitFor(() => expect(calls.createTheme).toHaveBeenCalledWith({ name: 'Elfwood', from: 'fantasy' }));
+    await waitFor(() => expect(calls.createTheme).toHaveBeenCalledWith({ name: 'Elfwood', from: 'scifi' }));
     fireEvent.click(card('abc12345').querySelector('[data-theme-rename]')!);
     fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'Harbour Dawn' } });
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));

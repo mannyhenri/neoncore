@@ -28,6 +28,7 @@ import db from '../db.js';
 import { autonomyBriefLine } from './goal-pm.js';
 import { agentIdsForRepo } from './resolve-agent.js';
 import { objectiveBlockForFeature } from './objective-link.js';
+import { promiseChain, promiseBlock } from './promise.js';
 
 /**
  * Capped because the brief competes for context with the memory block and the work standard,
@@ -158,7 +159,8 @@ export function buildGoalBrief(goalId: string): string {
   // The goal the executives agreed on, and its measure (lib/objectives.ts): it goes FIRST and is never
   // the part that is cut, so every task knows which number its work is meant to move. A feature whose
   // epic does not serve the goal is told nothing.
-  const serves = objectiveBlockForFeature(goalId);
+  // The promises it keeps, goal to feature (lib/promise.ts), ride the same way: first, and never cut.
+  const serves = [objectiveBlockForFeature(goalId), promiseBlock(promiseChain({ featureId: goalId }))].filter(Boolean).join('\n');
   const room = GOAL_BRIEF_MAX_CHARS - (serves ? serves.length + 1 : 0);
   const brief = `[NeonCore goal — the work you are doing belongs to this]\n${sections.join('\n')}`;
   const cut = brief.length > room ? `${brief.slice(0, room - 1)}…` : brief;

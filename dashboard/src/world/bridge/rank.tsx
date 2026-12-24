@@ -1,11 +1,11 @@
 /**
- * THE CAPTAIN'S RANK. A project's captain is promoted each time a goal the project serves is reached:
- * its measure got to its target, by a check-in (server lib/project-rewards.ts RANKS, rankFor). Epics
- * earn medals, not rank:
+ * THE CAPTAIN'S RANK. A project's captain is promoted each time an epic is delivered on or before its
+ * date, with its QA passed and one tester signing off every feature in it (server
+ * lib/project-rewards.ts RANKS, epicPromotions). Goals reached and epics merely on time earn medals:
  *
  *   Captain → General → Commander → Admiral → President
  *
- * The rank is counted by the server from the goals' own records; nothing here awards one. This
+ * The rank is counted by the server from the epics' own records; nothing here awards one. This
  * file is how a rank LOOKS: the plate under the captain (stars and the title), and the costume.
  *
  * THE COSTUME: a captain sheet per rank, the same man and the same six cycles as his own
@@ -112,11 +112,16 @@ export function useProjectRank(projectId: string | null | undefined): ProjectRan
 
 /** What a rank's plate says when you point at it. */
 export function rankLine(rank: ProjectRank, name: string): string {
-  const n = rank.goals ?? 0;
-  const earned = n === 0 ? 'No goal reached yet' : `${n} ${n === 1 ? 'goal' : 'goals'} reached`;
-  const next = rank.next ? `Next: ${rank.next.title}, at ${rank.next.at} ${rank.next.at === 1 ? 'goal' : 'goals'} reached.` : 'The highest rank.';
-  return `${name}: ${rank.title}. ${earned}. ${next}`;
+  const n = rank.epics ?? 0;
+  const earned = n === 0 ? 'No epic has earned a promotion yet' : `${n} ${n === 1 ? 'epic' : 'epics'} earned a promotion`;
+  const next = rank.next ? `Next: ${rank.next.title}, at ${rank.next.at} ${rank.next.at === 1 ? 'epic' : 'epics'} delivered on time, through QA, and signed off by one tester on every feature.` : 'The highest rank.';
+  const c = rank.next ? rank.closest : null;
+  const nearest = c ? ` Nearest: "${c.name}" — ${c.missing.join('; ')}.` : '';
+  return `${name}: ${rank.title}. ${earned}. ${next}${nearest}`;
 }
+
+/** What a promotion takes, in one sentence. */
+export const RANK_RULE = 'A promotion is earned by an epic delivered on or before its date, with its QA passed, and one tester signing off every feature in it.';
 
 /** The plate under the captain: one star per rank reached, and the title. */
 export function RankPlate({ rank, name, compact = false }: { rank: ProjectRank; name: string; compact?: boolean }) {

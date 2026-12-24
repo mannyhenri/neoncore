@@ -131,7 +131,7 @@ test('A: a criterion keeps what was said about the screen — 9 shapes; a comman
 // ── B: what a scoper may submit ──────────────────────────────────────────────────────────
 
 test('B: scoping must say, per criterion a browser could see, whether it is on screen — and an on-screen one needs what the person sees (2 × 4, + command)', () => {
-  const BRIEF = { summary: 's' };
+  const BRIEF = { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 's' };
   const scope = (criteria: unknown[]) => normalizeScopeResult({ status: 'complete', size: 'large', brief: BRIEF, criteria });
   const wrong: string[] = [];
   for (const verify of ['test', 'checklist'] as const) {

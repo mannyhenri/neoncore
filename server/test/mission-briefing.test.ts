@@ -31,7 +31,7 @@ function project(repo = ''): string {
               VALUES (?,NULL,?,'A product idea','${repo}','#fff',?,?)`).run(id, `Product ${n}`, ISO, ISO);
   return id;
 }
-const VISION = '# Ledgerly — Vision\n\n## Problem\nFreelancers lose track of who owes them.\n\n## Users\nFreelancers.\n\n## Scope (first release)\nInvoices, reminders.\n\n## Non-goals\nPayroll.\n\n## Success metrics\n50% fewer late payments.';
+const VISION = '# Ledgerly — Vision\n\n## The promise\nA freelancer gets paid on time without chasing anyone.\n\n## Problem\nFreelancers lose track of who owes them.\n\n## Users\nFreelancers.\n\n## Scope (first release)\nInvoices, reminders.\n\n## Non-goals\nPayroll.\n\n## Success metrics\n50% fewer late payments.';
 const last = () => sent[sent.length - 1].prompt;
 
 test('the interview: a brand-new product, the five topics, rounds of questions with suggested answers', () => {

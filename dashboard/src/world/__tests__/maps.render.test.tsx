@@ -1,7 +1,7 @@
 /**
  * TRAVELLING BETWEEN MAPS. The scene opens on the theme's home map. A map still to earn is not
  * shown at all; once unlocked it appears in the map switch, is travelled to and remembered.
- * Whatever map is on screen, the same crew is on it, and the isles hold six projects in one sector.
+ * Whatever map is on screen, the same crew is on it, and the ruin holds six projects in one sector.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
@@ -17,7 +17,7 @@ vi.mock('../../lib/api', async (orig) => ({ api: { ...((await orig()) as { api: 
 
 import { WorldScene } from '../WorldScene';
 import { MAPS_BY_THEME, MAP_KEY } from '../theme';
-import { AMBIENT_GROUND } from '../ambient.generated';
+import { MAP_AMBIENT } from '../mapAmbient.generated';
 
 const MAPS = MAPS_BY_THEME.scifi;            // no stored theme in a test: the base theme
 const HOME = MAPS[0];
@@ -36,11 +36,14 @@ const crewFor = (n: number) => Array.from({ length: n }, (_, i) => agent({ id: `
 const scene = (n: number) => <WorldScene agents={crewFor(n)} activitiesByAgent={{}} pendingPermissions={[]} stuckAlerts={[]} {...handlers} />;
 const onMap = () => screen.queryAllByRole('button', { name: /^Crew member / }).filter((b) => b.closest('.world-member')).map((b) => /^Crew member (\S+)/.exec(b.getAttribute('aria-label') ?? b.textContent ?? '')![1]).sort();
 const terrain = () => document.querySelector<HTMLImageElement>('[data-world-stage] > img')!.getAttribute('src');
-const tab = (id: string) => document.querySelector<HTMLElement>(`[data-map="${id}"]`)!;
+/** The maps in the switch, its list opened. */
+const listed = () => { const chip = document.querySelector('[data-map-menu]'); if (chip?.getAttribute('aria-expanded') === 'false') fireEvent.click(chip); return [...document.querySelectorAll<HTMLElement>('[data-map]')]; };
+const tab = (id: string) => listed().find((b) => b.getAttribute('data-map') === id) ?? null;
 const signs = () => [...document.querySelectorAll<HTMLElement>('[data-zone-label]')].map((s) => s.textContent ?? '').filter((t) => /Project \d/.test(t));
-/** The moving water drawn over the terrain (not a structure's own animation, which goes wherever the structure does). */
-const water = () => Object.keys(AMBIENT_GROUND).filter((id) => document.querySelector(`[data-ambient="${id}"]`) !== null);
-const unlockedMap = { id: 'frontier', name: 'The new frontier', requirements: [], met: 6, total: 6, unlocked: true, unlockedAt: '2026-11-22T12:00:00Z' };
+/** What moves on the terrain itself, by its file (not a structure's own animation). */
+const moving = () => [...document.querySelectorAll<HTMLElement>('[data-ambient]:not([data-structure])')].map((e) => /url\("?([^")]+)/.exec(e.querySelector<HTMLElement>('.world-strip')!.style.backgroundImage)![1]).sort();
+const drawnFor = (plate: string) => Object.values(MAP_AMBIENT[plate] ?? {}).map((a) => a.src).sort();
+const progress = (id: string, unlocked: boolean) => ({ id, name: id, requirements: [], met: unlocked ? 1 : 0, total: 1, unlocked, unlockedAt: unlocked ? '2026-11-22T12:00:00Z' : null });
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => { cleanup(); extras.projects = []; earned.maps = []; });
@@ -48,15 +51,14 @@ afterEach(() => { cleanup(); extras.projects = []; earned.maps = []; });
 describe('travelling between maps', () => {
   it('locked: opens on the home map with NO map switch — the maps still to earn are not shown, only the progress chip towards them', async () => {
     extras.projects = [project(0), project(1)];
-    earned.maps = [{ ...unlockedMap, met: 4, unlocked: false, unlockedAt: null }];
+    earned.maps = EXTRA.map((m) => progress(m.requires!, false));
     render(scene(2));
     expect(terrain()).toBe(HOME.plate.src);
-    await waitFor(() => expect(document.querySelector('[data-new-map="frontier"]')).not.toBeNull());
-    expect(document.querySelectorAll('[data-map]')).toHaveLength(0);
+    // Three are still to earn: only the next one has a chip.
+    await waitFor(() => expect([...document.querySelectorAll('[data-new-map]')].map((e) => e.getAttribute('data-new-map'))).toEqual([EXTRA[0].requires]));
+    expect(listed()).toHaveLength(0);
     for (const m of EXTRA) expect(document.body.textContent, m.id).not.toContain(m.name);
-    // The water moves on the home map only: its frames are cut from that map's own art.
-    expect(Object.keys(AMBIENT_GROUND).length).toBeGreaterThan(0);
-    expect(water()).toEqual(Object.keys(AMBIENT_GROUND));
+    expect(moving()).toEqual(drawnFor(HOME.plate.id));
   });
 
   it.each(EXTRA.map((m) => ({ name: m.id, map: m })))('$name, LOCKED: not on screen at all, and a remembered visit there opens the home map instead', ({ map }) => {
@@ -64,24 +66,28 @@ describe('travelling between maps', () => {
     window.localStorage.setItem(MAP_KEY, map.id);
     render(scene(2));
     expect(terrain()).toBe(HOME.plate.src);
-    expect(document.querySelector(`[data-map="${map.id}"]`)).toBeNull();
+    expect(tab(map.id)).toBeNull();
     expect(document.body.textContent).not.toContain(map.name);
     expect(onMap()).toEqual(['a0', 'a1']);
   });
 
   it.each(EXTRA.map((m) => ({ name: m.id, map: m })))('$name, UNLOCKED: travelling there moves the crew for good — no preview, remembered, and the world opens there next time', async ({ map }) => {
     extras.projects = Array.from({ length: 6 }, (_, i) => project(i));
-    earned.maps = [unlockedMap];
+    earned.maps = EXTRA.map((m) => progress(m.requires!, true));
     render(scene(6));
     await waitFor(() => expect(tab(map.id)).not.toBeNull());
-    expect([...document.querySelectorAll('[data-map]')].map((b) => b.getAttribute('data-map'))).toEqual(MAPS.map((m) => m.id));
-    fireEvent.click(tab(map.id));
+    expect(listed().map((b) => b.getAttribute('data-map'))).toEqual(MAPS.map((m) => m.id));
+    fireEvent.click(tab(map.id)!);
     expect(terrain()).toBe(map.plate.src);
-    expect(tab(map.id).querySelector('[data-map-says]')!.textContent).toBe('You are here');
+    // Every map has moving water and light of its own, cut from its own art; nothing is left to earn, so no chip.
+    expect(drawnFor(map.plate.id).length).toBeGreaterThanOrEqual(2);
+    expect(moving()).toEqual(drawnFor(map.plate.id));
+    expect(document.querySelector('[data-new-map]')).toBeNull();
+    expect(tab(map.id)!.querySelector('[data-map-says]')!.textContent).toBe('You are here');
     expect(window.localStorage.getItem(MAP_KEY)).toBe(map.id);
-    // Six projects: the isles hold them all in one sector; the interior has four pods, so a second sector.
+    // Six projects: the ruin holds them all in one sector; the others have four pods, so a second sector.
     const sectorTabs = document.querySelectorAll('[data-sector]').length;
-    if (map.kind === 'isles') {
+    if (map.id === 'ruin') {
       expect(sectorTabs).toBe(0);
       expect(signs()).toHaveLength(6);
       expect(onMap()).toEqual(['a0', 'a1', 'a2', 'a3', 'a4', 'a5']);
@@ -93,8 +99,23 @@ describe('travelling between maps', () => {
     render(scene(6));
     await waitFor(() => expect(terrain()).toBe(map.plate.src));
     // And home again is one click, remembered too.
-    fireEvent.click(tab(HOME.id));
+    fireEvent.click(tab(HOME.id)!);
     expect(terrain()).toBe(HOME.plate.src);
     expect(window.localStorage.getItem(MAP_KEY)).toBe(HOME.id);
+  });
+
+  it('the maps open one at a time: with the first earned, it can be travelled to and the chip is about the second', async () => {
+    extras.projects = [project(0)];
+    earned.maps = EXTRA.map((m, i) => progress(m.requires!, i === 0));
+    render(scene(1));
+    await waitFor(() => expect(listed().map((b) => b.getAttribute('data-map'))).toEqual([HOME.id, EXTRA[0].id]));
+    expect([...document.querySelectorAll('[data-new-map]')].map((e) => e.getAttribute('data-new-map'))).toEqual([EXTRA[1].requires]);
+  });
+
+  it.each(MAPS.map((m) => ({ name: m.id, map: m })))('$name: what is painted in the terrain is not drawn a second time; everything else is', ({ map }) => {
+    render(<WorldScene agents={[]} activitiesByAgent={{}} pendingPermissions={[]} stuckAlerts={[]} {...handlers} plate={map.plate} />);
+    const drawn = [...document.querySelectorAll('[data-structure]')].map((e) => e.getAttribute('data-structure')).sort();
+    expect(drawn).toEqual(map.plate.structures.filter((s) => !s.painted && !s.when).map((s) => s.id).sort());
+    expect(map.plate.structures.filter((s) => s.building && !s.painted)).toEqual([]);
   });
 });

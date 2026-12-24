@@ -100,6 +100,9 @@ export function ensureLinks(): void {
   for (const [table, column, type] of [
     ['projects', 'objective_id', "TEXT NOT NULL DEFAULT ''"],
     ['projects', 'objective_scope', "TEXT NOT NULL DEFAULT 'all'"],
+    // THE PROMISE (lib/promise.ts): who gets what, in their words — the goal's, and the product's.
+    ['projects', 'promise', "TEXT NOT NULL DEFAULT ''"],
+    ['objectives', 'promise', "TEXT NOT NULL DEFAULT ''"],
     ['epics', 'objective_id', "TEXT NOT NULL DEFAULT ''"],
   ] as const) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -116,7 +119,7 @@ export const fmt = (n: number | null, unit = '') => (n === null ? '?' : `${Numbe
 
 function objRow(r: Record<string, unknown>): Objective {
   return {
-    id: r.id as string, name: r.name as string, why: r.why as string, measure: r.measure as string, unit: r.unit as string,
+    id: r.id as string, name: r.name as string, why: r.why as string, promise: (r.promise as string) || '', measure: r.measure as string, unit: r.unit as string,
     startValue: r.start_value as number | null, targetValue: r.target_value as number | null, currentValue: r.current_value as number | null,
     targetDate: r.target_date as string, owner: r.owner as string, status: r.status as ObjectiveStatus, doc: r.doc as string,
     recommendations: parse<Recommendation[]>(r.recommendations, []), measureCommand: r.measure_command as string,
@@ -234,14 +237,25 @@ export function checkinsOf(objectiveId: string): CheckIn[] {
   return (db.prepare('SELECT * FROM objective_checkins WHERE objective_id = ? ORDER BY rowid').all(objectiveId) as Record<string, unknown>[])
     .map((r) => ({ id: r.id as string, objectiveId: r.objective_id as string, value: r.value as number, note: r.note as string, source: r.source as CheckIn['source'], release: r.release as string, at: r.at as string }));
 }
-/** The newest release of any project that serves the goal. */
-export function lastRelease(objectiveId: string): { release: string; at: string; project: string } | null {
-  const r = db.prepare(`
-    SELECT c.release AS release, MAX(COALESCE(c.released_at, c.created_at)) AS at, p.name AS project
+/**
+ * The newest release that carried work for the goal: a release of a project that serves it, with at
+ * least one changelog entry tied to a feature that serves it. A release of other work (an epic marked
+ * no goal, entries tied to no feature) asks nothing of the goal.
+ */
+export function lastRelease(objectiveId: string): { release: string; at: string; project: string; projectId: string } | null {
+  const rows = db.prepare(`
+    SELECT c.project_id AS projectId, c.release AS release, MAX(COALESCE(c.released_at, c.created_at)) AS at, p.name AS project,
+           GROUP_CONCAT(c.goal_id, char(10)) AS features
       FROM project_changelog c JOIN projects p ON p.id = c.project_id
-     WHERE p.objective_id = ? AND c.release != ''
-     GROUP BY c.project_id, c.release ORDER BY at DESC LIMIT 1`).get(objectiveId) as { release: string; at: string; project: string } | undefined;
-  return r ?? null;
+     WHERE p.objective_id = ? AND c.release != '' AND c.goal_id != ''
+     GROUP BY c.project_id, c.release ORDER BY at DESC`).all(objectiveId) as { projectId: string; release: string; at: string; project: string; features: string }[];
+  const serving = new Map<string, Record<string, boolean>>();
+  for (const r of rows) {
+    if (!serving.has(r.projectId)) serving.set(r.projectId, servingOf(r.projectId).features);
+    const serves = serving.get(r.projectId)!;
+    if (r.features.split('\n').some((id) => serves[id])) return { release: r.release, at: r.at, project: r.project, projectId: r.projectId };
+  }
+  return null;
 }
 /** Toward the target, level, or away: the newest check-in against the value before it. 'unknown' with no check-in. */
 export function movingOf(o: Objective, checkins: CheckIn[]): Moving {
@@ -283,7 +297,7 @@ export function objectiveNeedsYou(): ObjectiveNeed[] {
   return out;
 }
 
-/** The goals a project has served that a check-in says are reached: the "Goals reached" medal, and the captain's rank. */
+/** The goals a project has served that a check-in says are reached: the "Goals reached" medal (not rank: that is earned by epics). */
 export function objectivesReachedForProject(projectId: string): number {
   return (db.prepare(`SELECT COUNT(*) AS n FROM objective_service s JOIN objectives o ON o.id = s.objective_id WHERE s.project_id = ? AND o.status = 'reached'`).get(projectId) as { n: number }).n;
 }

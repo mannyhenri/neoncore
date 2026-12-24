@@ -82,7 +82,7 @@ const COMPETITION = {
   recommendation: 'Lead with the calendar.',
 };
 const BODY = { market: MARKET, competition: COMPETITION } as const;
-const SHEET = { name: 'Agencies ship weekly', why: 'Fixes take a month.', measure: 'Agencies shipping weekly', unit: 'agencies', startValue: 2, targetValue: 30, targetDate: '2027-06-30', owner: 'Manny', doc: '# Agencies ship weekly\n\n## Why now\n\nCustomers leave.\n\n## Risks\n\n- Bundling by platform vendors' };
+const SHEET = { name: 'Agencies ship weekly', why: 'Fixes take a month.', promise: 'A customer gets the fix the week they ask for it',  measure: 'Agencies shipping weekly', unit: 'agencies', startValue: 2, targetValue: 30, targetDate: '2027-06-30', owner: 'Manny', doc: '# Agencies ship weekly\n\n## Why now\n\nCustomers leave.\n\n## Risks\n\n- Bundling by platform vendors' };
 const OUTCOME_Q = { id: 'o1', topic: 'outcome', text: 'Who is this for: agencies, or every small team?', why: 'It decides the market we read', suggested: 'Agencies of 5 to 20 people' };
 
 const N1 = { id: 'n1', topic: 'non-goals', text: 'Is hosting in or out?', why: 'Scope', suggested: 'Out' };

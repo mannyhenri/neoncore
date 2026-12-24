@@ -36,14 +36,14 @@ const refused = (fn: () => unknown, what: RegExp) => assert.throws(fn, (e: unkno
 
 test('the built-in themes are listed, the base one in use by default; a duplicate starts with nothing replaced', () => {
   const l = listThemes();
-  assert.deepEqual(l.builtIn.map((t) => t.id), ['scifi', 'fantasy']);
+  assert.deepEqual(l.builtIn.map((t) => t.id), ['scifi']);
   assert.equal(BUILT_IN_THEMES[0].name, 'Neon Outpost');
   assert.equal(l.active, 'scifi');
   assert.deepEqual(l.custom, []);
   const t = createTheme({ name: '  Harbour  Night ', from: 'scifi' });
   assert.deepEqual([t.name, t.base, Object.keys(t.overrides).length], ['Harbour Night', 'scifi', 0]);
-  const f = createTheme({ name: 'Elfwood', from: 'fantasy' });
-  assert.equal(f.base, 'fantasy');
+  createTheme({ name: 'Elfwood', from: 'scifi' });
+  refused(() => createTheme({ name: 'X', from: 'fantasy' }), /no theme/);
   refused(() => createTheme({ name: '', from: 'scifi' }), /needs a name/);
   refused(() => createTheme({ name: 'X', from: 'nowhere' }), /no theme/);
   assert.deepEqual(listThemes().custom.map((x) => x.name).sort(), ['Elfwood', 'Harbour Night']);
@@ -122,7 +122,7 @@ test('rename and delete: a name is needed; a built-in theme cannot be renamed or
   const t = createTheme({ name: 'Temp', from: 'scifi' });
   assert.equal(renameTheme(t.id, 'Temp 2').name, 'Temp 2');
   refused(() => renameTheme(t.id, '   '), /needs a name/);
-  refused(() => renameTheme('fantasy', 'X'), /built-in theme/);
+  refused(() => renameTheme('scifi', 'X'), /built-in theme/);
   refused(() => deleteTheme('scifi'), /built-in theme/);
   deleteTheme(t.id);
   assert.ok(!listThemes().custom.some((c) => c.id === t.id));

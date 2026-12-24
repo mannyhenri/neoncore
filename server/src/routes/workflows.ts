@@ -19,7 +19,7 @@ import { countsOwed } from '../lib/coverage-loop.js';
 import { libelleContexte } from '../lib/context-label.js';
 import { agentIdForRepoAndType } from '../lib/resolve-agent.js';
 import { recoverStep } from '../lib/recovery.js';
-import { completeStepFromSignal, recordPanelResult, advanceWorkflowsSoon, stepInstructionsText, continueCoverageWork, acceptCoverage, holdStepBlocked, continueBlocked, blockedRunOf, rerunSuite, runSuiteOnBase } from '../lib/workflow-executor-v2.js';
+import { completeStepFromSignal, recordPanelResult, advanceWorkflowsSoon, stepInstructionsText, continueCoverageWork, acceptCoverage, holdStepBlocked, continueBlocked, reportableWhileBlocked, resumeBlockedForReport, blockedRunOf, rerunSuite, runSuiteOnBase } from '../lib/workflow-executor-v2.js';
 import { emitRunFinished } from '../lib/run-events.js';
 import { recordJournal } from '../lib/workflow-journal.js';
 import { materializeForRepos, parseAttachmentsInput } from '../lib/attachments.js';
@@ -1632,7 +1632,11 @@ router.post('/webhook/:stepId/complete', (req, res) => {
   if (!row) return res.status(404).json({ error: 'Step not found' });
 
   const step = normalizeStep(row);
-  if (step.status !== 'running') {
+  // A step held blocked is stored as completed, and its agent may still report: the person
+  // answered in the cartridge's chat rather than on the dashboard, and the work went on. Refusing
+  // that report ("not running") left a finished, committed build unknown to its run.
+  const wasHeld = step.status === 'completed' && reportableWhileBlocked(step.id);
+  if (step.status !== 'running' && !wasHeld) {
     return res.status(400).json({ error: `Step is not running (current status: ${step.status})` });
   }
 
@@ -1642,6 +1646,7 @@ router.post('/webhook/:stepId/complete', (req, res) => {
   if (blocked !== undefined) {
     const ask = typeof blocked === 'string' ? blocked.trim() : '';
     if (!ask) return res.status(400).json({ error: '`blocked` must say what the person must do (or omit it to report done)' });
+    if (wasHeld) resumeBlockedForReport(step.id);
     if (!holdStepBlocked(step.id, ask, typeof result === 'string' ? result : '', (row.dispatch_agent_id as string) || step.executorId)) {
       return res.status(409).json({ error: 'Step could not be held (no longer running)' });
     }
@@ -1711,6 +1716,7 @@ router.post('/webhook/:stepId/complete', (req, res) => {
     return res.status(400).json({ error: owed.reason });
   }
 
+  if (wasHeld) resumeBlockedForReport(step.id);
   if (!completeStepFromSignal(step.id, finalResult)) {
     return res.status(409).json({ error: 'Step could not be completed (no longer running)' });
   }
@@ -1738,6 +1744,7 @@ router.post('/webhook/:stepId/panel/:agentId/complete', (req, res) => {
     if (!ask) return res.status(400).json({ error: '`blocked` must say what the person must do (or omit it to report done)' });
     const row = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(req.params.stepId) as Record<string, unknown> | undefined;
     const panel = row ? ((normalizeStep(row).executorConfig.panelAgentIds as string[]) || []) : [];
+    if (row && row.executor_type === 'deliberation' && panel.includes(req.params.agentId)) resumeBlockedForReport(req.params.stepId);
     if (!row || row.executor_type !== 'deliberation' || !panel.includes(req.params.agentId)
       || !holdStepBlocked(req.params.stepId, ask, typeof result === 'string' ? result : '', req.params.agentId)) {
       return res.status(400).json({ error: 'Not an active deliberation step awaiting this panel member' });
@@ -1746,6 +1753,12 @@ router.post('/webhook/:stepId/panel/:agentId/complete', (req, res) => {
     return res.json(normalizeStep(db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(req.params.stepId) as Record<string, unknown>));
   }
 
+  // A panel held blocked whose member reports after all (unblocked in its own chat): see /complete.
+  const held = db.prepare('SELECT * FROM workflow_steps WHERE id = ?').get(req.params.stepId) as Record<string, unknown> | undefined;
+  if (held && held.executor_type === 'deliberation'
+    && ((normalizeStep(held).executorConfig.panelAgentIds as string[]) || []).includes(req.params.agentId)) {
+    resumeBlockedForReport(req.params.stepId);
+  }
   const accepted = recordPanelResult(
     req.params.stepId,
     req.params.agentId,

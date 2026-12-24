@@ -86,7 +86,9 @@ test('tester page: the 7 things asked for', async (t) => {
 
   await t.test('3 · no build selection', () => {
     assert.doesNotMatch(text(), /Which build/);
-    assert.equal(doc.querySelectorAll('select').length, 0);
+    // 2.2.3: the one select there is asks which FEATURE the feedback is about — never which build.
+    assert.equal(doc.querySelectorAll('select:not(#about)').length, 0);
+    assert.doesNotMatch($('#about')!.textContent!, /build|version/i);
   });
 
   await t.test('4 · it is called "Feedback/Bug Form"', () => {

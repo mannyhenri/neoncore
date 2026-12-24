@@ -104,6 +104,19 @@ describe('Previews', () => {
     expect(screen.getAllByTestId('preview').map((el) => el.closest('details')?.getAttribute('data-testid') ?? '')).toEqual(['', '', 'previews-stopped']);
   });
 
+  // 2.2.4: a feature of an unfinished epic has no preview of its own. SCOPE: 2 stopped previews (held / not held).
+  it('a preview stopped because its epic is not finished says so, and cannot be started by hand', () => {
+    const why = 'Testers get the epic "1.3 Dungeon" whole, once every feature in it is done — this feature has no preview of its own until then.';
+    const v = view([preview({ id: 'h', featureName: 'Held one', featureGoalId: 'gh', status: 'stopped', error: why }), preview({ id: 'c', featureName: 'Old one', featureGoalId: 'gc', status: 'stopped' })]);
+    (v as unknown as { epicHolds: unknown[] }).epicHolds = [{ id: 'E', name: '1.3 Dungeon', features: [{ id: 'gh', name: 'Held one', ready: true }] }];
+    show(v);
+    const [held, old] = screen.getAllByTestId('preview');
+    expect(within(held).getByTestId('preview-held').textContent).toBe(why);
+    expect(within(held).queryByRole('button', { name: 'Start again' })).toBeNull();
+    expect(within(old).queryByTestId('preview-held')).toBeNull();
+    expect(within(old).getByRole('button', { name: 'Start again' })).toBeTruthy();
+  });
+
   it('the recipe and the other forms are folded away once the start command is set — and open while it is not', () => {
     const { unmount } = show(view([]));
     const settings = screen.getByTestId('preview-settings');

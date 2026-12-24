@@ -7,9 +7,9 @@ import { MAPS_BY_THEME, PLATE_BY_THEME, THEMES, resolveMap } from '../theme';
 import { planSectors, sectorSize } from '../zones';
 
 /**
- * THE NEW MAPS. Set-based over every theme and every map of it: each theme has its home map and
- * two more (an interior, and the isles with six pods); every one is a real plate the other plate
- * tests check; the extra ones are locked behind the outfit's unlock.
+ * THE MAPS. Set-based over every map: each is a place of its own (its own terrain and its own
+ * arrangement), a real plate the other plate tests check, and all but the home map are locked
+ * behind an unlock of their own.
  */
 const ALL = THEMES.flatMap((theme) => MAPS_BY_THEME[theme].map((map) => ({ name: `${theme}/${map.id}`, theme, map })));
 const pods = (plate: (typeof PLATES)[number]) => plate.districts.filter((d) => d.x !== undefined).map((d) => d.id);
@@ -50,23 +50,33 @@ describe('the maps of each theme', () => {
     expect(left).toEqual([]);
   });
 
-  it('every theme has three maps: its home, an interior, and the isles', () => {
-    expect(ALL).toHaveLength(6);
+  it('four maps: the home map is always open, each other one has an unlock of its own', () => {
+    expect(ALL.map((a) => a.map.id)).toEqual(['base', 'city', 'ruin', 'ice']);
     for (const theme of THEMES) {
       const maps = MAPS_BY_THEME[theme];
-      expect(maps.map((m) => m.kind), theme).toEqual(['home', 'interior', 'isles']);
       expect(maps[0].plate, theme).toBe(PLATE_BY_THEME[theme]);
       expect(maps[0].requires, `${theme}: the home map is always open`).toBeUndefined();
-      for (const m of maps.slice(1)) expect(m.requires, `${theme}/${m.id}`).toBe('frontier');
+      const keys = maps.slice(1).map((m) => m.requires);
+      expect(keys.every(Boolean)).toBe(true);
+      expect(new Set(keys).size, 'one unlock per map').toBe(keys.length);
     }
-    expect(new Set(ALL.map((a) => a.map.id)).size, 'map ids are unique').toBe(6);
-    expect(new Set(ALL.map((a) => a.map.plate.src)).size, 'every map has its own terrain').toBe(6);
+    expect(new Set(ALL.map((a) => a.map.plate.src)).size, 'every map has its own terrain').toBe(ALL.length);
     expect([...ALL.map((a) => a.map.plate.id)].sort()).toEqual([...PLATES.map((p) => p.id)].sort());
+  });
+
+  it('no two maps share a layout: their pods, landing field and meeting place are somewhere else', () => {
+    // The owner, 24 Dec 2026: "I just would like to see different designs instead of always the same boring four corners map."
+    const at = (p: (typeof PLATES)[number]) => [...p.districts.filter((d) => d.x !== undefined).map((d) => [d.x!, d.y!] as const), ...p.structures.filter((s) => ['pad-north', 'holo-table'].includes(s.id)).map((s) => [s.x, s.y] as const)];
+    for (const a of PLATES) for (const b of PLATES) {
+      if (a.id >= b.id) continue;
+      const far = at(a).map(([x, y]) => Math.min(...at(b).map(([u, v]) => Math.hypot((x - u) * 1344, (y - v) * 752))));
+      expect(far.filter((d) => d > 40).length, `${a.id} and ${b.id} have the same arrangement`).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it.each(ALL)('$name: the right number of pods, each with a building, two spots and its props', ({ map }) => {
     const mine = pods(map.plate);
-    expect(mine).toHaveLength(map.kind === 'isles' ? 6 : 4);
+    expect(mine).toHaveLength(map.id === 'ruin' ? 6 : 4);
     expect(sectorSize(map.plate)).toBe(mine.length);
     for (const d of mine) {
       expect(map.plate.structures.filter((s) => s.building && s.district === d).length, `${d} buildings`).toBeGreaterThanOrEqual(1);
@@ -83,25 +93,38 @@ describe('the maps of each theme', () => {
     }
   });
 
-  it('six projects fit one sector of the isles; the other maps start a second sector at five', () => {
+  it.each(ALL)('$name: the first two agents of a two-building pod stand far enough apart that their name cards do not touch', ({ map }) => {
+    const card = 147;   // a card's width in map pixels, on a 1600-wide window
+    const near: string[] = [];
+    for (const d of ['nw', 'sw', 'se']) {
+      const first = [...new Map(map.plate.sites.filter((s) => s.district === d).map((s) => [s.at, s] as const).reverse()).values()];
+      expect(first).toHaveLength(2);
+      if (Math.abs(first[0].x - first[1].x) * 1344 < card && Math.abs(first[0].y - first[1].y) * 752 < 110) near.push(`${d}: ${first.map((s) => s.id).join('/')}`);
+    }
+    expect(near).toEqual([]);
+  });
+
+  it('six projects fit one sector of the ruin; the other maps start a second sector at five', () => {
     const projects = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, color: '#fff', primaryRepo: `/r/${i}`, cartridges: [], createdAt: `2026-01-0${i + 1}` }));
     for (const { map, name } of ALL) {
-      expect(planSectors(projects, map.plate).length, name).toBe(map.kind === 'isles' ? 1 : 2);
+      expect(planSectors(projects, map.plate).length, name).toBe(map.id === 'ruin' ? 1 : 2);
     }
   });
 });
 
 describe('which map is on screen (resolveMap)', () => {
   const maps = MAPS_BY_THEME.scifi;
-  const open = new Set(['frontier']);
+  const open = new Set(['city', 'ruin']);
   const none = new Set<string>();
   const cases = [
     { name: 'nothing stored → home', pick: null, unlocked: none, want: 'base' },
     { name: 'an unknown id → home', pick: 'nowhere', unlocked: open, want: 'base' },
-    { name: 'a stored map that is unlocked → that map', pick: 'sky', unlocked: open, want: 'sky' },
-    { name: 'the other unlocked map → that map', pick: 'station', unlocked: open, want: 'station' },
-    { name: 'a stored map that is locked → home: a locked map is never shown', pick: 'sky', unlocked: none, want: 'base' },
-    { name: 'a stored locked interior → home', pick: 'station', unlocked: none, want: 'base' },
+    { name: 'a stored map that is unlocked → that map', pick: 'ruin', unlocked: open, want: 'ruin' },
+    { name: 'the other unlocked map → that map', pick: 'city', unlocked: open, want: 'city' },
+    { name: 'a stored map that is locked → home: a locked map is never shown', pick: 'ruin', unlocked: none, want: 'base' },
+    { name: 'another stored locked map → home', pick: 'city', unlocked: none, want: 'base' },
+    { name: 'a stored map still locked while others are open → home', pick: 'ice', unlocked: open, want: 'base' },
+    { name: 'a retired map → home', pick: 'sky', unlocked: open, want: 'base' },
     { name: 'home stored → home', pick: 'base', unlocked: open, want: 'base' },
   ];
   it.each(cases)('$name', ({ pick, unlocked, want }) => {

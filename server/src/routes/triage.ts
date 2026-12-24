@@ -20,7 +20,6 @@ import { connectBoard, repoLabels } from '../lib/triage/connect.js';
 import { projectForRepo } from '../lib/triage/backlog.js';
 import { asyncRoute } from '../lib/async-route.js';
 
-import { mailStatus, pollMailbox } from '../lib/mail/intake.js';
 const router = Router();
 
 function handle(fn: (req: Request, res: Response) => unknown) {
@@ -46,12 +45,7 @@ router.post('/sources/from-board', handle((req) => connectBoard(req.body?.url)))
 router.get('/sources/:id', handle((req) => { const s = getSource(id(req)); if (!s) throw new TriageError('source not found', 404); return s; }));
 router.put('/sources/:id', handle((req) => updateSource(id(req), req.body ?? {})));
 router.delete('/sources/:id', handle((req) => { deleteSource(id(req)); return { ok: true }; }));
-// the mailbox's source has no Jira to ask: "check now" visits the mailbox
-const checkMailbox = () => pollMailbox().then((v) => {
-  if (v.error) throw new TriageError(v.error, 502);
-  return { seen: v.seen, new: v.bugs };
-});
-router.post('/sources/:id/poll', handle((req) => (id(req) === mailStatus().sourceId ? checkMailbox() : pollSource(id(req)))));
+router.post('/sources/:id/poll', handle((req) => pollSource(id(req))));
 // a pasted Jira board link → the site and projects that fill the source form
 /** The Jira labels that send a bug to a repository (one per repo of every live project). */
 router.get('/repo-labels', handle(() => repoLabels()));

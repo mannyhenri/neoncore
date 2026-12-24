@@ -47,6 +47,13 @@ export function ProjectRewards({ project, version = 0 }: { project: Pick<Project
         <span className="flex-1" />
         <span className="text-[12px] font-semibold text-neon-300">{open ? 'Hide ▴' : 'All rewards ▾'}</span>
       </button>
+      {/* The captain's rank: earned by epics (on time, through QA, signed off by one tester), so it stands apart from the medals. */}
+      {open && rewards.rank && (
+        <div data-rewards-rank className="mt-4">
+          <p className="text-[14px] font-semibold text-gray-100 mb-1.5">The captain's rank</p>
+          <RankLadder rank={rewards.rank} />
+        </div>
+      )}
       {open && (
         <ul data-rewards-board className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-5">
           {rewards.families.map((f) => {
@@ -68,8 +75,6 @@ export function ProjectRewards({ project, version = 0 }: { project: Pick<Project
                     </span>
                   ))}
                 </div>
-                {/* Goals reached promote the captain: his ladder, the current rank lit. */}
-                {f.id === 'goal' && rewards.rank && <div className="mt-2"><RankLadder rank={rewards.rank} /></div>}
                 <div role="progressbar" aria-label={`${f.label}: progress to the next medal`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
                   className="mt-2 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                   <span className="block h-full bg-neon-400 transition-[width] duration-500" style={{ width: `${pct}%` }} />

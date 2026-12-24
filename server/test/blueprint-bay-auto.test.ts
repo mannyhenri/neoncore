@@ -72,7 +72,7 @@ async function scope(size: FeatureSize, screen: unknown) {
   const c = await post('/api/goal-pilots', { intake: { goal: `Invoices ${++n}`, context: 'c', workType: 'feature', done: 'd', size, involvement: 'hands-on' }, plannerAgentId: agent });
   assert.equal(c.status, 201, JSON.stringify(c.json));
   const pilotId = c.json.pilot.id as string;
-  const result: Record<string, unknown> = { status: 'complete', size, brief: { summary: 'Export invoices.' }, criteria: [{ text: 'When an owner exports, the system shall download a CSV.', expect: 'export → csv', verify: 'checklist', onScreen: true }] };
+  const result: Record<string, unknown> = { status: 'complete', size, brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 'Export invoices.' }, criteria: [{ text: 'When an owner exports, the system shall download a CSV.', expect: 'export → csv', verify: 'checklist', onScreen: true }] };
   if (screen !== undefined) result.screen = screen;
   const s = await post(`/api/goal-pilots/requests/${getPilot(pilotId)!.currentRequestId}/submit`, { result });
   assert.equal(s.status, 200, JSON.stringify(s.json));
@@ -81,9 +81,9 @@ async function scope(size: FeatureSize, screen: unknown) {
 
 test('the scope says whether there is a screen; the planner is asked for it', () => {
   const crit = [{ text: 'When x, the system shall y.', expect: 'x → y', verify: 'checklist', onScreen: true }];
-  assert.equal(normalizeScopeResult({ status: 'complete', screen: true, brief: { summary: 's' }, criteria: crit }).value?.status === 'complete'
-    && (normalizeScopeResult({ status: 'complete', screen: true, brief: { summary: 's' }, criteria: crit }).value as { brief: { screen?: boolean } }).brief.screen, true);
-  const none = normalizeScopeResult({ status: 'complete', brief: { summary: 's' }, criteria: crit });
+  assert.equal(normalizeScopeResult({ status: 'complete', screen: true, brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 's' }, criteria: crit }).value?.status === 'complete'
+    && (normalizeScopeResult({ status: 'complete', screen: true, brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 's' }, criteria: crit }).value as { brief: { screen?: boolean } }).brief.screen, true);
+  const none = normalizeScopeResult({ status: 'complete', brief: { promise: 'The owner sees the month\'s profit without opening a spreadsheet', summary: 's' }, criteria: crit });
   assert.equal((none.value as { brief: { screen?: boolean } }).brief.screen, false);
   assert.ok(none.notes.some((x) => /no "screen" was sent/.test(x)), none.notes.join('; '));
 });

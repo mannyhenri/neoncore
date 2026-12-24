@@ -143,5 +143,10 @@
   "gpu_kimi_hour": {"value": 142.416, "unit": "USD per hour", "tag": "SOURCED", "source": "[S10]", "date": "2026-12-24", "note": "p6-b300.48xlarge, eight B300 GPUs, on-demand: the smallest AWS machine that fits Kimi K3.1 Pro."},
   "gpu_kimi_tokens_per_second": {"value": 3000, "unit": "output tokens per second per replica", "tag": "ASSUMED", "date": "2026-12-24", "note": "No published figure exists for Kimi K3.1 Pro on this machine. Set equal to the eight-GPU DeepSeek replica, which is generous for a model three times the size."},
   "bill_task_volumes": {"value": [25, 50, 100, 250, 500], "unit": "successful tasks per customer-month", "tag": "ASSUMED", "date": "2026-12-24", "note": "Volumes at which the customer bills are compared."},
-  "selfhost_customer_counts": {"value": [100, 1000], "unit": "customers", "tag": "ASSUMED", "date": "2026-12-24", "note": "Customer counts at which NeonCore-hosted Kimi is costed: the base and high scenarios."}
+  "selfhost_customer_counts": {"value": [100, 1000], "unit": "customers", "tag": "ASSUMED", "date": "2026-12-24", "note": "Customer counts at which NeonCore-hosted Kimi is costed: the base and high scenarios."},
+  "open_cache_read_share": {"value": 0.90, "unit": "fraction of input tokens", "tag": "ASSUMED", "date": "2026-12-24", "note": "Share of input a third-party host bills at its cached price. Set equal to the Anthropic example; Baseten caches per replica and guarantees no hit rate [S46]. Unmeasured."},
+  "open_cache_stress_shares": {"value": [0.5, 0.0], "unit": "fraction of input tokens", "tag": "ASSUMED", "date": "2026-12-24", "note": "Stress cases for the host cache-hit rate."},
+  "open_success_stress": {"value": 0.25, "unit": "probability", "tag": "ASSUMED", "date": "2026-12-24", "note": "Stress case: the open model succeeds one run in four on real work."},
+  "kimi_stress_tokens_per_second": {"value": 1500, "unit": "output tokens per second per replica", "tag": "ASSUMED", "date": "2026-12-24", "note": "Stress case: half the assumed Kimi throughput."},
+  "kimi_stress_success": {"value": 0.40, "unit": "probability", "tag": "ASSUMED", "date": "2026-12-24", "note": "Stress case: Kimi succeeds 40% of runs, not 60%."}
 }

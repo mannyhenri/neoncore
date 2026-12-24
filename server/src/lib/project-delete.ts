@@ -46,17 +46,20 @@ const OWNED = [
   'briefings', 'check_results', 'delivery_profiles', 'design_pages', 'design_requests', 'design_systems', 'epic_qa_runs', 'epics',
   'payload_publications', 'plan_sync_base', 'project_changelog', 'project_check_settings', 'project_imports',
   'test_build_artifacts', 'test_builds', 'tester_answers', 'tester_briefs', 'tester_failures', 'tester_feedback',
-  'tester_groups', 'tester_hub_links', 'tester_previews', 'tester_projects', 'tester_releases', 'tester_signoffs', 'tester_sim_sessions',
+  'tester_groups', 'tester_hub_links', 'tester_previews', 'tester_projects', 'tester_releases', 'tester_reopens', 'tester_signoffs', 'tester_sim_sessions',
   'testers', 'project_cartridges', 'qa_target_setups',
+  // Epics held back for testers, the ways the project is released, the releases run and the problems recorded on them.
+  'tester_epic_deliveries', 'project_release_plans', 'project_releases', 'project_release_problems',
   // Which goals the project served: with the project gone there is no captain to hold the rank.
   'objective_service',
+  // Its delivery-score baseline (lib/delivery-score.ts).
+  'delivery_baselines',
 ];
 
 /**
  * [table, what its project_id becomes]. `goals` is a backstop: the route has deleted or unfiled them already.
- * `mail_messages` is correspondence: the message stays on record, it only stops naming the project.
  */
-const UNLINKED: [string, string | null][] = [['tasks', null], ['goal_pilot_stages', ''], ['goals', ''], ['mail_messages', '']];
+const UNLINKED: [string, string | null][] = [['tasks', null], ['goal_pilot_stages', ''], ['goals', '']];
 
 export function deleteProjectCascade(projectId: string): void {
   if (!projectId) return;

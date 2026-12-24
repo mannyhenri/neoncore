@@ -8,11 +8,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ThemesList, CustomThemeInfo } from '../types';
 import { api } from '../lib/api';
-import { packFor, MAPS_BY_THEME, themeFrom } from '../world/theme';
+import { packFor, MAPS_BY_THEME, themeFrom, type ThemeId } from '../world/theme';
 import { AssetBrowser, type PrepareImage, urlFor } from './AssetBrowser';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export interface ThemeCardInfo { id: string; name: string; base: 'scifi' | 'fantasy'; builtIn: boolean; blurb: string; theme: CustomThemeInfo | null }
+export interface ThemeCardInfo { id: string; name: string; base: ThemeId; builtIn: boolean; blurb: string; theme: CustomThemeInfo | null }
 
 /** Who he is and where he works: the captain's first frame and the home map. */
 function Preview({ card, active }: { card: ThemeCardInfo; active: string }) {

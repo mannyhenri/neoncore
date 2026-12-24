@@ -50,6 +50,7 @@ function goal(fields: Record<string, unknown> = {}): string {
       ]),
       fields.autonomy ?? 'supervised',
       fields.targetDate ?? '2030-01-31');
+  db.prepare('UPDATE goals SET promise = ? WHERE id = ?').run(fields.promise ?? 'An admin turns on SSO without calling support.', id);
   return id;
 }
 
@@ -76,6 +77,7 @@ function agent(repoPath: string): string {
 
 const AUTHORED_FIELDS: { column: string; label: string; sample: string; set: (v: string) => Record<string, unknown> }[] = [
   { column: 'name',                label: 'outcome',            sample: 'Ship SSO for enterprise trials', set: (v) => ({ name: v }) },
+  { column: 'promise',             label: 'the promise',        sample: 'An admin turns on SSO without calling support.', set: (v) => ({ promise: v }) },
   { column: 'description',         label: 'why now',            sample: 'Three of the last five trials stalled at SSO.', set: (v) => ({ description: v }) },
   { column: 'acceptance_criteria', label: 'acceptance criteria', sample: 'the system shall name the field at fault', set: (v) => ({ acceptanceCriteria: v }) },
   { column: 'no_gos',              label: 'no-gos',             sample: 'SCIM provisioning', set: (v) => ({ noGos: v }) },

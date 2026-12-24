@@ -23,7 +23,6 @@ import { createTarget } from '../src/lib/qa/store.js';
 import { keepServerPart, type FinalSystem } from '../src/lib/design-system.js';
 import { enableTesting, updateTesterProject } from '../src/lib/tester/store.js';
 import { saveDeliveryProfile } from '../src/lib/delivery-profile.js';
-import { updateMailSettings } from '../src/lib/mail/intake.js';
 
 installStubIO();
 const app = express();
@@ -71,10 +70,6 @@ const configure: Record<string, (projectId: string) => void> = {
   'run-profile': (id) => { saveDeliveryProfile(id, { run: { startCommand: 'npm start' } }); },
   'build-targets': (id) => { saveDeliveryProfile(id, { build: [{ name: 'web', command: 'npm run build', artifact: 'dist/*.zip' }] }); },
   'delivery-channel': (id) => { saveDeliveryProfile(id, { channel: { kind: 'url', url: 'https://beam.example.test' } }); },
-  'mail-name': () => {
-    process.env.MAIL_INTAKE_PASSWORD = 'not-a-real-password';
-    updateMailSettings({ enabled: true, address: 'dev@example.com' });
-  },
   'plan-sync': (id) => { db.prepare('UPDATE projects SET plan_sync = 1 WHERE id = ?').run(id); },   // on by default; ready once there is a repo
 };
 

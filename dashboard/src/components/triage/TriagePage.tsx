@@ -124,7 +124,7 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
         )}
         {source && <span className="font-mono text-[12px] text-gray-400">{source.jiraBaseUrl ? `${source.jiraBaseUrl} · ${source.projects.join(', ')}` : 'bugs sent by email — set up in Settings → Email'}</span>}
         <span className="flex-1" />
-        {source && <button className={BTN_GHOST} disabled={busy} onClick={() => act(async () => { await api.pollSource(source.id); await loadIssues(); })}>{source.jiraBaseUrl ? 'Check Jira now' : 'Check the mailbox now'}</button>}
+        {source && <button className={BTN_GHOST} disabled={busy} onClick={() => act(async () => { await api.pollSource(source.id); await loadIssues(); })}>{source.jiraBaseUrl ? 'Check Jira now' : 'Check now'}</button>}
         {source && source.jiraBaseUrl && <button className={BTN_GHOST} onClick={() => setEditing('edit')}>Source settings</button>}
         <button className={BTN_GHOST} onClick={() => setEditing('new')}>+ New source</button>
       </div>

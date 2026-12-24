@@ -38,6 +38,8 @@ export interface ReleaseFile {
 }
 export interface Release {
   id: string; projectId: string; seq: number; version: string; featureName: string; featureGoalId: string;
+  /** Set when it is the build of a finished epic (epic-delivery.ts). */
+  epicId: string;
   branch: string; commitSha: string; repoPath: string; notes: string;
   status: ReleaseStatus; error: string; files: ReleaseFile[]; targets: TargetRun[];
   createdAt: string; updatedAt: string;
@@ -47,7 +49,7 @@ const parse = <T>(s: unknown, d: T): T => { try { return s ? JSON.parse(String(s
 function toRelease(r: Record<string, unknown>): Release {
   return {
     id: String(r.id), projectId: String(r.project_id), seq: Number(r.seq), version: String(r.version), featureName: String(r.feature_name ?? ''),
-    featureGoalId: String(r.feature_goal_id ?? ''), branch: String(r.branch ?? ''), commitSha: String(r.commit_sha ?? ''), repoPath: String(r.repo_path ?? ''),
+    featureGoalId: String(r.feature_goal_id ?? ''), epicId: String(r.epic_id ?? ''), branch: String(r.branch ?? ''), commitSha: String(r.commit_sha ?? ''), repoPath: String(r.repo_path ?? ''),
     notes: String(r.notes ?? ''), status: String(r.status) as ReleaseStatus, error: String(r.error ?? ''),
     files: parse<ReleaseFile[]>(r.files, []), targets: parse<TargetRun[]>(r.targets, []),
     createdAt: String(r.created_at), updatedAt: String(r.updated_at),
@@ -103,16 +105,16 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /** A new queued release with the next version (<base>-tester.<n>, n counting up per project). */
-export function createRelease(projectId: string, input: { featureName?: string; featureGoalId?: string; branch?: string; repoPath?: string; notes?: string; targets: TargetName[] }): Release {
+export function createRelease(projectId: string, input: { featureName?: string; featureGoalId?: string; epicId?: string; branch?: string; repoPath?: string; notes?: string; targets: TargetName[] }): Release {
   const p = getTesterProject(projectId);
   if (!p) throw new TesterError('testing is not turned on for this project', 404);
   const seq = ((db.prepare('SELECT MAX(seq) AS n FROM tester_releases WHERE project_id = ?').get(projectId) as { n: number | null }).n ?? 0) + 1;
   const id = randomUUID(); const now = nowIso();
   const targets: TargetRun[] = input.targets.map((target) => ({ target, status: 'queued', error: '', log: '', startedAt: '', finishedAt: '' }));
-  db.prepare(`INSERT INTO tester_releases (id, project_id, seq, version, feature_name, feature_goal_id, branch, repo_path, notes, status, targets, created_at, updated_at)
-              VALUES (?,?,?,?,?,?,?,?,?, 'queued', ?, ?, ?)`)
+  db.prepare(`INSERT INTO tester_releases (id, project_id, seq, version, feature_name, feature_goal_id, branch, repo_path, notes, status, targets, created_at, updated_at, epic_id)
+              VALUES (?,?,?,?,?,?,?,?,?, 'queued', ?, ?, ?, ?)`)
     .run(id, projectId, seq, `${p.builds.baseVersion || detectBuilds(String(input.repoPath ?? '')).version}-tester.${seq}`, String(input.featureName ?? '').slice(0, 200), String(input.featureGoalId ?? ''),
-      String(input.branch ?? '').slice(0, 200), String(input.repoPath ?? ''), String(input.notes ?? '').slice(0, 4000), JSON.stringify(targets), now, now);
+      String(input.branch ?? '').slice(0, 200), String(input.repoPath ?? ''), String(input.notes ?? '').slice(0, 4000), JSON.stringify(targets), now, now, String(input.epicId ?? ''));
   return getRelease(id)!;
 }
 

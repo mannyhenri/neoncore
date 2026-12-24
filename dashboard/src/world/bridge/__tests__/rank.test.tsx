@@ -19,11 +19,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 afterEach(() => { cleanup(); calls.getProjectRewards.mockReset(); });
 
-/** The server's rankFor, for a number of goals reached. */
-const rank = (n: number): ProjectRank => {
+/** The server's rankFor, for a number of epics that earned a promotion. */
+const rank = (n: number, closest: ProjectRank['closest'] = null): ProjectRank => {
   const index = Math.min(n, RANKS.length - 1);
-  return { index, id: RANKS[index].id, title: RANKS[index].title, goals: n, commendations: 0, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null };
+  return { index, id: RANKS[index].id, title: RANKS[index].title, epics: n, commendations: 0, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null, closest };
 };
+const epic = (missing: string[]): NonNullable<ProjectRank['closest']> =>
+  ({ id: 'e1', name: 'Checkout', delivered: true, onTime: true, qaPassed: !missing.some((m) => /QA/.test(m)), tested: !missing.some((m) => /tester/.test(m)), tester: '', signed: 2, features: 5, earned: false, missing });
 const base = { src: '/world/bridge/captain.png', frameW: 224, frameH: 320, rows: { idle: { row: 0, frames: 4 } } };
 
 describe('the captain\'s rank', () => {
@@ -32,7 +34,7 @@ describe('the captain\'s rank', () => {
     expect(Object.keys(RANK_SHEETS)).toEqual(RANKS.map((r) => r.id));
   });
 
-  it.each([0, 1, 2, 3, 4, 5, 6].map((n) => ({ n })))('$n goals reached: the plate names the rank, lights one star per rank reached, and says what is next', ({ n }) => {
+  it.each([0, 1, 2, 3, 4, 5, 6].map((n) => ({ n })))('$n epics earned a promotion: the plate names the rank, lights one star per rank reached, and says what is next', ({ n }) => {
     const r = rank(n);
     const { container } = render(<RankPlate rank={r} name="Gridlight" />);
     const plate = container.querySelector('[data-rank]')!;
@@ -43,8 +45,22 @@ describe('the captain\'s rank', () => {
     const line = plate.getAttribute('aria-label')!;
     expect(line).toBe(rankLine(r, 'Gridlight'));
     expect(line).toContain(`Gridlight: ${r.title}.`);
-    expect(line).toContain(n === 0 ? 'No goal reached yet' : n === 1 ? '1 goal reached' : `${n} goals reached`);
-    expect(line).toContain(r.next ? `Next: ${r.next.title}, at ${r.next.at} ${r.next.at === 1 ? 'goal' : 'goals'} reached.` : 'The highest rank.');
+    expect(line).toContain(n === 0 ? 'No epic has earned a promotion yet' : n === 1 ? '1 epic earned a promotion' : `${n} epics earned a promotion`);
+    expect(line).toContain(r.next ? `Next: ${r.next.title}, at ${r.next.at} ${r.next.at === 1 ? 'epic' : 'epics'} delivered on time, through QA, and signed off by one tester on every feature.` : 'The highest rank.');
+    // The old rule is gone from the plate.
+    expect(line).not.toMatch(/goal/i);
+  });
+
+  it.each([
+    { missing: ['its QA has not passed'] },
+    { missing: ['no one tester has signed off every feature (Ana: 2 of 5)'] },
+    { missing: ['its QA has not passed', 'no tester has signed off its features yet'] },
+  ])('the plate names the epic nearest to the next promotion and what it lacks: $missing', ({ missing }) => {
+    const line = rankLine(rank(1, epic(missing)), 'Gridlight');
+    expect(line).toContain('Nearest: "Checkout"');
+    for (const m of missing) expect(line).toContain(m);
+    // At the top there is no next promotion to be near.
+    expect(rankLine(rank(4, epic(missing)), 'Gridlight')).not.toContain('Nearest');
   });
 
   it.each(RANKS.map((r) => ({ id: r.id })))('$id: the captain wears his rank\'s costume when its art is in, and his own until then', ({ id }) => {
@@ -120,8 +136,6 @@ describe('the sci-fi captain\'s costumes', () => {
       expect(Object.keys(s!.rows), r.id).toEqual(Object.keys(own.rows));
       expect(existsSync(resolve(HERE, '../../../../public', s!.src.replace(/^\//, ''))), `${s!.src} is missing from public/`).toBe(true);
     }
-    // A theme whose captain is someone else never borrows them.
-    for (const r of RANKS) expect(costumesFor('fantasy')[r.id], r.id).toBeNull();
     expect(costumesFor('scifi')).toEqual(RANK_COSTUMES);
   });
 });

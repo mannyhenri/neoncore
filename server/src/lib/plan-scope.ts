@@ -42,7 +42,7 @@ export const FEATURE_SCOPE_FIELDS: ScopeField[] = BRIEF_FIELDS
 /** The start form's slot each scope field fills (lib/goal-pilot.ts INTAKE_QUESTIONS); null = it reaches the planner only. */
 export const INTAKE_SLOT: Record<string, 'done' | 'constraints' | null> = {
   successMetric: 'done', outOfScope: 'constraints', invariants: 'constraints',
-  inScope: null, rabbitHoles: null, assumptions: null,
+  inScope: null, rabbitHoles: null, assumptions: null, promise: null,
 };
 
 export interface ProjectField { key: string; label: string; guidance: string; column: 'description' | 'architecture' | null }

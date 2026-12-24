@@ -128,6 +128,82 @@ for (const r of REPORTERS) {
   }
 }
 
+// ── Unblocked in the cartridge's own chat ────────────────────────────────────────────────────
+//
+// Reported as: "why are you refusing the report from the session". A Build step reported blocked
+// (a pre-commit hook needed the person's OK). The person gave the OK by typing in the cartridge's
+// chat, not with "Done — continue" on the dashboard. The cartridge finished, committed, reported —
+// and was refused: "Step is not running (current status: completed)", because a held step is
+// stored as completed. The work was done and the run never heard of it.
+//
+// A report from a step that is held blocked IS the news that it was unblocked: it is taken.
+
+/** What a finished reporter sends: a verified report for work, a verdict for a gate. */
+const doneBody = (r: Reporter) => (r.type === 'quality-gate' || r.type === 'review-gate'
+  ? { result: 'PASS\nThe gate ran green after the person unblocked it.' }
+  : verified('built after the person said yes in my chat'));
+
+const report = (r: Reporter, stepId: string, body: object) => (r.panel
+  ? app.post(`/api/workflows/webhook/${stepId}/panel/blk-agent/complete`, body)
+  : app.post(`/api/workflows/webhook/${stepId}/complete`, body));
+
+for (const r of REPORTERS) {
+  for (const last of [false, true]) {
+    const where = last ? 'as the last step' : 'mid-run';
+
+    test(`${r.type} ${where}: unblocked in the cartridge's chat — its done report is taken, not refused`, async () => {
+      const { runId, id } = run(r, last);
+      await reportBlocked(r, id('target'));
+      const res = await report(r, id('target'), doneBody(r));
+      assert.equal(res.status, 200, `the report of a step that was held blocked was refused: ${JSON.stringify(res.json)}`);
+
+      assert.equal(cfgOf(id('target'))._blockedHold, undefined, 'the step is still held blocked after its report');
+      assert.doesNotMatch(String(stepRow(id('target')).result), /^BLOCKED: /, 'the stored result is still the blocked ask');
+      assert.notEqual(workflowNeedsAttention(runId)?.reason, 'blocked-on-person', 'the run still asks the person to unblock it');
+      if (r.panel) {
+        assert.ok(cfgOf(id('target')).panelResults?.['blk-agent'], 'the panel member\'s answer was not recorded');
+      } else {
+        assert.equal(stepRow(id('target')).status, 'completed');
+        assert.match(String(stepRow(id('target')).result), r.type.endsWith('-gate') ? /^PASS/ : /built after the person said yes/);
+      }
+      assert.equal(stepRow(id('prev')).status, 'completed', 'an upstream step was reset');
+      assert.notEqual(runStatus(runId), 'failed');
+      assert.notEqual(runStatus(runId), 'cancelled');
+    });
+
+    test(`${r.type} ${where}: held blocked, then blocked on something else — the new ask replaces the old`, async () => {
+      const { runId, id } = run(r, last);
+      await reportBlocked(r, id('target'));
+      const res = await report(r, id('target'), { result: 'The hook passes now; the push is refused.', blocked: 'Push main yourself: I have no write access.' });
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      assert.equal(cfgOf(id('target'))._blockedHold?.ask, 'Push main yourself: I have no write access.');
+      assert.match(workflowNeedsAttention(runId)!.detail, /Push main yourself/);
+      assert.equal(runStatus(runId), 'running');
+      if (!last) assert.equal(stepRow(id('next')).status, 'pending');
+    });
+  }
+}
+
+test('a report is still refused for a step that is completed and NOT held, and for a held step whose run is over', async () => {
+  const { runId, id } = run(REPORTERS[0], false);
+  const done = await app.post(`/api/workflows/webhook/${id('prev')}/complete`, verified('again'));
+  assert.equal(done.status, 400, 'a finished step took a second report');
+  await reportBlocked(REPORTERS[0], id('target'));
+  db.prepare("UPDATE workflows SET status = 'cancelled' WHERE id = ?").run(runId);
+  const over = await app.post(`/api/workflows/webhook/${id('target')}/complete`, verified('late'));
+  assert.equal(over.status, 400, 'a held step of a cancelled run took a report');
+  assert.ok(cfgOf(id('target'))._blockedHold, 'the refused report cleared the hold');
+});
+
+test('a held step keeps its hold when the report that follows is refused (no verification)', async () => {
+  const { id } = run(REPORTERS[0], false);
+  await reportBlocked(REPORTERS[0], id('target'));
+  const res = await app.post(`/api/workflows/webhook/${id('target')}/complete`, { result: 'done, trust me' });
+  assert.equal(res.status, 400);
+  assert.equal(cfgOf(id('target'))._blockedHold?.ask, ASK, 'an unverified report cleared the hold');
+  assert.equal(stepRow(id('target')).status, 'completed');
+});
+
 test('a blocked work report needs no verify — but it needs to say what the person must do', async () => {
   const { id } = run(REPORTERS[0], false);
   const empty = await app.post(`/api/workflows/webhook/${id('target')}/complete`, { result: 'stuck', blocked: '   ' });

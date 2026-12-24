@@ -54,6 +54,12 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 export type NeonCoreClient = ReturnType<typeof createClient>;
 
+/** A period as a query string: '' when neither day is given. */
+function periodQuery(period: { from?: string; to?: string }): string {
+  const parts = [period.from ? `from=${encodeURIComponent(period.from)}` : '', period.to ? `to=${encodeURIComponent(period.to)}` : ''].filter(Boolean);
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
 export function createClient(config: ClientConfig = {}) {
   const origin = (config.baseUrl ?? '').replace(/\/+$/, '');
   const BASE_URL = `${origin}/api`;
@@ -104,7 +110,7 @@ export function createClient(config: ClientConfig = {}) {
     };
   }
 
-  async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  async function request<T>(path: string, options?: RequestInit, as: 'json' | 'text' = 'json'): Promise<T> {
     const headers: Record<string, string> = {};
     if (options?.body) {
       headers['Content-Type'] = 'application/json';
@@ -149,6 +155,7 @@ export function createClient(config: ClientConfig = {}) {
       });
     }
     if (res.status === 204) return undefined as T;
+    if (as === 'text') return (await res.text()) as T;
     return res.json();
   }
 
@@ -690,7 +697,7 @@ export function createClient(config: ClientConfig = {}) {
   // The intent fields are what actually reach the agents at dispatch (lib/goal-brief.ts).
   createGoal: (data: { name: string; description?: string; successMetric?: string; tokenBudget?: number | null; budgetUsd?: number | null; acceptanceCriteria?: string; noGos?: string; rabbitHoles?: string; invariants?: string; keyResults?: { metric: string; baseline?: string; target?: string; measure?: string }[]; targetDate?: string; owner?: string; investmentCategory?: string; autonomy?: string; projectId?: string }) =>
     request<import('./types').Goal>('/goals', { method: 'POST', body: JSON.stringify(data) }),
-  updateGoal: (id: string, data: { name?: string; description?: string; successMetric?: string; tokenBudget?: number | null; budgetUsd?: number | null; status?: string; acceptanceCriteria?: string; noGos?: string; rabbitHoles?: string; invariants?: string; keyResults?: { metric: string; baseline?: string; target?: string; measure?: string }[]; targetDate?: string; owner?: string; investmentCategory?: string; autonomy?: string; projectId?: string; roadmapLane?: '' | 'todo' | 'progress' | 'qa'; area?: string }) =>
+  updateGoal: (id: string, data: { name?: string; promise?: string; description?: string; successMetric?: string; tokenBudget?: number | null; budgetUsd?: number | null; status?: string; acceptanceCriteria?: string; noGos?: string; rabbitHoles?: string; invariants?: string; keyResults?: { metric: string; baseline?: string; target?: string; measure?: string }[]; targetDate?: string; owner?: string; investmentCategory?: string; autonomy?: string; projectId?: string; roadmapLane?: '' | 'todo' | 'progress' | 'qa'; area?: string }) =>
     request<import('./types').Goal>(`/goals/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteGoal: (id: string) => request<void>(`/goals/${id}`, { method: 'DELETE' }),
 
@@ -897,6 +904,15 @@ export function createClient(config: ClientConfig = {}) {
   setThemeAsset: (id: string, path: string, dataBase64: string) => request<import('./types').CustomThemeInfo>(`/themes/${id}/assets`, { method: 'PUT', body: JSON.stringify({ path, dataBase64 }) }),
   revertThemeAsset: (id: string, path: string) => request<import('./types').CustomThemeInfo>(`/themes/${id}/assets?path=${encodeURIComponent(path)}`, { method: 'DELETE' }),
   getRoadmap: (projectId: string) => request<import('./types').RoadmapChart>(`/roadmap/${projectId}`),
+  // The delivery score (server lib/delivery-score.ts): a period's reading, its CSV, and a person resetting the baseline.
+  getDeliveryScore: (projectId: string, period: { from?: string; to?: string } = {}) =>
+    request<import('./types').DeliveryReading>(`/roadmap/${projectId}/delivery-score${periodQuery(period)}`),
+  getDeliveryScoreCsv: (projectId: string, period: { from?: string; to?: string } = {}) =>
+    request<string>(`/roadmap/${projectId}/delivery-score.csv${periodQuery(period)}`, undefined, 'text'),
+  resetDeliveryBaseline: (projectId: string, period: { from?: string; to?: string } = {}) =>
+    request<import('./types').DeliveryReading>(`/roadmap/${projectId}/delivery-score/baseline/reset`, { method: 'POST', body: JSON.stringify(period) }),
+  setRoadmapPromise: (projectId: string, promise: string) =>
+    request<import('./types').RoadmapChart>(`/roadmap/${projectId}/promise`, { method: 'PUT', body: JSON.stringify({ promise }) }),
   setRoadmapVision: (projectId: string, vision: string) =>
     request<import('./types').RoadmapChart>(`/roadmap/${projectId}/vision`, { method: 'PUT', body: JSON.stringify({ vision }) }),
   createEpic: (projectId: string, data: { name: string; outcome?: string; icon?: string; targetDate?: string; dependsOn?: string[] }) =>
@@ -907,6 +923,9 @@ export function createClient(config: ClientConfig = {}) {
   /** "Start epic": its features run one after another, in roadmap order. */
   startEpic: (epicId: string, agentId: string) =>
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/start`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  /** "Lightspeed": the criteria of the whole epic once, then every feature without stopping. */
+  startEpicLightspeed: (epicId: string, agentId: string) =>
+    request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/lightspeed`, { method: 'POST', body: JSON.stringify({ agentId }) }),
   stopEpic: (epicId: string) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/stop`, { method: 'POST' }),
 
   // Goals above projects (/api/objectives)
@@ -1040,6 +1059,22 @@ export function createClient(config: ClientConfig = {}) {
   /** Cut a release: every unreleased changelog entry ships in `version`. */
   releaseChangelog: (projectId: string, version: string) =>
     request<{ shipped: number; entries: import('./types').ChangelogEntry[] }>(`/projects/${projectId}/changelog/release`, { method: 'POST', body: JSON.stringify({ version }) }),
+  /** How this project is released: the plan a cartridge explored, the releases run from it, what the repo says. */
+  getReleasePlan: (projectId: string) => request<import('./types').ReleasePlanView>(`/projects/${projectId}/release-plan`),
+  /** Ask a cartridge to read the repos and propose the ways the project ships. It changes and deploys nothing. */
+  exploreRelease: (projectId: string, agentId: string) =>
+    request<{ plan: import('./types').ReleasePlan; queued: boolean }>(`/projects/${projectId}/release-plan`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  /** The click: run one option of the plan as `version`, on the cartridge the person picked. */
+  startRelease: (projectId: string, data: { planId: string; optionId: string; agentId: string; version: string }) =>
+    request<{ release: import('./types').ProjectRelease; queued: boolean }>(`/projects/${projectId}/releases`, { method: 'POST', body: JSON.stringify(data) }),
+  /** The four numbers, and a look back per release. */
+  getDeliveryNumbers: (projectId: string) => request<import('./types').DeliveryNumbers>(`/projects/${projectId}/delivery-numbers`),
+  /** "It caused a problem": what change failure rate and time to restore are counted from. */
+  reportReleaseProblem: (projectId: string, release: string, note: string) =>
+    request<import('./types').DeliveryNumbers>(`/projects/${projectId}/release-problems`, { method: 'POST', body: JSON.stringify({ release, note }) }),
+  /** "It is fixed". */
+  restoreReleaseProblem: (projectId: string, problemId: string) =>
+    request<import('./types').DeliveryNumbers>(`/projects/${projectId}/release-problems/${problemId}/restored`, { method: 'POST' }),
   getProjectImports: (projectId: string) => request<import('./types').ProjectImport[]>(`/projects/${projectId}/imports`),
   /** Ask a cartridge to read the project's repos and propose its architecture, existing features and backlog. */
   /** Ask a cartridge to take stock of the project's repos — only the `parts` named (default: all four). */

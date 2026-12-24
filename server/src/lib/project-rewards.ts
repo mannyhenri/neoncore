@@ -15,7 +15,7 @@
  *   commend    COMMENDATIONS: epics delivered on or before their date  1 · 2 · 3 · 4 · 10 · 25 — named (COMMENDATION_NAMES)
  *   epicstreak the longest run of epics delivered on time in a row   2 · 3 · 5
  *   epicqa     epics whose QA passed                                  1 · 5 · 10 · 25
- *   goal       GOALS REACHED: goals the project served whose measure  1 · 2 · 3 · 4 — each one is a promotion (RANKS)
+ *   goal       GOALS REACHED: goals the project served whose measure  1 · 2 · 3 · 4 — medals; the rank is earned by epics (RANKS)
  *              reached its target, by a check-in (lib/objectives.ts)
  *   fastfix    bugs taken from report to pull request within an     1 · 5 · 10
  *              hour
@@ -48,22 +48,25 @@ export const REWARD_FAMILIES = [
   { id: 'briefing', label: 'Mission Briefings', one: 'briefing completed', many: 'briefings completed', tiers: [1, 3, 10] },
   { id: 'mvp', label: 'MVP shipped', one: 'MVP shipped', many: 'MVPs shipped', tiers: [1] },
   { id: 'firsttry', label: 'QA first try', one: 'epic passed QA on the first try', many: 'epics passed QA on the first try', tiers: [1, 5, 10] },
-  // Goals above projects: the rank moved from epics to goals, and epics got more medals of their own.
+  // Medals of their own for epics and for goals reached. The rank is earned by epics (RANKS).
   { id: 'epicstreak', label: 'Epic streak', one: 'epic on time in a row', many: 'epics on time in a row', tiers: [2, 3, 5] },
   { id: 'epicqa', label: 'Epics through QA', one: 'epic passed its QA', many: 'epics passed their QA', tiers: [1, 5, 10, 25] },
   { id: 'goal', label: 'Goals reached', one: 'goal reached', many: 'goals reached', tiers: [1, 2, 3, 4] },
 ] as const;
 export type RewardFamilyId = (typeof REWARD_FAMILIES)[number]['id'];
 export const FAST_FIX_MS = 60 * 60_000;
-/** The commendation medals, by tier. They are medals for epics; they no longer promote (see RANKS). */
+/** The commendation medals, by tier. Medals for epics on time; a promotion takes more than the date (see RANKS). */
 export const COMMENDATION_NAMES = ["General's Star", "Commander's Cross", "Admiral's Anchor", 'Presidential Medal', 'Order of the Fleet', 'Legion of the Fleet'] as const;
 
 /**
- * THE CAPTAIN'S RANK. Every GOAL REACHED — a goal the project served whose measure got to its target,
- * by a check-in (lib/objectives.ts) — promotes the project's captain one rank, up to the last. Epics
- * earn medals, not rank: a goal is what the executives agreed on, so a promotion is slow and means the
- * number moved. The rank is counted from the records, never set by hand, and a project that has
- * reached no goal has a Captain.
+ * THE CAPTAIN'S RANK. An epic promotes the project's captain one rank, up to the last, when ALL of
+ * this is true of it (2.2.3):
+ *   · it was delivered on or before its date (every feature done — lib/roadmap.ts chartOf `onTime`);
+ *   · its QA passed since its last feature was done (lib/project-spec.ts epicQaOf);
+ *   · ONE tester signed off EVERY feature of it (lib/tester/signoff.ts), each sign-off made since
+ *     that feature was last done — a successful test across the whole epic, by the same person.
+ * Goals reached and epics merely on time earn medals, not rank. The rank is counted from the
+ * records, never set by hand, and a project with no such epic has a Captain.
  */
 export const RANKS = [
   { id: 'captain', title: 'Captain' },
@@ -73,19 +76,68 @@ export const RANKS = [
   { id: 'president', title: 'President' },
 ] as const;
 export type RankId = (typeof RANKS)[number]['id'];
+/** Where one epic stands against what a promotion takes. */
+export interface RankEpic {
+  id: string; name: string;
+  delivered: boolean; onTime: boolean; qaPassed: boolean;
+  /** One tester signed off every feature; `tester` is who. */
+  tested: boolean; tester: string;
+  /** The most features any one tester signed off, of `features`. */
+  signed: number; features: number;
+  earned: boolean;
+  /** What it still lacks, in words. Empty when earned. */
+  missing: string[];
+}
 export interface ProjectRank {
   /** 0 = Captain. */
   index: number; id: RankId; title: string;
-  /** Goals the project served that were reached: what the rank is counted from. */
-  goals: number;
+  /** Epics that earned a promotion: what the rank is counted from. */
+  epics: number;
   /** Epics delivered on or before their date (medals, not rank). */
   commendations: number;
-  /** The next rank and how many goals reached it takes, or null at the top. */
+  /** The next rank and how many earning epics it takes, or null at the top. */
   next: { title: string; at: number } | null;
+  /** The epic nearest to earning the next promotion, of those that still can; null when there is none. */
+  closest: RankEpic | null;
 }
-export function rankFor(goals: number, commendations = 0): ProjectRank {
-  const index = Math.min(Math.max(0, Math.floor(goals)), RANKS.length - 1);
-  return { index, id: RANKS[index].id, title: RANKS[index].title, goals, commendations, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null };
+export function rankFor(epics: number, commendations = 0, closest: RankEpic | null = null): ProjectRank {
+  const index = Math.min(Math.max(0, Math.floor(epics)), RANKS.length - 1);
+  return { index, id: RANKS[index].id, title: RANKS[index].title, epics, commendations, next: index < RANKS.length - 1 ? { title: RANKS[index + 1].title, at: index + 1 } : null, closest };
+}
+
+/** Slack for clocks, as for deliveries (lib/tester/deliveries.ts). */
+const SAME_MOMENT_MS = 60_000;
+
+/** Every epic of the project against what a promotion takes, in the roadmap's order. */
+export function epicPromotions(projectId: string, now = Date.now()): RankEpic[] {
+  const chart = chartOf(projectId, now);
+  if (!chart) return [];
+  const names = new Map((db.prepare('SELECT id, name FROM testers WHERE project_id = ?').all(projectId) as { id: string; name: string }[]).map((t) => [t.id, t.name]));
+  return chart.epics.map((e) => {
+    const delivered = e.progress.total > 0 && e.progress.done === e.progress.total;
+    const qaPassed = e.qa === 'passed';
+    // Per tester: how many of the epic's features they signed off since each was last done.
+    const perTester = new Map<string, number>();
+    for (const f of e.features) {
+      const done = (db.prepare('SELECT done_at FROM goals WHERE id = ?').get(f.id) as { done_at?: string } | undefined)?.done_at ?? '';
+      const since = done ? new Date(Date.parse(done) - SAME_MOMENT_MS).toISOString() : '';
+      const who = db.prepare('SELECT DISTINCT tester_id FROM tester_signoffs WHERE goal_id = ? AND created_at >= ?').all(f.id, since) as { tester_id: string }[];
+      for (const { tester_id } of who) perTester.set(tester_id, (perTester.get(tester_id) ?? 0) + 1);
+    }
+    const best = [...perTester.entries()].sort((a, b) => b[1] - a[1] || (names.get(a[0]) ?? '').localeCompare(names.get(b[0]) ?? ''))[0];
+    const signed = best?.[1] ?? 0;
+    const tested = e.features.length > 0 && signed === e.features.length;
+    const bestName = best ? names.get(best[0]) || 'a tester' : '';
+    const missing: string[] = [];
+    if (!delivered) missing.push(e.progress.total ? `not delivered yet (${e.progress.done} of ${e.progress.total} features done)` : 'not delivered yet (it has no features)');
+    else if (!e.onTime) missing.push(e.targetDate ? 'delivered after its date' : 'delivered with no date to be on time for');
+    if (!qaPassed) missing.push('its QA has not passed');
+    if (!tested) missing.push(signed ? `no one tester has signed off every feature (${bestName}: ${signed} of ${e.features.length})` : 'no tester has signed off its features yet');
+    return {
+      id: e.id, name: e.name, delivered, onTime: e.onTime, qaPassed, tested, tester: tested ? bestName : '',
+      signed, features: e.features.length, earned: e.onTime && qaPassed && tested, missing,
+    };
+  });
 }
 
 export interface RewardFamily {
@@ -99,7 +151,7 @@ export interface ProjectRewards {
   projectId: string; name: string; color: string;
   families: RewardFamily[];
   earned: number; total: number;
-  /** The captain's rank, from the goals the project reached (RANKS). */
+  /** The captain's rank, from the epics that earned a promotion (RANKS). */
   rank: ProjectRank;
 }
 
@@ -201,8 +253,16 @@ export function projectRewards(projectId: string, now = Date.now()): ProjectRewa
     projectId: project.id, name: project.name, color: project.color, families,
     earned: families.reduce((n, f) => n + f.tiers.filter((t) => t.earned).length, 0),
     total: families.reduce((n, f) => n + f.tiers.length, 0),
-    rank: rankFor(counts.goal, counts.commend),
+    rank: rankOf(projectId, counts.commend, now),
   };
+}
+
+/** The project's rank from its epics, with the one nearest to the next promotion. */
+function rankOf(projectId: string, commendations: number, now: number): ProjectRank {
+  const epics = epicPromotions(projectId, now);
+  // An epic delivered late (or with no date) cannot earn any more: it is not what to work on next.
+  const closest = epics.filter((e) => !e.earned && !(e.delivered && !e.onTime)).sort((a, b) => a.missing.length - b.missing.length)[0] ?? null;
+  return rankFor(epics.filter((e) => e.earned).length, commendations, closest);
 }
 
 /** Every project's rewards, oldest project first. */
@@ -214,12 +274,14 @@ export function allRewards(now = Date.now()): ProjectRewards[] {
 // ── new maps ─────────────────────────────────────────────────────────────────────
 
 /**
- * A NEW MAP OPENS when the whole outfit — every project together — has done enough. Each map
- * names what it takes; it is unlocked the first time ALL of it is true, and stays unlocked (a
- * feature reopened later does not close a place that was discovered).
+ * THE MAPS OPEN ONE AT A TIME, each at so many epics delivered by the whole outfit — every project
+ * together. A map is unlocked the first time that is true, and stays unlocked (an epic reopened
+ * later does not close a place that was discovered).
  */
 export const NEW_MAPS = [
-  { id: 'frontier', name: 'The new frontier', requires: { features: 10, epics: 5, qa: 5, releases: 5, ontime: 5, bugs: 5 } },
+  { id: 'city', name: 'Night City', requires: { epics: 3 } },
+  { id: 'ruin', name: 'The Buried Ruin', requires: { epics: 8 } },
+  { id: 'ice', name: 'Frozen Base', requires: { epics: 15 } },
 ] as const satisfies readonly { id: string; name: string; requires: Partial<Record<RewardFamilyId, number>> }[];
 
 export interface MapRequirement { family: RewardFamilyId; label: string; count: number; target: number; met: boolean }

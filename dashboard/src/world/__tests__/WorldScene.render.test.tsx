@@ -22,7 +22,8 @@ import { OUTPOST } from '../sites';
 import { FEATURE_BADGES } from '../milestones';
 import { KIT } from '../kit';
 import { SIGNPOST } from '../signpost.generated';
-import { AMBIENT_GROUND, AMBIENT_PROPS } from '../ambient.generated';
+import { AMBIENT_PROPS } from '../ambient.generated';
+import { MAP_AMBIENT } from '../mapAmbient.generated';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -204,12 +205,12 @@ describe('WorldScene', () => {
       const home = { left: figure().style.left, top: figure().style.top };
 
       fireEvent.pointerDown(handle(), { clientX: 500, clientY: 250, pointerId: 1, button: 0 });
-      fireEvent.pointerMove(handle(), { clientX: 700, clientY: 400, pointerId: 1 });
-      fireEvent.pointerUp(handle(), { clientX: 700, clientY: 400, pointerId: 1 });
+      fireEvent.pointerMove(handle(), { clientX: 700, clientY: 150, pointerId: 1 });
+      fireEvent.pointerUp(handle(), { clientX: 700, clientY: 150, pointerId: 1 });
       const moved = { left: figure().style.left, top: figure().style.top };
       expect(moved).not.toEqual(home);
       expect(parseFloat(moved.left) - parseFloat(home.left)).toBeCloseTo(20, 0);   // 200px of 1000
-      expect(parseFloat(moved.top) - parseFloat(home.top)).toBeCloseTo(30, 0);     // 150px of 500
+      expect(parseFloat(moved.top) - parseFloat(home.top)).toBeCloseTo(-20, 0);    // 100px of 500, up
       expect(screen.queryByTestId('card'), 'a drag must not open the cartridge card').toBeNull();
 
       // Remembered: a fresh scene puts it where it was dropped.
@@ -345,7 +346,7 @@ describe('WorldScene', () => {
   it('the scenery is placed sprites; pads are named after machines, and a machine being online parks no shuttle', () => {
     const structures = () => [...document.querySelectorAll<HTMLImageElement>('[data-structure]')];
     const shuttles = () => [...document.querySelectorAll<HTMLElement>('[data-shuttle]')];
-    const expected = OUTPOST.structures.filter((st) => !st.when);
+    const expected = OUTPOST.structures.filter((st) => !st.when && !st.painted);   // the rest is painted in the terrain
     const none = render(<WorldScene agents={[]} activitiesByAgent={{}} pendingPermissions={[]} stuckAlerts={[]} {...handlers} />);
     expect(structures().map((e) => e.dataset.structure).sort()).toEqual(expected.map((st) => st.id).sort());
     expect(shuttles()).toHaveLength(0);
@@ -510,12 +511,13 @@ describe('WorldScene', () => {
     }
   });
 
-  it('the pond, the hologram and the water station move all the time — with nobody on the map and nothing happening', () => {
+  it('the water, the lights and the hologram move all the time — with nobody on the map and nothing happening', () => {
     render(<WorldScene agents={[]} activitiesByAgent={{}} pendingPermissions={[]} stuckAlerts={[]} {...handlers} />);
     const strips = [...document.querySelectorAll<HTMLElement>('[data-ambient]')];
     // Every ambient thing the art build produced is on the map, exactly once.
-    const want = [...Object.keys(AMBIENT_GROUND), ...OUTPOST.structures.filter((st) => AMBIENT_PROPS[st.sprite]).map((st) => st.id)].sort();
-    expect(want).toEqual(expect.arrayContaining(['pond', 'holo-table', 'water-station', 'dish']));
+    const AMBIENT_GROUND = MAP_AMBIENT[OUTPOST.id];
+    const want = [...Object.keys(AMBIENT_GROUND), ...OUTPOST.structures.filter((st) => !st.painted && AMBIENT_PROPS[st.sprite]).map((st) => st.id)].sort();
+    expect(want).toEqual(expect.arrayContaining(['pond', 'light', 'holo-table']));
     expect(strips.map((e) => e.dataset.ambient).sort()).toEqual(want);
     for (const el of strips) {
       const strip = el.querySelector<HTMLElement>('.world-strip')!;
@@ -530,7 +532,7 @@ describe('WorldScene', () => {
       expect(existsSync(resolve(PUBLIC, `.${art.src}`)), `${art.src} is missing from public/`).toBe(true);
     }
     // A moving structure is drawn at the same scale as its still sprite, however much room its motion needs.
-    for (const st of OUTPOST.structures.filter((x) => AMBIENT_PROPS[x.sprite])) {
+    for (const st of OUTPOST.structures.filter((x) => !x.painted && AMBIENT_PROPS[x.sprite])) {
       const el = document.querySelector<HTMLElement>(`[data-ambient="${st.id}"]`)!;
       const art = AMBIENT_PROPS[st.sprite];
       expect(parseFloat(el.style.width), st.id).toBeCloseTo(st.w * (art.w / KIT[st.sprite].w) * 100, 3);
@@ -838,7 +840,7 @@ describe('WorldScene', () => {
     const scenery = [...document.querySelectorAll('[data-structure], [data-ambient], [data-deadline], [data-pennant], [data-building-label], [data-pad-label]')];
     expect(banners.length).toBe(2);
     expect(characters.length).toBe(crowd.length);
-    expect(scenery.length).toBeGreaterThan(15);
+    expect(scenery.length).toBeGreaterThanOrEqual(8);   // the big buildings are in the terrain itself, under everything
     const lowestCharacter = Math.min(...characters.map(z));
     const highestCharacter = Math.max(...characters.map(z));
     expect(Math.max(...scenery.map(z)), 'something in the scenery is drawn over a character').toBeLessThan(lowestCharacter);
@@ -1038,7 +1040,7 @@ describe('the props on the map', () => {
     expect(container.querySelectorAll('[data-zone-label]').length).toBe(4);
   });
 
-  it.each(['scifi', 'fantasy'])('%s: the cut signpost pieces exist and fit together', (theme) => {
+  it.each(['scifi'])('%s: the cut signpost pieces exist and fit together', (theme) => {
     const art = SIGNPOST[theme];
     for (const piece of [art.post, art.left, art.mid, art.right]) expect(existsSync(resolve(PUBLIC, `.${piece.src}`)), piece.src).toBe(true);
     for (const piece of [art.left, art.mid, art.right]) expect(piece.h).toBe(art.boardH);

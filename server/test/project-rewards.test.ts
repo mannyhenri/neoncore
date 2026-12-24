@@ -85,12 +85,12 @@ test('the families: sixteen of them, each with rising thresholds and words for o
   // NeonCore 2.0, "Keep the game": "Add new medals for a completed briefing, a shipped MVP, and QA passed on the first try."
   assert.deepEqual(REWARD_FAMILIES.map((f) => f.id), ['features', 'epics', 'releases', 'bugs', 'qa', 'clean', 'streak', 'ontime', 'fastfix', 'commend', 'briefing', 'mvp', 'firsttry', 'epicstreak', 'epicqa', 'goal']);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'features')!.tiers, [1, 5, 10, 25, 50, 75, 100]);
-  // Goals above projects: the rank moved from epics to goals, so epics earn more medals of their own.
+  // Epics earn medals of their own.
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epics')!.tiers, [1, 3, 5, 10, 25, 50]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'commend')!.tiers, [1, 2, 3, 4, 10, 25]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epicstreak')!.tiers, [2, 3, 5]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'epicqa')!.tiers, [1, 5, 10, 25]);
-  // One medal per promotion: a goal reached is what moves the captain's rank.
+  // One medal per goal reached. They are medals: the rank is earned by epics (rank-epic-promotion.test.ts).
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'goal')!.tiers, [1, 2, 3, 4]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'bugs')!.tiers, [1, 5, 10, 25, 50, 100]);
   assert.deepEqual(REWARD_FAMILIES.find((f) => f.id === 'qa')!.tiers, [5, 25, 50, 100]);
@@ -202,40 +202,23 @@ test('every project is listed, oldest first, each with its own counts', () => {
   assert.deepEqual([all[ia].earned, all[ib].earned], [1, 0]);
 });
 
-test('a new map opens when the whole outfit has done ALL of it — every project together — and stays open', () => {
-  // This file's other tests left projects behind; start the count from what is there.
-  const map = () => worldProgress(NOW).maps.find((m) => m.id === 'frontier')!;
-  assert.deepEqual(NEW_MAPS[0].requires, { features: 10, epics: 5, qa: 5, releases: 5, ontime: 5, bugs: 5 });
+test('the maps open one at a time, at 3, 8 and 15 epics delivered by every project together — and stay open', () => {
+  assert.deepEqual(NEW_MAPS.map((m) => [m.id, m.requires]), [['city', { epics: 3 }], ['ruin', { epics: 8 }], ['ice', { epics: 15 }]]);
+  // This file's other tests left projects behind; start the count from nothing.
   db.exec(`DELETE FROM goals; DELETE FROM projects; DELETE FROM project_changelog; DELETE FROM triage_issues; DELETE FROM qa_runs; DELETE FROM qa_targets; DELETE FROM settings WHERE key LIKE 'world.map.%'`);
-  assert.deepEqual([map().met, map().total, map().unlocked, map().unlockedAt], [0, 6, false, null]);
-  assert.deepEqual(map().requirements.map((r) => [r.family, r.target, r.label]), [
-    ['features', 10, '10 features delivered'], ['epics', 5, '5 epics delivered'], ['qa', 5, '5 QA runs'],
-    ['releases', 5, '5 releases shipped'], ['ontime', 5, '5 features delivered on time'], ['bugs', 5, '5 bugs fixed'],
+  const open = (now = NOW) => worldProgress(now).maps.filter((m) => m.unlocked).map((m) => m.id);
+  assert.deepEqual(worldProgress(NOW).maps.map((m) => m.requirements.map((r) => [r.family, r.count, r.target, r.label])), [
+    [['epics', 0, 3, '3 epics delivered']], [['epics', 0, 8, '8 epics delivered']], [['epics', 0, 15, '15 epics delivered']],
   ]);
-
-  // Two projects share the work: neither would open the map alone.
+  // Two projects share the work: the epics of both count. Every count from 1 to 16 is checked.
   const a = project('North'); const b = project('South');
-  const done: string[] = [];
-  const step = (family: string, add: () => void, also: string[] = []) => {
-    assert.equal(map().unlocked, false, `open before ${family} was met`);
-    add();
-    done.push(family, ...also);
-    const now = map();
-    assert.deepEqual(now.requirements.filter((r) => r.met).map((r) => r.family).sort(), [...done].sort(), `after ${family}`);
-    assert.equal(now.met, done.length);
-  };
-  step('epics', () => { for (let k = 0; k < 5; k++) feature(k % 2 ? a : b, { doneOn: '2026-10-01', epicId: createEpic(k % 2 ? a : b, { name: `E${k}` }).id }); });   // 5 features too
-  step('ontime', () => { for (let k = 0; k < 5; k++) feature(k < 3 ? a : b, { doneOn: '2026-10-01', target: '2026-10-05' }); }, ['features']);                      // …and that makes 10 features: met with it
-  step('qa', () => { qaRuns(a, ['passed', 'failed']); qaRuns(b, ['passed', 'passed', 'passed_with_repair']); });
-  step('releases', () => { release(a, '1.0.0', 2); release(a, '1.1.0', 1); release(b, '0.1.0', 1); release(b, '0.2.0', 1); release(b, '0.3.0', 4); });
-  assert.equal(map().unlocked, false, 'five of six is not open');
-  for (let k = 0; k < 5; k++) bug(k < 2 ? '/code/north' : '/code/south', 'fixed');
-  const open = map();
-  assert.deepEqual([open.met, open.unlocked, open.unlockedAt], [6, true, new Date(NOW).toISOString()]);
-  assert.deepEqual(open.requirements.map((r) => r.count), [10, 5, 5, 5, 5, 5]);
-
-  // A place that was discovered stays discovered: a count falling back later does not close it, and the date does not move.
-  db.exec(`DELETE FROM triage_issues`);
-  const later = worldProgress(NOW + 86_400_000).maps[0];
-  assert.deepEqual([later.met, later.unlocked, later.unlockedAt], [5, true, new Date(NOW).toISOString()]);
+  for (let n = 1; n <= 16; n++) {
+    const p = n % 2 ? a : b;
+    feature(p, { doneOn: '2026-10-01', epicId: createEpic(p, { name: `E${n}` }).id });
+    assert.deepEqual(open(), [['city', 3], ['ruin', 8], ['ice', 15]].filter(([, at]) => n >= (at as number)).map(([id]) => id), `${n} epics`);
+  }
+  // A place that was discovered stays discovered: a count falling back does not close it, and the date does not move.
+  db.exec('DELETE FROM goals');
+  assert.deepEqual(open(NOW + 86_400_000), ['city', 'ruin', 'ice']);
+  assert.deepEqual(worldProgress(NOW + 86_400_000).maps.map((m) => m.unlockedAt), Array(3).fill(new Date(NOW).toISOString()));
 });

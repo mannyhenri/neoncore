@@ -38,6 +38,7 @@ import '../src/lib/qa/target-setup.js';
 import '../src/lib/design-pages.js';
 import '../src/lib/test-builds.js';
 import '../src/lib/tester-failures.js';
+import '../src/lib/tester/epic-gate.js';
 import { deleteProjectCascade } from '../src/lib/project-delete.ts';
 
 installStubIO();
@@ -45,8 +46,7 @@ const ISO = new Date().toISOString();
 let n = 0;
 
 /** History that outlives its project: the row stays and only stops naming it. Everything else goes. */
-// mail_messages: correspondence with people outside — the message (and the bug it became, which lives by repository) outlasts the project.
-const KEPT_WITHOUT_PROJECT = ['workflows', 'tasks', 'goal_pilot_stages', 'goals', 'mail_messages'];
+const KEPT_WITHOUT_PROJECT = ['workflows', 'tasks', 'goal_pilot_stages', 'goals'];
 
 interface Col { name: string; type: string; notnull: number; dflt_value: string | null; pk: number }
 

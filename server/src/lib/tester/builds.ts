@@ -74,6 +74,8 @@ export interface BuildInput {
   /** The clone on this Mac; else found by remote / repo name (a build sent from another Mac). */
   repoPath?: string; remote?: string; repoName?: string;
   featureName?: string; featureGoalId?: string; changes?: string;
+  /** The finished epic this is the build of (epic-delivery.ts). */
+  epicId?: string;
 }
 
 let queue: Promise<void> = Promise.resolve();
@@ -94,7 +96,7 @@ export function requestBuild(input: BuildInput): Release | null {
   let findError = '';
   if (!repoPath) { try { repoPath = hubRepoFor(input.projectId, input.remote ?? '', input.repoName ?? ''); } catch (err) { findError = err instanceof Error ? err.message : String(err); } }
   const rel = createRelease(input.projectId, {
-    featureName: input.featureName || branch.split('/').pop(), featureGoalId: input.featureGoalId, branch, repoPath, notes: input.changes, targets: targetsOf(p.builds),
+    featureName: input.featureName || branch.split('/').pop(), featureGoalId: input.featureGoalId, epicId: input.epicId, branch, repoPath, notes: input.changes, targets: targetsOf(p.builds),
   });
   const commit = String(input.commit ?? '').trim();
   if (commit && !/^[0-9a-f]{7,40}$/i.test(commit)) throw new TesterError('that is not a commit', 400);

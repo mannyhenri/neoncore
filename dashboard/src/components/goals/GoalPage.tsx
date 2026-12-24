@@ -225,6 +225,7 @@ export function GoalPage({ page, goals, unattached, agents, reload }: {
           <div className="min-w-0 flex-1">
             <div className={label}>Destination · {goal.owner ? `owner ${goal.owner}` : 'no owner yet'} · {dateLine}</div>
             <h2 className="text-[22px] font-bold text-white leading-tight break-words">{goal.name}</h2>
+            {goal.promise && <p data-goal-promise className="text-[15px] text-[#FFE39A] mt-1 max-w-[900px]" title="The promise: who gets what when this goal is reached. Every project, epic and feature under it is written against it.">“{goal.promise}”</p>}
             {goal.why && <p className="text-[14px] text-gray-300 mt-1 max-w-[900px]">{goal.why}</p>}
           </div>
           <div className="flex gap-2 flex-wrap">
