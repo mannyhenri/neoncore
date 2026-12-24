@@ -33,8 +33,8 @@ their own Claude Code or Codex account. Do not host models yet, and do not resel
   extra hour, earns a 64% to 67% gross margin and breaks even at 72 to 75 customers (DERIVED, ASSUMED prices).
   That holds at an ASSUMED 90% cache-hit rate. At 50% the margin is 31%, and at zero the plan loses money.
 - **Against Claude Ultra.** A customer on Claude Ultra pays $200 flat inside its unpublished limit [S51]. Solo
-  plus a Kimi plan priced for a 70% margin is cheaper only up to 41 successful tasks a month; with DeepSeek, up
-  to 217. Solo, the add-on and the customer's own Ultra come to $248. NeonCore hosting Kimi on AWS costs $335
+  plus a Kimi plan priced for a 70% margin is cheaper only up to 40 successful tasks a month; with DeepSeek, up
+  to 216. Solo, the add-on and the customer's own Ultra come to $248. NeonCore hosting Kimi on AWS costs $335
   to $1,118 per customer before any margin, and $873 if Kimi runs at half the assumed speed and 40% success.
 - **What blocks it.** Three things must be settled before any build: written confirmation of the model vendors'
   terms (T1, Credentials), a headless way to start an agent (T1, Sandbox execution), and token metering for Codex,
@@ -328,7 +328,7 @@ costs a tenth and reaches about three-quarters of the quality.
 | Qwen4-35B-A3B | Yes, Apache-2.0 | no row | 21.2 | 29.7% | $0.06 / none / $0.36 [S50] |
 | Qwen 4 Max | No, API only | 49.49% | 49.5 | no row | $1.50 / none / $4.50 [S50] |
 
-- **Kimi K3.1 Pro is on par, and it is not cheaper.** It scores at or above Claude Sonnet 5.6 on both runs of
+- **Kimi K3.1 Pro is the one at assumed parity, and it is not cheaper.** It scores at or above Claude Sonnet 5.6 on both runs of
   Terminal-Bench 4.1 [S17][S19]. Baseten sells it at Sonnet's own input and output prices, with cached input at
   double Sonnet's [S45]. It generates about 33 tokens a second against 170 for Sonnet [S19], and it ranks well
   below GPT-6.2 Sol on SWE-rebench [S48].
@@ -550,23 +550,25 @@ COST MODEL: cloud-hosted coding agents (us-east-1, USD, on-demand, 730 h/month)
      the same runs at Claude Sonnet 5.6 list price                $23.19     $46.38     $92.75    $231.88    $463.75
    Solo + cloud runs add-on + the customer's own Ultra           $248.00    $248.00    $248.00    $277.62    $343.25
    Solo + DeepSeek plan as proposed (hours, $2.00 extra)          $98.00     $98.00     $98.00    $211.49    $414.98
-     gross margin on the plan                                      86.5%      80.0%      66.9%      68.2%      69.7%
-   Solo + Kimi per-task plan, extras at 70% margin               $134.69    $236.62    $440.48  $1,052.04  $2,071.32
-   Solo + Kimi per-task plan, extras at cost                     $108.05    $135.96    $191.79    $359.27    $638.41
-   Solo + DeepSeek per-task plan, extras at 70% margin            $98.00     $98.00    $108.17    $225.49    $421.03
-   Solo + DeepSeek per-task plan, extras at cost                  $98.00     $98.00    $100.78    $132.91    $186.46
+     gross margin on the DeepSeek plan alone, without Solo         86.5%      80.0%      66.9%      68.2%      69.7%
+   Solo + Kimi per-task plan, extras at 70% margin               $134.72    $236.72    $440.72  $1,052.72  $2,072.72
+   Solo + Kimi per-task plan, extras at cost                     $108.08    $136.08    $192.08    $360.08    $640.08
+   Solo + DeepSeek per-task plan, extras at 70% margin            $98.00     $98.00    $108.27    $226.77    $424.27
+   Solo + DeepSeek per-task plan, extras at cost                  $98.00     $98.00    $100.86    $133.86    $188.86
+   hourly DeepSeek plan with Solo is cheaper than Claude Ultra up to 235 tasks; the cloud runs add-on bills overage from 138 tasks
    per-task plans are alternatives to the hourly plan, built to hold the target margin; lines on the Solo invoice
+   extra-task rates are billed in whole cents, rounded up; bills and thresholds below use those billed rates
    Kimi K3.1 Pro: $79.00 includes 16 successful tasks; an extra task costs us $1.08, bills $4.08 at margin or $1.12 at cost
-      with Solo, cheaper than Claude Ultra ($200.00): up to 41 tasks at margin, up to 107 tasks with extras at cost
+      with Solo, cheaper than Claude Ultra ($200.00): up to 40 tasks at margin, up to 107 tasks with extras at cost
       with Solo, cheaper than Claude Max ($100.00): up to 16 tasks at margin, up to 17 tasks with extras at cost
    GLM-5.4: $79.00 includes 15 successful tasks; an extra task costs us $1.17, bills $4.45 at margin or $1.22 at cost
       with Solo, cheaper than Claude Ultra ($200.00): up to 37 tasks at margin, up to 98 tasks with extras at cost
       with Solo, cheaper than Claude Max ($100.00): up to 15 tasks at margin, up to 16 tasks with extras at cost
-   DeepSeek V4.1 Flash 1214: $79.00 includes 87 successful tasks; an extra task costs us $0.21, bills $0.78 at margin or $0.21 at cost
-      with Solo, cheaper than Claude Ultra ($200.00): up to 217 tasks at margin, up to 563 tasks with extras at cost
+   DeepSeek V4.1 Flash 1214: $79.00 includes 87 successful tasks; an extra task costs us $0.21, bills $0.79 at margin or $0.22 at cost
+      with Solo, cheaper than Claude Ultra ($200.00): up to 216 tasks at margin, up to 550 tasks with extras at cost
       with Solo, cheaper than Claude Max ($100.00): up to 89 tasks at margin, up to 96 tasks with extras at cost
-   Qwen4-35B-A3B: $79.00 includes 33 successful tasks; an extra task costs us $0.54, bills $2.03 at margin or $0.56 at cost
-      with Solo, cheaper than Claude Ultra ($200.00): up to 83 tasks at margin, up to 216 tasks with extras at cost
+   Qwen4-35B-A3B: $79.00 includes 33 successful tasks; an extra task costs us $0.54, bills $2.04 at margin or $0.56 at cost
+      with Solo, cheaper than Claude Ultra ($200.00): up to 82 tasks at margin, up to 215 tasks with extras at cost
       with Solo, cheaper than Claude Max ($100.00): up to 33 tasks at margin, up to 36 tasks with extras at cost
    NeonCore hosts Kimi K3.1 Pro on AWS (eight B300 GPUs per replica, throughput ASSUMED, fleet sized for the peak)
      100 customers: our cost per customer                      $1,113.62  $1,115.10  $1,118.05  $1,126.92  $2,233.31
@@ -823,16 +825,17 @@ limit; anything beyond it is billed by Anthropic at API rates and is not in the 
 | The same runs at Claude Sonnet 5.6 list price | $23 | $46 | $93 | $232 | $464 |
 | Solo + cloud runs add-on + the customer's own Ultra | $248 | $248 | $248 | $278 | $343 |
 | Solo + DeepSeek plan as proposed ($79, 45 hours, $2.00 an hour) | $98 | $98 | $98 | $211 | $415 |
-| Gross margin on that plan | 86.5% | 80.0% | 66.9% | 68.2% | 69.7% |
-| Solo + Kimi per-task plan, extras at margin | $135 | $237 | $440 | $1,052 | $2,071 |
-| Solo + Kimi per-task plan, extras at cost | $108 | $136 | $192 | $359 | $638 |
-| Solo + DeepSeek per-task plan, extras at margin | $98 | $98 | $108 | $225 | $421 |
-| Solo + DeepSeek per-task plan, extras at cost | $98 | $98 | $101 | $133 | $186 |
+| Gross margin on the DeepSeek plan alone, without Solo | 86.5% | 80.0% | 66.9% | 68.2% | 69.7% |
+| Solo + Kimi per-task plan, extras at margin | $135 | $237 | $441 | $1,053 | $2,073 |
+| Solo + Kimi per-task plan, extras at cost | $108 | $136 | $192 | $360 | $640 |
+| Solo + DeepSeek per-task plan, extras at margin | $98 | $98 | $108 | $227 | $424 |
+| Solo + DeepSeek per-task plan, extras at cost | $98 | $98 | $101 | $134 | $189 |
 | Solo + Kimi hosted by NeonCore on AWS, 100 customers, at margin | $4,237 | $4,243 | $4,254 | $4,288 | $8,479 |
 | Solo + Kimi hosted by NeonCore on AWS, 1,000 customers, at margin | $448 | $867 | $1,286 | $2,942 | $5,836 |
 
-The add-on row rises above 100 tasks because the customer passes the add-on's 40 included sandbox-hours and
-pays $0.90 for each further hour.
+The add-on row rises from 138 tasks, where the customer passes the add-on's 40 included sandbox-hours and
+pays $0.90 for each further hour. The margin row covers the DeepSeek plan only; with Solo on the same invoice
+the whole-invoice margin differs (82.9% at 25 tasks, against 86.5%).
 
 The table holds two kinds of plan, and they are not the same offer:
 
@@ -841,24 +844,27 @@ The table holds two kinds of plan, and they are not the same offer:
 - **The per-task plans** are alternatives built for this comparison. Each is $79, includes as many successful
   tasks as a 70% gross margin allows, then charges per extra task: "at margin" keeps the 70%, "at cost" adds
   only the card fee. Each is a line on the Solo invoice, so it carries no second fixed card fee.
+- **Rounding.** Extra-task rates are billed in whole cents, rounded up. Bills and thresholds use those billed
+  rates. Unit costs are shown rounded.
 
 | Per-task plan at $79 | Included tasks | Extra task costs NeonCore | Billed at margin | Billed at cost | With Solo, cheaper than Ultra up to | With extras at cost |
 | --- | --- | --- | --- | --- | --- | --- |
-| Kimi K3.1 Pro | 16 | $1.08 | $4.08 | $1.12 | 41 tasks | 107 tasks |
+| Kimi K3.1 Pro | 16 | $1.08 | $4.08 | $1.12 | 40 tasks | 107 tasks |
 | GLM-5.4 | 15 | $1.17 | $4.45 | $1.22 | 37 tasks | 98 tasks |
-| DeepSeek V4.1 Flash 1214 | 87 | $0.21 | $0.78 | $0.21 | 217 tasks | 563 tasks |
-| Qwen4-35B-A3B | 33 | $0.54 | $2.03 | $0.56 | 83 tasks | 216 tasks |
+| DeepSeek V4.1 Flash 1214 | 87 | $0.21 | $0.79 | $0.22 | 216 tasks | 550 tasks |
+| Qwen4-35B-A3B | 33 | $0.54 | $2.04 | $0.56 | 82 tasks | 215 tasks |
 
 - **Every open model undercuts Ultra for a light user.** Solo plus any of the four plans is $98 until the
   included tasks run out. What differs is how far that lasts.
-- **Kimi, the on-par model, lasts to 41 tasks a month** at a 70% margin, and to 107 with extras at cost.
+- **Kimi, the model at assumed parity, lasts to 40 tasks a month** at a 70% margin, and to 107 with extras at cost.
   Against Claude Max ($100) it lasts only as far as its 16 included tasks.
-- **Why a subscription wins above that.** Kimi's tokens cost what Sonnet's cost. Ultra sells Claude's tokens
+- **Why a subscription wins above that.** Kimi's tokens cost slightly more per run than Sonnet's ($0.58
+  against $0.53). Ultra sells Claude's tokens
   at a flat price that, for a heavy user, is below list: 250 tasks would cost $232 at list price. NeonCore
   cannot resell a token-priced model with a margin and undercut that.
-- **DeepSeek lasts furthest:** 217 tasks at margin and 563 at cost. It is the weaker model. Qwen lasts to 83
+- **DeepSeek lasts furthest:** 216 tasks at margin and 550 at cost. It is the weaker model. Qwen lasts to 82
   and is weaker still.
-- **The hourly DeepSeek plan stays under Ultra to 100 tasks and passes it by 250** ($211).
+- **The hourly DeepSeek plan with Solo stays under Ultra through 235 tasks** and passes it at 236.
 - **NeonCore hosting Kimi on AWS is the most expensive route at every volume shown.**
 - **What Ultra's limit hides.** If a heavy customer hits Ultra's weekly limit, further work is billed at API
   rates [S51], and the comparison shifts toward the per-token plans. NeonCore has no data on where that limit

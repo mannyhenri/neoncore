@@ -300,7 +300,8 @@ def plan_terms(model, gm):
     fixed = evaluate("api_paid", n, 0.0001, u, managed_over(model))["per_customer"]  # platform share with no usage
     room = A("managed_price") * (1 - A("stripe_pct") - gm) - fixed
     included = max(0, math.floor(room / unit + 1e-9))
-    return included, unit / (1 - A("stripe_pct") - gm), unit / (1 - A("stripe_pct")), fixed
+    cents = lambda x: math.ceil(x * 100 - 1e-9) / 100  # extras are billed in whole cents, rounded up
+    return included, cents(unit / (1 - A("stripe_pct") - gm)), cents(unit / (1 - A("stripe_pct"))), fixed
 
 
 def plan_bill(model, tasks, gm, at_cost=False):
@@ -532,12 +533,16 @@ def report():
     row("Solo + cloud runs add-on + the customer's own Ultra", lambda v: solo + ultra + addon_case(hours_for(v, A("p_success_api")), n, u)["revenue"])
     dp = A("p_success_open_deepseek")
     row("Solo + DeepSeek plan as proposed (hours, $2.00 extra)", lambda v: solo + managed_case("deepseek", hours_for(v, dp), n, u)["revenue"])
-    row("  gross margin on the plan", lambda v: managed_case("deepseek", hours_for(v, dp), n, u)["gm"], pct)
+    row("  gross margin on the DeepSeek plan alone, without Solo", lambda v: managed_case("deepseek", hours_for(v, dp), n, u)["gm"], pct)
     for m in ("kimi", "deepseek"):
         name = MANAGED_LABEL[m].split(" (")[0].split(" V4")[0].split(" K3")[0]
         row(f"Solo + {name} per-task plan, extras at {gm:.0%} margin", lambda v, m=m: solo + plan_bill(m, v, gm))
         row(f"Solo + {name} per-task plan, extras at cost", lambda v, m=m: solo + plan_bill(m, v, gm, True))
+    hx = max(t for t in range(1, 5000) if solo + A("managed_price") + max(0.0, hours_for(t, dp) - A("managed_included_sandbox_hours")) * A("managed_overage_sandbox_hour") < ultra)
+    ax = max(t for t in range(1, 5000) if hours_for(t, A("p_success_api")) <= A("addon_included_sandbox_hours"))
+    w(f"   hourly DeepSeek plan with Solo is cheaper than Claude Ultra up to {hx} tasks; the cloud runs add-on bills overage from {ax + 1} tasks")
     w("   per-task plans are alternatives to the hourly plan, built to hold the target margin; lines on the Solo invoice")
+    w("   extra-task rates are billed in whole cents, rounded up; bills and thresholds below use those billed rates")
     for m in ("kimi", "glm", "deepseek", "qwen"):
         inc, rate, cost_rate, fixed = plan_terms(m, gm)
         name = MANAGED_LABEL[m].split(" (")[0]
@@ -693,8 +698,11 @@ def check():
         cogs_inc = fixed + inc * task_cogs(m)
         ok(gross_margin(mp_, cogs_inc, False) >= gm - 1e-9, f"{m} plan: the included tasks keep the target margin")
         ok(gross_margin(mp_, cogs_inc + task_cogs(m), False) < gm, f"{m} plan: one more included task would break it")
-        ok(near(gross_margin(rate, task_cogs(m), False), gm), f"{m} plan: an extra task at the margin rate earns the target margin")
-        ok(near(gross_margin(cost_rate, task_cogs(m), False), 0.0), f"{m} plan: an extra task at cost earns nothing")
+        ok(gm <= gross_margin(rate, task_cogs(m), False) and gross_margin(rate - 0.01, task_cogs(m), False) < gm,
+           f"{m} plan: the margin rate is the lowest whole-cent price that earns the target margin")
+        ok(0 <= gross_margin(cost_rate, task_cogs(m), False) and gross_margin(cost_rate - 0.01, task_cogs(m), False) < 0,
+           f"{m} plan: the cost rate is the lowest whole-cent price that loses nothing")
+        ok(near(rate * 100, round(rate * 100)) and near(cost_rate * 100, round(cost_rate * 100)), f"{m} plan: rates are whole cents")
         for ref in (A("claude_ultra_price"), A("claude_max_price")):
             for at_cost in (False, True):
                 x = crossover(m, gm, ref, at_cost)
