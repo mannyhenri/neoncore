@@ -178,6 +178,14 @@ function getIdentity() {
   };
 }
 
+// ── Session identity ────────────────────────────────────────────────────────
+// One cartridge (machine + repo + engine) can have several sessions: two terminals in one repo
+// each run a relay, and both register into the same cartridge. This id names THIS one, so the
+// server can address a message to this session and not to its sibling
+// (server/src/lib/cartridge-sessions.ts). It rides on the register call, the socket joins and
+// the pending drain.
+const RELAY_ID = `relay-${process.pid}`;
+
 // ── Server calls ────────────────────────────────────────────────────────────
 async function registerAgent(identity) {
   const res = await fetch(`${URL}/api/agents/register`, {
@@ -194,6 +202,7 @@ async function registerAgent(identity) {
       // hook fired and corrected it. On a cold start there is genuinely nothing to name yet,
       // so the pid label stands until the hooks report the session Claude Code assigns.
       sessionId: resumeArgs ? RESUME_SESSION_ID : `relay-${process.pid}`,
+      relayId: RELAY_ID,
       agentType: AGENT_TYPE,
       status: 'idle',
     }),
@@ -208,8 +217,12 @@ async function registerAgent(identity) {
 // plain text that outlives it and gets quoted into bug reports.
 // Only Claude Code binds that socket; Codex has no addressed inbox, and a pid
 // reported for them made the server try to deliver there (the server refuses it as well).
+//
+// Every engine also reports WHICH SESSION this is (relayId + the engine's pid), so a hook
+// fired inside the engine can be matched to this relay's socket.
 async function reportInbox(pid) {
-  if (!pid || AGENT_TYPE !== 'claude') return;
+  if (!pid) return;
+  if (AGENT_TYPE !== 'claude') return reportSession(pid);
   try {
     const res = await fetch(`${URL}/api/agents/register`, {
       method: 'POST',
@@ -221,6 +234,8 @@ async function reportInbox(pid) {
         repoName: identityForInbox.repoName,
         branch: identityForInbox.branch,
         agentType: AGENT_TYPE,
+        relayId: RELAY_ID,
+        enginePid: pid,
         inboxPid: pid,
         inboxToken: INBOX_TOKEN,
       }),
@@ -232,6 +247,30 @@ async function reportInbox(pid) {
   }
 }
 
+// The same report for an engine with no addressed inbox (Codex): only who this session is.
+async function reportSession(pid) {
+  try {
+    const res = await fetch(`${URL}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({
+        name: `${identityForInbox.machine}/${identityForInbox.repoName}`,
+        machine: identityForInbox.machine,
+        repoPath: identityForInbox.repoPath,
+        repoName: identityForInbox.repoName,
+        branch: identityForInbox.branch,
+        agentType: AGENT_TYPE,
+        relayId: RELAY_ID,
+        enginePid: pid,
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    log(`Reported session ${RELAY_ID} (engine pid ${pid})`);
+  } catch (err) {
+    log(`reportSession failed: ${err}`);
+  }
+}
+
 function markDelivered(commandId) {
   fetch(`${URL}/api/commands/delivered/${commandId}`, { method: 'POST' })
     .catch((err) => log(`markDelivered failed: ${err}`));
@@ -239,7 +278,8 @@ function markDelivered(commandId) {
 
 async function drainPending(agentId, inject) {
   try {
-    const res = await fetch(`${URL}/api/commands/pending/${agentId}`);
+    // relayId: commands addressed to another session of this cartridge are not ours to take.
+    const res = await fetch(`${URL}/api/commands/pending/${agentId}?relayId=${encodeURIComponent(RELAY_ID)}`);
     const commands = await res.json();
     if (Array.isArray(commands) && commands.length > 0) {
       log(`Draining ${commands.length} pending command(s)`);
@@ -322,7 +362,8 @@ async function main() {
       cwd: process.cwd(),
       // NEONCORE_AGENT_ID: this cartridge's id, inherited by the agent's MCP server so that
       // neoncore_message_agent can say who a message is from (server/src/lib/peer-message.ts).
-      env: { ...process.env, CLAUDE_CODE_MESSAGING_TOKEN: INBOX_TOKEN, ...(agentId ? { NEONCORE_AGENT_ID: agentId } : {}) },
+      // NEONCORE_RELAY_ID: which session of that cartridge this is (see RELAY_ID).
+      env: { ...process.env, CLAUDE_CODE_MESSAGING_TOKEN: INBOX_TOKEN, NEONCORE_RELAY_ID: RELAY_ID, ...(agentId ? { NEONCORE_AGENT_ID: agentId } : {}) },
     });
     ptyProc = proc;
     proc.onData((data) => process.stdout.write(data));
@@ -384,14 +425,19 @@ async function main() {
       log('Socket connected — joining agent room');
       // register_extension lands us in the path room; join_agent_room makes this
       // socket the primary for agent:<id>, which is where sendCommandToAgent emits.
-      socket.emit('register_extension', { machine: identity.machine, repoPath: identity.repoPath, agentType: AGENT_TYPE });
-      socket.emit('join_agent_room', { agentId });
+      // relayId names this session among the cartridge's sessions (see RELAY_ID).
+      socket.emit('register_extension', { machine: identity.machine, repoPath: identity.repoPath, agentType: AGENT_TYPE, relayId: RELAY_ID });
+      socket.emit('join_agent_room', { agentId, relayId: RELAY_ID });
       drainPending(agentId, inject); // catch anything queued while we were away
     });
 
     socket.on('command_send', (command) => {
       if (command.agentId && command.agentId !== agentId) {
         log(`Ignoring command for ${command.agentId} (we are ${agentId})`);
+        return;
+      }
+      if (command.targetRelay && command.targetRelay !== RELAY_ID) {
+        log(`Ignoring command ${command.id} for session ${command.targetRelay} (we are ${RELAY_ID})`);
         return;
       }
       inject(command);

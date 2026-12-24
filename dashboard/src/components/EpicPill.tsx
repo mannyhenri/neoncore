@@ -5,6 +5,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type { RoadmapChart } from '../types';
+import { ROADMAP_ART } from '../world/roadmap/roadmapArt.generated';
+import { THEME } from '../world/theme';
 
 export interface FeatureEpic { id: string; name: string; icon: string; done: number; total: number }
 
@@ -29,11 +31,13 @@ export function EpicPill({ epic, className = '' }: { epic?: FeatureEpic; classNa
   const left = Math.max(0, epic.total - epic.done);
   const state = left === 0 ? 'finished' : left <= 2 ? 'close' : 'far';
   const words = left === 0 ? 'finished' : left === 1 ? 'last one' : left === 2 ? '2 to go' : `${epic.done} of ${epic.total}`;
+  // The icon is the name of a drawn emblem (the roadmap's), or an emoji on an older epic.
+  const glyph = (ROADMAP_ART[THEME] ?? ROADMAP_ART.scifi).icons.find((i) => i.id === epic.icon)?.src;
   const title = left === 0 ? `Epic "${epic.name}": all ${epic.total} features done` : `Epic "${epic.name}": ${epic.done} of ${epic.total} features done, ${left} to go`;
   return (
     <span data-epic-pill data-state={state} title={title}
       className={`inline-flex items-center max-w-[220px] truncate text-[11px] px-2 py-0.5 rounded-full border whitespace-nowrap ${TONE[state]} ${className}`}>
-      {epic.icon ? `${epic.icon} ` : ''}{epic.name} · {words}
+      {glyph ? <img src={glyph} alt="" className="inline-block w-3.5 h-3.5 mr-1 align-[-2px]" /> : epic.icon && !/^[a-z-]+$/.test(epic.icon) ? `${epic.icon} ` : ''}{epic.name} · {words}
     </span>
   );
 }

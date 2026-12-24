@@ -65,7 +65,7 @@ export function NeedsYouScreen({ onOpenFeature, onOpenRun }: { onOpenFeature: (f
       <ScrollView style={s.page} contentContainerStyle={[s.content, adaptive]}
         refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void refresh(); void refreshFleet(); }} tintColor={theme.accent} />}>
         <View style={[s.bridge, count > 0 ? s.bridgeCall : null]}>
-          {captain ? <Sprite art={captain} anim={count > 0 ? 'call' : 'idle'} height={92} fps={count > 0 ? 6 : 3} /> : null}
+          {captain ? <Sprite art={captain} anim={count > 0 ? 'call' : 'idle'} height={156} fps={count > 0 ? 6 : 3} /> : null}
           <View style={s.bridgeSide}>
             <Text style={s.kicker}>THE BRIDGE</Text>
             <Text style={s.headline}>{loading ? 'Checking…' : count === 0 ? 'Nothing waits on you.' : `${count} thing${count === 1 ? '' : 's'} need${count === 1 ? 's' : ''} you`}</Text>

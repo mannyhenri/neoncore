@@ -7,6 +7,7 @@ import { libelleContexte } from './context-label.js';
 import { getIO, agentHasLiveSocket } from '../ws.js';
 import { inboxReachable } from './inbox-client.js';
 import { sendCommandToAgent } from './send-command.js';
+import { pinConferSessions, conferSessionFor } from './cartridge-sessions.js';
 import { noChannel } from './delivery.js';
 import { busyRepoSiblings } from './queue-runner.js';
 import { getServerBaseUrl, AUTH_CURL_HEADER } from './server-url.js';
@@ -681,6 +682,11 @@ export function startConfer(input: {
   peerReview?: boolean;
   /** true = the leftover pass (LEFTOVER_MILESTONE): one milestone to the owners of what is open. */
   leftover?: boolean;
+  /**
+   * agentId → the session of that cartridge taking part (lib/cartridge-sessions.ts). A cartridge
+   * left out is pinned to its primary session. Pinned for the confer's lifetime.
+   */
+  participantSessions?: Record<string, string>;
 }): ConferSession {
   const id = uuid();
   const now = new Date().toISOString();
@@ -698,6 +704,11 @@ export function startConfer(input: {
     id, input.repoName, input.repoPath, input.task, JSON.stringify(input.participantIds), now,
     JSON.stringify(input.attachmentBlocks || {}), mode, isolation, JSON.stringify(worktrees), buildRounds,
   );
+
+  // WHICH SESSION of each cartridge is in this confer — fixed now, so no later turn can drift
+  // into another session of the same cartridge. Never allowed to stop a confer from starting.
+  try { pinConferSessions(id, input.participantIds, input.participantSessions || {}); }
+  catch (err) { console.warn(`[confer] ${id}: session pin failed: ${err instanceof Error ? err.message : String(err)}`); }
 
   // The merge step exists to combine slices of ONE repo. Participants each in their own repo have
   // nothing to merge — "agree an integrator" there is twenty minutes of two agents confirming to
@@ -784,7 +795,7 @@ export function cancelConfer(id: string): ConferSession | null {
         deliverToAgent(
           pid,
           '[NeonCore Confer · cancelled] This confer has been cancelled. Stop working on the confer task and wait for new instructions.',
-          (id, body) => sendCommandToAgent(id, body, false, undefined, { trackObjective: false }),
+          (agentId, body) => sendCommandToAgent(agentId, body, false, undefined, { trackObjective: false, sessionKey: conferSessionFor(id, agentId) }),
         );
       } catch (err) {
         console.warn(`[confer] ${id} cancel: could not notify ${pid}: ${err instanceof Error ? err.message : String(err)}`);
@@ -837,7 +848,7 @@ export async function resumeConfer(id: string): Promise<{ ok: true; session: Con
   for (const pid of pending) {
     const url = `${baseUrl()}/api/confer/${id}/milestone/${pid}/done`;
     const text = `[NeonCore Confer · resumed] Continue ${milestone.name} (${idx + 1}/${session.milestones!.length}) on ${session.repoName}. Previous milestones and your peers' completion signals were preserved. Coordinate with your peer(s), then report YOUR result with: curl -s -X POST "${url}" ${AUTH_CURL_HEADER} -H "Content-Type: application/json" -d '{"result":"<brief summary>"}'`;
-    const out = deliverToAgent(pid, text, (agentId, body) => sendCommandToAgent(agentId, body, false));
+    const out = deliverToAgent(pid, text, (agentId, body) => sendCommandToAgent(agentId, body, false, undefined, { sessionKey: conferSessionFor(id, agentId) }));
     if (out.delivered) delivered++;
   }
   if (delivered !== pending.length) {
@@ -1032,7 +1043,8 @@ export async function dispatchMilestone(sessionId: string, idx: number): Promise
   for (const me of participants) {
     const peers = participants.filter((p) => p.id !== me.id);
     const prompt = buildMilestonePrompt(session, idx, me, peers, attachmentBlocks, sessionLedger(me.id));
-    const out = deliverToAgent(me.id, prompt, (id, body) => sendCommandToAgent(id, body, false));
+    // To the session pinned to this confer — the same one for every turn (lib/cartridge-sessions.ts).
+    const out = deliverToAgent(me.id, prompt, (id, body) => sendCommandToAgent(id, body, false, undefined, { sessionKey: conferSessionFor(session.id, id) }));
     if (!out.delivered) {
       undelivered += 1;
       console.error(`[confer] ${sessionId} milestone ${idx} (${milestoneName}): NOT delivered to ${me.agentType} ${me.id} — ${out.reason || 'unknown'}`);
@@ -1168,6 +1180,8 @@ export function reconcileConfers(now = Date.now()): void {
           pid,
           `[NeonCore Confer · reminder] You are on milestone ${idx + 1}/${total} (${ms.name}) of the confer on ${session.repoName}. When you've finished it, signal done:\ncurl -s -X POST "${url}" ${AUTH_CURL_HEADER} -H "Content-Type: application/json" -d '{"result":"done"}'`,
           false,
+          undefined,
+          { sessionKey: conferSessionFor(row.id as string, pid) },
         );
       }
       console.log(`[confer] ${row.id} nudged ${quiet.length} participant(s) on milestone ${idx + 1}`);

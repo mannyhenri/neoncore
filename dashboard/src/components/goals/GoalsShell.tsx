@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Agent } from '../../types';
 import { BRIDGE } from '../../world/bridge/art';
+import { Figure, type FigureHeight } from '../../world/bridge/Figure';
 import { CAPTAIN_FPS } from '../../world/bridge/captainState';
 import type { GoalsCaptainAnim } from './goalsModel';
 
@@ -23,25 +24,11 @@ export const errText = (e: unknown): string => {
 };
 
 /** The captain on the Goals deck: the drawn sheet of the Projects bridge, one cycle per state. */
-export function GoalsCaptain({ anim, line, plate, height = 236 }: { anim: GoalsCaptainAnim; line: string; plate?: string; height?: number }) {
+export function GoalsCaptain({ anim, line, plate, height = 'stage' }: { anim: GoalsCaptainAnim; line: string; plate?: string; height?: FigureHeight }) {
   const sheet = BRIDGE.captain;
   return (
     <div className="bridge-captain" data-captain-state={anim} data-alert={anim === 'worry' || undefined} data-goals-captain>
-      {sheet && sheet.rows[anim] && (() => {
-        const { row, frames } = sheet.rows[anim];
-        const width = (height * sheet.frameW) / sheet.frameH;
-        const cols = Math.max(...Object.values(sheet.rows).map((r) => r.frames));
-        const rows = Object.keys(sheet.rows).length;
-        return (
-          <div aria-hidden="true" className="overflow-hidden mx-auto" style={{ width, height }}>
-            <div key={anim} className="world-strip" style={{
-              width: width * frames, height, backgroundImage: `url(${sheet.src})`, backgroundRepeat: 'no-repeat',
-              backgroundSize: `${width * cols}px ${height * rows}px`, backgroundPosition: `0 ${-row * height}px`,
-              animationDuration: `${frames / CAPTAIN_FPS[anim]}s`, animationTimingFunction: `steps(${frames})`,
-            }} />
-          </div>
-        );
-      })()}
+      <Figure sheet={sheet} cycle={anim} fps={CAPTAIN_FPS[anim]} height={height} />
       {plate && (
         <div data-goals-plate className="inline-flex items-center rounded-[9px] border border-[rgba(245,197,66,0.55)] bg-[rgba(24,16,4,0.88)] shadow-[0_0_12px_rgba(245,197,66,0.25)] px-3 py-1">
           <span className="font-display font-bold tracking-[0.14em] uppercase text-[#FFE39A] text-[12px]">{plate}</span>
@@ -76,12 +63,14 @@ export function GoalsStage({ screen, captain, bar, gauges, children }: {
 }) {
   return (
     <>
-      <div className="projects-stage" data-goals-stage={screen}>
-        <div className="stage-captain"><GoalsCaptain {...captain} /></div>
-        <div className="bridge-panel projects-bar flex items-center gap-3 flex-wrap" data-goals-bar>{bar}</div>
-        <div className="bridge-panel bridge-console"><div data-stage-head="1" className="space-y-5">{children}</div></div>
+      <div className="deck-stage" data-goals-stage={screen}>
+        <aside className="deck-post stage-captain"><GoalsCaptain {...captain} /></aside>
+        <div className="deck-work">
+          <div className="bridge-panel projects-bar flex items-center gap-3 flex-wrap" data-goals-bar>{bar}</div>
+          <div className="bridge-panel bridge-console"><div className="space-y-5">{children}</div></div>
+          {gauges && gauges.length > 0 && <div className="bridge-gauges" data-goals-gauges>{gauges.map((g) => <GoalGauge key={g.name} {...g} />)}</div>}
+        </div>
       </div>
-      {gauges && gauges.length > 0 && <div className="bridge-gauges" data-goals-gauges>{gauges.map((g) => <GoalGauge key={g.name} {...g} />)}</div>}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { noteSessionPrompt } from '../lib/cartridge-sessions.js';
 import { Router } from 'express';
 import { v4 as uuid } from 'uuid';
 import db from '../db.js';
@@ -187,6 +188,11 @@ router.post('/', (req, res) => {
     INSERT INTO activity (id, agent_id, event_type, tool_name, tool_input, tool_result, timestamp)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, resolvedAgentId, eventType || 'tool_use', toolName || '', toolInputStr, toolResultStr, now);
+
+  // What a session is working on, for telling two sessions of one cartridge apart: its first prompt.
+  if (eventType === 'user_prompt' && typeof sessionId === 'string' && sessionId) {
+    try { noteSessionPrompt(resolvedAgentId, sessionId, toolInputStr); } catch { /* a label must never break ingestion */ }
+  }
 
   // Close the loop. These events have been arriving since the second confer and NOTHING
   // has ever read them — the router honoured a demotion argument that nothing produced.

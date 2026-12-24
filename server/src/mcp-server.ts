@@ -657,7 +657,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'neoncore_list_agents',
       description:
-        'List the other agents currently known to NeonCore (id, machine, repo, status). Use for coordination — e.g. to avoid duplicating work another agent is already doing, or to get a target id for neoncore_message_agent / neoncore_read_agent.',
+        'List the other agents currently known to NeonCore (id, machine, repo, status). Use for coordination — e.g. to avoid duplicating work another agent is already doing, or to get a target id for neoncore_message_agent / neoncore_read_agent. An agent with more than one live session (several terminals of one engine in one repo) lists each session with its id and what it is working on: pass that id as targetSessionId to reach that session.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -675,6 +675,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         properties: {
           targetAgentId: { type: 'string', description: 'Id of the agent to message (from neoncore_list_agents)' },
           message: { type: 'string', description: "The message/instruction to deliver into that agent's session" },
+          targetSessionId: { type: 'string', description: 'Optional. Which session of that agent the message is for (session id from neoncore_list_agents, or the one named in the message you are replying to). Needed only when the agent has more than one live session and you are not replying to it or in a confer with it.' },
         },
         required: ['targetAgentId', 'message'],
       },
@@ -1101,9 +1102,17 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     try {
       const agents = await get('/api/agents') as Array<Record<string, unknown>>;
       if (!Array.isArray(agents) || agents.length === 0) return text('No other agents registered in NeonCore.');
-      const lines = agents.map((a) =>
-        `- ${a.name || a.id} — ${a.repoName || ''} (${a.status}, ${a.agentType})`,
-      );
+      const lines = agents.map((a) => {
+        const head = `- ${a.name || a.id} — ${a.repoName || ''} (${a.status}, ${a.agentType})`;
+        // One line per live session, only when there is more than one to tell apart.
+        const sessions = Array.isArray(a.sessions) ? a.sessions as Array<Record<string, unknown>> : [];
+        if (sessions.length < 2) return head;
+        return [
+          `${head} — agent id ${a.id}, ${sessions.length} live sessions:`,
+          ...sessions.map((s) =>
+            `    - session ${s.id} (${s.engine} ${s.shortId}${s.primary ? ', primary' : ''}${s.conferId ? ', in a confer' : ''}): ${s.label || 'no prompt yet'} — started ${s.startedAt}, last seen ${s.lastSeen}`),
+        ].join('\n');
+      });
       return text(`Agents known to NeonCore (${agents.length}):\n${lines.join('\n')}`);
     } catch (err) {
       log(`list_agents failed: ${err}`);
@@ -1112,27 +1121,45 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   }
 
   if (name === 'neoncore_message_agent') {
-    const { targetAgentId, message } = args as Record<string, string>;
+    const { targetAgentId, message, targetSessionId } = args as Record<string, string>;
     if (!targetAgentId || !message) return text('targetAgentId and message are required.');
     try {
-      const cmd = await post('/api/commands/send', {
+      const sendRes = await fetch(`${BASE_URL}/api/commands/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
         agentId: targetAgentId,
         text: message,
         includeMemory: false,
+        // WHICH SESSION of that cartridge, when the caller says (lib/cartridge-sessions.ts).
+        sessionId: targetSessionId || undefined,
+        // WHICH SESSION is writing: this MCP server is a child of the engine, and a relay-launched
+        // engine carries its relay's id. The server uses it to send the answer back here.
+        fromEnginePid: process.ppid,
+        fromSession: process.env.NEONCORE_RELAY_ID || undefined,
         // WHO is writing, so the recipient gets a peer message — not a task from "the user"
         // (lib/peer-message.ts). The relay exports the cartridge id; the repo + engine are the
         // fallback for an agent no relay launched.
         from: process.env.NEONCORE_AGENT_ID || undefined,
         fromRepoPath: process.cwd(),
         fromAgentType: process.env.NEONCORE_AGENT_TYPE || undefined,
-      }) as Record<string, unknown>;
+        }),
+      });
+      if (sendRes.status === 409) {
+        // Several live sessions and nothing says which one: the server does not guess.
+        const refusal = await sendRes.json().catch(() => ({})) as Record<string, unknown>;
+        return text(`Message NOT sent to ${targetAgentId}: ${refusal.error || 'that cartridge has several live sessions'}\nSend it again with targetSessionId set to the session you mean.`);
+      }
+      if (!sendRes.ok) throw new Error(`POST /api/commands/send → ${sendRes.status}: ${await sendRes.text()}`);
+      const cmd = await sendRes.json() as Record<string, unknown>;
+      const toSession = cmd && typeof cmd.targetSession === 'string' && cmd.targetSession ? ` (session ${cmd.targetSession})` : '';
       if (cmd && inboxPending(cmd)) {
         return text(`Message handed to ${targetAgentId}'s inbox (no relay connected) — delivery not yet confirmed.`);
       }
       if (cmd && noChannel(cmd)) {
-        return text(`Message queued but NOT delivered to ${targetAgentId} — no live command channel (is that cartridge running?).`);
+        return text(`Message queued but NOT delivered to ${targetAgentId}${toSession} — no live command channel (is that cartridge running?).`);
       }
-      return text(`Message delivered to agent ${targetAgentId}.`);
+      return text(`Message delivered to agent ${targetAgentId}${toSession}.`);
     } catch (err) {
       log(`message_agent failed: ${err}`);
       return text(`Could not message agent ${targetAgentId}: ${err}`);

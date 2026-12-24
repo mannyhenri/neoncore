@@ -74,7 +74,7 @@ interface WorldSceneProps {
   onDecidePermission: (id: string, decision: 'allowed' | 'denied', response?: Record<string, unknown>) => void;
   onSetMode: (agentId: string, mode: AgentMode) => void;
   // Returns what the server said about delivery, so the card can say when a prompt reached no session.
-  onSendCommand: (agentId: string, text: string, includeMemory?: boolean, attachments?: CommandAttachmentInput[]) => void | Promise<SendOutcome | null | void>;
+  onSendCommand: (agentId: string, text: string, includeMemory?: boolean, attachments?: CommandAttachmentInput[], sessionId?: string) => void | Promise<SendOutcome | null | void>;
   onDelete: (agentId: string) => void;
   onDismiss: (agentId: string) => void;
   onRestore: (agentId: string) => void;
@@ -109,14 +109,14 @@ const WALK_SECONDS_PER_PLATE = 9;
 /** How long a figure wipes its brow after a finished task before it stands idle or waves, in milliseconds. */
 const FINISH_MS = 2000;
 /** A signpost's height, in figure heights. */
-const SIGN_HEIGHT = 1.15;
+const SIGN_HEIGHT = 1.32;
 const SIGN_ART = SIGNPOST[THEME] ?? SIGNPOST.scifi;
 /**
  * Where things stand relative to the signpost's spot, as fractions of the plate's width.
  * hang: the mast stands left of the spot and the board hangs over it. center: the post IS the spot.
  */
 const SIGN_ROW = {
-  hang: { mast: -0.03, marker: -0.006, gauge: 0.016, pennant: 0.032 },
+  hang: { mast: -0.03, marker: -0.008, gauge: 0.01, pennant: 0.026 },
   center: { mast: 0, marker: -0.026, gauge: 0.024, pennant: 0.04 },
 } as const;
 /** Above this many figures the panels shrink to a name; the rest shows on hover, selection or alert. */
@@ -716,7 +716,7 @@ function WorldSceneOn({
                     onClick={() => { window.location.hash = projectHash(z.projectId, signal.features[0].id); }}
                     aria-label={`${z.name}: ${signal.tone === 'yellow' ? 'a feature is waiting on you' : 'features are moving'} — ${signal.features.map((f) => `${f.name}: ${f.label}`).join('; ')}. Open ${signal.features[0].name}.`}
                     title={signal.features.map((f) => `${f.needsYou ? '● ' : ''}${f.name} — ${f.label}`).join('\n')}
-                    className={`absolute p-0 bg-transparent border-0 cursor-pointer ${signal.tone === 'yellow' ? 'world-alert' : ''}`} style={prop(side.marker, '2.1%')}>
+                    className={`absolute p-0 bg-transparent border-0 cursor-pointer ${signal.tone === 'yellow' ? 'world-alert' : ''}`} style={prop(side.marker, '1.6%')}>
                     <img src={KIT[signal.tone === 'yellow' ? 'marker-yellow' : 'marker-green'].src} alt="" draggable={false} className="block w-full max-w-none select-none" />
                   </button>
                 )}

@@ -2,8 +2,8 @@
 """
 Give the iOS app the same drawn art as the dashboard — nothing is redrawn for the phone.
 
-Reads what the dashboard already serves (dashboard/public/world/, built by build_world_kit.py,
-build_crew_sheets.py and build_bridge.py from the sheets in designs/) and writes:
+Reads what the dashboard already serves (dashboard/public/world/, built by build_maps.py,
+build_cast.py and build_props.py from the art in designs/) and writes:
 
   mobile/assets/world/terrain.jpg            the map
   mobile/assets/world/crew/<character>.png   the crew atlases

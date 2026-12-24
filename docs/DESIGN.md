@@ -71,14 +71,14 @@ pixel art is allowed, and the boundary is strict:
 
 - **Pixel art** — the terrain plate, the scenery kit (`dashboard/public/world/kit/`) and the
   crew — is used only by `dashboard/src/world/`. No other screen uses it.
-- **The plate is bare terrain; every building and machine is a placed sprite** (`sites.ts`
-  `structures`), so scenery can carry meaning: the shuttle is on its pad only while a machine is
+- **The big buildings are painted in the plate; what carries meaning is a placed sprite** (`sites.ts`
+  `structures`): the shuttle is on its pad only while a machine is
   online, and queued work is a stack of crates at the agent's feet.
 - **Everything drawn over the scene is Night Glass**: overhead panels, filters, the cartridge
   card. Dark panel, thin border, neon when live, ember when it needs you, Inter and JetBrains
   Mono. No pixel font, even here.
 - **Avatars are drawn sprite sheets, one per character** (`dashboard/src/world/sheets.ts`, images
-  in `dashboard/public/world/crew/`, built by `scripts/world/build_crew_sheets.py`). A character
+  in `dashboard/public/world/crew/`, built by `scripts/world/build_cast.py`). A character
   belongs to an agent, not an engine: agents get different characters while the pool lasts. The
   engine is the coloured dot on the panel. No figure is ever drawn from code.
 - **Figures can be dragged**; a moved agent stays where it was dropped (per browser) until it is
@@ -90,7 +90,7 @@ pixel art is allowed, and the boundary is strict:
 
 Enforced by the last two tests in `designGuard.test.ts`.
 
-**The shared map.** The scene opens on one base (`OUTPOST` in `src/world/sites.ts`, plate id `base`): four districts around a central commons, a landing field to the east. Figures there are drawn at `figureScale` 0.55, and each plate carries its own `spacing` for the site-overlap test. Idle agents rest in the commons. The shuttle is a four-frame drawn animation (`shuttle-0..3`, `dust-0..3`): it lands when a cartridge is launched and leaves once the agent has stepped out. All of it is sliced from `designs/` by `scripts/world/build_world_kit.py`.
+**The shared map.** The scene opens on one base (`OUTPOST` in `src/world/sites.ts`, plate id `base`): a mine with four project yards along one haul road and a landing apron. Figures are drawn at `figureScale` 0.52 on every map, and each plate carries its own `spacing` for the site-overlap test. Idle agents rest in the commons. The shuttle is a four-frame drawn animation (`shuttle-0..3`, `dust-0..3`): it lands when a cartridge is launched and leaves once the agent has stepped out. All of it is cut from `designs/kit/` by `scripts/world/build_props.py`.
 
 **Layers on the map**, bottom to top: terrain and water; scenery (buildings, props and their small name plates), sorted by where it stands; characters with their panels, always above all scenery and sorted among themselves the same way; project banners, above every character. A shuttle in flight and a delivery flare pass over the characters but under the banners.
 
@@ -106,7 +106,7 @@ Enforced by the last two tests in `designGuard.test.ts`.
 
 | Prop | What it says |
 |---|---|
-| Signpost | The project's name, on the drawn board. The board is cut from the signpost art into a left end, a middle and a right end, and the middle stretches to the name (`scripts/world/build_signpost.py`; the sci-fi board is straightened first). The sign carries the name only, with the project's medals under it. **Features are not on the map**: their banners — ✦ name · stage · needs you, and the feature's seven badges — are in **the features HUD** along its bottom (`FeatureHud.tsx`), one per feature being built in every sector, with its project's colour (named when pointed at); those that need you first, then the furthest along. A click opens the feature. The bar hides and comes back (remembered in this browser, `neoncore.world.hud`), and closed it still says how many are running and how many need you. |
+| Signpost | The project's name, on the drawn board. The board is cut from the signpost art into a left end, a middle and a right end, and the middle stretches to the name (`scripts/world/build_props.py`). The sign carries the name only, with the project's medals under it. **Features are not on the map**: their banners — ✦ name · stage · needs you, and the feature's seven badges — are in **the features HUD** along its bottom (`FeatureHud.tsx`), one per feature being built in every sector, with its project's colour (named when pointed at); those that need you first, then the furthest along. A click opens the feature. The bar hides and comes back (remembered in this browser, `neoncore.world.hud`), and closed it still says how many are running and how many need you. |
 | Marker under the signpost | **Yellow, pulsing** = a feature of the project waits on you (the same rules as the "needs you" labels in Projects: `lib/featureStatus.ts`); **green** = features are in their pipeline and moving; none = nothing is in a pipeline. Hover lists the features, click opens the first one in Projects |
 | Gauge and pennant | Deadline and delivery (`milestones.ts`), in a row with the marker beside the post's foot |
 | Statue | A feature of the project has been delivered for 24 hours or more (hover: how many) |
@@ -150,6 +150,26 @@ workflows.
 3. List the components the drop added or changed, screenshot them, and restyle only those
    against the reference canvas using the patterns above.
 4. `npm run build` (writes `server/public`, which is what `:4040` serves).
+
+## The drawn world (24 December 2026)
+
+Everything drawn was replaced on that day, in four directions the owner chose from concept art: worn
+industrial (The Pit, Projects, Flows, Triage), neo-noir (Night City, Tokens, QA), desert monument (The Buried
+Ruin, Goals) and forward base (Frozen Base, Tasks, the Roadmap). Rules for any new picture:
+
+- **Serious and adult.** Realistic proportions (a person is seven and a half heads tall), worn materials,
+  low light, small amber or cyan lamps. No cute robots, no candy colours, no fantasy.
+- **Detailed pixel-art painting**, three-quarter view, one light direction per place.
+- **A figure on a deck stands in its room** at the left, about three quarters of the window's height
+  (`index.css .deck-stage --figure-h`), and stays there while the page scrolls. The room is painted dark and
+  quiet behind the panels. Never a small captain in a corner: the owner sent that back.
+- **On a map a figure or prop is a few dozen pixels on a dark ground**: crew and props are lifted and the crew
+  has a thin light edge (`build_cast.py`, `build_props.py`).
+
+Source art: `designs/maps`, `designs/cast`, `designs/kit`, `designs/screens`. It is cut by `build_maps.py`,
+`build_cast.py`, `build_props.py`, then `build_ambient.py`; `sync_mobile_art.py` and `make_app_icon.py` carry
+it to the phone. The older `build_world_kit.py`, `build_crew_sheets.py`, `build_bridge.py`, `build_signpost.py`
+and `build_roadmap_art.py` read the retired art and must not be run over the new files.
 
 ## The Projects bridge
 
@@ -387,9 +407,9 @@ sheet is not drawn yet wears the captain's own, and the plate still says who he 
 
 The sci-fi captain has all four: **General** (olive field coat, gold epaulettes, red sash),
 **Commander** (navy armour with cyan trim, half-cape), **Admiral** (white naval coat, gold braid,
-peaked cap), **President** (black and gold coat, crimson cape, star medallion) — the same man, robot
-and six cycles, drawn as `designs/captain-<rank>-sheet.png` + `-sheet-2.png` and built by
-`scripts/world/build_bridge.py` into `public/world/bridge/captain-<rank>.png`. Costumes are read
+peaked cap), **President** (black and gold coat, crimson cape, star medallion) — the same man
+in the same six cycles, drawn as `designs/cast/<rank>_a.png` + `_b.png` and built by
+`scripts/world/build_cast.py` into `public/world/bridge/captain-<rank>.png`. Costumes are read
 from the theme's OWN registry (`costumesFor`): a theme's own captain never borrows the sci-fi
 captain's coat, and keeps his own until his are drawn.
 

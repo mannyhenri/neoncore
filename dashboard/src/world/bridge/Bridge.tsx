@@ -19,6 +19,7 @@ import type { BriefingMood } from './captainState';
 import { deadlineFor } from '../milestones';
 import type { DatedFeature } from '../milestones';
 import type { BridgeProject } from './captainState';
+import { Figure, type FigureHeight } from './Figure';
 import { RankPlate, captainSheet, useProjectRank } from './rank';
 
 /** The projects (polled like the rest of the dashboard) and which one the address names. */
@@ -45,7 +46,7 @@ function useBridge(): { projects: BridgeProject[]; goals: DatedFeature[]; select
 }
 
 /** The captain, above the project list. His cycle is his state (captainState.ts). */
-export function BridgeCaptain({ height = 190, inline = false }: { height?: number;
+export function BridgeCaptain({ height = 'stage', inline = false }: { height?: FigureHeight;
   /** Beside his readout rather than over it — for the bar at the top of the Projects page. */
   inline?: boolean }) {
   const { projects, goals, selectedId } = useBridge();
@@ -107,30 +108,7 @@ export function BridgeCaptain({ height = 190, inline = false }: { height?: numbe
 
   return (
     <div className="bridge-captain" data-captain-state={anim} data-alert={anim === 'worry' || undefined} style={inline ? { flexDirection: 'row', gap: 12, flex: 'none' } : undefined}>
-      {sheet && (() => {
-        const { row, frames } = sheet.rows[anim];
-        const width = (height * sheet.frameW) / sheet.frameH;
-        const cols = Math.max(...Object.values(sheet.rows).map((r) => r.frames));
-        const rows = Object.keys(sheet.rows).length;
-        return (
-          <div data-bridge-captain aria-hidden="true" className="overflow-hidden mx-auto" style={{ width, height }}>
-            <div
-              key={anim}
-              className="world-strip"
-              style={{
-                width: width * frames,
-                height,
-                backgroundImage: `url(${sheet.src})`,
-                backgroundRepeat: 'no-repeat',
-                backgroundSize: `${width * cols}px ${height * rows}px`,
-                backgroundPosition: `0 ${-row * height}px`,
-                animationDuration: `${frames / CAPTAIN_FPS[anim]}s`,
-                animationTimingFunction: `steps(${frames})`,
-              }}
-            />
-          </div>
-        );
-      })()}
+      <Figure data-bridge-captain sheet={sheet} cycle={anim} fps={CAPTAIN_FPS[anim]} height={height} />
       {rank && <RankPlate rank={rank} name={name} compact={inline} />}
       <div className="bridge-readout" role="status">{line}</div>
     </div>

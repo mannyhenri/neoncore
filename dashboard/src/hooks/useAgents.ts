@@ -197,7 +197,10 @@ export function useAgents(onVirtualCartridgeUpdated?: (vc: VirtualCartridge) => 
       const list = prev[origin] ?? [];
       const exists = list.some((a) => a.id === agent.id);
       if (!exists && mode === 'update') return prev;
-      const next = exists ? list.map((a) => (a.id === agent.id ? agent : a)) : [...list, agent];
+      // An update built outside the agents route carries no session list: keep the one we have.
+      const next = exists
+        ? list.map((a) => (a.id === agent.id ? (agent.sessions === undefined && a.sessions ? { ...agent, sessions: a.sessions } : agent) : a))
+        : [...list, agent];
       return { ...prev, [origin]: next };
     });
   }, []);
@@ -209,6 +212,13 @@ export function useAgents(onVirtualCartridgeUpdated?: (vc: VirtualCartridge) => 
     },
     onAgentRegistered: (agent, origin) => patchAgent(origin, agent, 'upsert'),
     onAgentUpdated: (agent, origin) => patchAgent(origin, agent, 'update'),
+    onAgentSessionsUpdated: ({ agentId, sessions }, origin) => {
+      setAgentsByServer((prev) => {
+        const list = prev[origin] ?? [];
+        if (!list.some((a) => a.id === agentId)) return prev;
+        return { ...prev, [origin]: list.map((a) => (a.id === agentId ? { ...a, sessions } : a)) };
+      });
+    },
     onActivityLogged: (activity, origin) => {
       setActivitiesByServer((prev) => ({
         ...prev,
@@ -370,13 +380,17 @@ export function useAgents(onVirtualCartridgeUpdated?: (vc: VirtualCartridge) => 
     text: string,
     includeMemory = true,
     attachments?: import('../types').CommandAttachmentInput[],
+    /** Which session of the cartridge this is for; omitted = its primary session. */
+    sessionId?: string,
   ) => {
     try {
       const { client, origin } = clientForAgent(agentId);
       console.log('[NeonCore] Sending command:', { agentId, origin: origin || 'local', includeMemory });
       playUi('ui-send');
       // Returned, not dropped: the card shows "not delivered" when no session was listening.
-      return await client.sendCommand(agentId, text, includeMemory, attachments);
+      return sessionId
+        ? await client.sendCommand(agentId, text, includeMemory, attachments, true, sessionId)
+        : await client.sendCommand(agentId, text, includeMemory, attachments);
     } catch (err) {
       console.error('[NeonCore] Failed to send command:', err);
       alert(`Failed to send command: ${err instanceof Error ? err.message : err}`);

@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 from urllib.request import Request, urlopen
 
-from _fleet import auth_headers
+from _fleet import auth_headers, session_proc
 
 ORCHESTRATOR_URL = os.environ.get("NEONCORE_URL", "http://localhost:4040")
 
@@ -151,6 +151,8 @@ def main():
             "repoPath": cwd,
             "agentType": AGENT_TYPE,
             "reason": d.get("reason", ""),
+            # Which session of the cartridge ended (see _fleet.session_proc).
+            "proc": session_proc(),
         }))
         sys.exit(0)
 
@@ -166,6 +168,8 @@ def main():
         "repoPath": cwd,
         "repoName": repo_name,
         "agentType": AGENT_TYPE,
+        # Which session of the cartridge this is — two terminals in one repo share a cartridge.
+        "proc": session_proc(),
     }
     if hook_event in WORKING_HOOKS:
         register["status"] = "working"

@@ -72,6 +72,12 @@ export interface Agent {
    */
   background?: { taskId: string; kind: string; description: string; startedAt: string; deadlineAt: string }[];
   /**
+   * The cartridge's live sessions. Usually one; several when more than one session of this
+   * engine runs in the repo, and then a prompt can name the one it is for (`sendCommand`'s
+   * `sessionId`). Optional: older servers do not send it.
+   */
+  sessions?: CartridgeSession[];
+  /**
    * Which model this cartridge runs, as the capability router keys on it. Reported by
    * the engine in its trouble-signal payload, NOT at registration — the relay registers
    * every cartridge and does not know the model.
@@ -137,6 +143,34 @@ export interface Command {
   delivered?: boolean;
   /** Which transport carried it, when the server reports one. */
   transport?: DeliveryTransport;
+  /** The session of the cartridge it was addressed to, when it was addressed to one. */
+  targetSession?: string;
+}
+
+/**
+ * One live session of a cartridge (server lib/cartridge-sessions.ts). A cartridge is one per
+ * machine + repo + engine; two terminals of one engine in one repo are two sessions of it.
+ */
+export interface CartridgeSession {
+  /** The address: pass it as `sessionId` to reach exactly this session. */
+  id: string;
+  agentId: string;
+  engine: string;
+  /** The engine's own session id, when a hook has reported it. */
+  engineSessionId: string;
+  /** Short form to recognise it by. */
+  shortId: string;
+  /** What it is working on: the confer it is in, else its first prompt. '' when unknown. */
+  label: string;
+  labelSource: 'confer' | 'prompt' | 'none';
+  startedAt: string;
+  lastSeen: string;
+  /** Gets workflow steps and prompts when no session is named. */
+  primary: boolean;
+  /** The running confer this session is pinned to, or ''. */
+  conferId: string;
+  /** 'relay' / 'inbox': it can be reached on its own. 'shared': it has no channel of its own yet. */
+  channel: 'relay' | 'inbox' | 'shared';
 }
 
 /** A cartridge's full final answer (server lib/final-answer.ts). `complete` is false while its turn still runs. */

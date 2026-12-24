@@ -260,7 +260,7 @@ select.glass-input optgroup {
 /* ── The Projects bridge (docs/DESIGN.md "The Projects bridge") ───────────────────────
    The Projects screen as a ship's operations deck. Everything here is scoped to .bridge, so
    no other screen changes; the components inside are the ordinary Projects ones, restyled. */
-.bridge { min-height: calc(100vh - 72px); background-color: #050914; background-size: cover; background-position: center top; background-attachment: fixed; }
+.bridge { min-height: calc(100vh - 72px); background-color: #050914; background-size: cover; background-position: left bottom; background-attachment: fixed; }
 .bridge .bridge-panel { position: relative; padding: 14px; border: 1px solid rgba(46, 230, 214, 0.38); border-radius: 6px; background: rgba(7, 14, 28, 0.86); box-shadow: inset 0 0 0 1px rgba(8, 20, 40, 0.9), inset 0 0 28px rgba(46, 230, 214, 0.07), 0 10px 30px rgba(0, 0, 0, 0.5); clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px); }
 .bridge .bridge-panel::before { content: ""; position: absolute; top: 6px; right: 16px; width: 44px; height: 7px; background: repeating-linear-gradient(-55deg, #F5A524 0 6px, transparent 6px 11px); opacity: 0.9; pointer-events: none; }
 .bridge .bridge-console { padding: 18px; }
@@ -288,7 +288,6 @@ select.glass-input optgroup {
 .bridge .bridge-bars span { width: 5px; background: rgba(124, 196, 255, 0.16); border-radius: 1px; }
 .bridge .bridge-bars span[data-on] { background: #2EE6D6; box-shadow: 0 0 6px rgba(46, 230, 214, 0.6); }
 .bridge .bridge-gauge[data-gauge="spent"] .bridge-bars span[data-on] { background: #F5A524; box-shadow: 0 0 6px rgba(245, 165, 36, 0.6); }
-.bridge .bridge-split { display: grid; grid-template-columns: minmax(200px, 270px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .bridge .bridge-readout[data-alert] { color: #FFC14D; border-color: rgba(245, 165, 36, 0.7); }
 .bridge .bridge-rate { width: 100%; text-align: center; font-family: "JetBrains Mono", "SF Mono", Menlo, monospace; font-size: 18px; font-weight: 700; letter-spacing: 0.06em; color: #BFF7F1; padding: 8px 10px; border: 1px solid rgba(46, 230, 214, 0.55); border-radius: 5px; background: rgba(4, 12, 22, 0.88); box-shadow: inset 0 0 14px rgba(46, 230, 214, 0.14); }
 .bridge .bridge-tank { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(124, 196, 255, 0.3); border-radius: 5px; background: rgba(4, 12, 22, 0.88); }
@@ -358,20 +357,23 @@ select.glass-input optgroup {
 @keyframes core-shake { 0% { transform: translate(0, 0); } 50% { transform: translate(1px, -1px); } 100% { transform: translate(-1px, 1px); } }
 @media (prefers-reduced-motion: reduce) { .core-heat, .core-heat-glow, .core-ember { animation: none !important; } .core-ember { display: none; } }
 
-/* THE PROJECTS STAGE (App.tsx): the captain stands at the left, full size, across the project
-   picker's bar and the head of the project's page. The bar and the head move over for him; from
-   the tabs down, the page has the whole width. On a narrow screen he stands above the bar instead. */
-.bridge .projects-stage { position: relative; display: flex; flex-direction: column; gap: 1.25rem; --captain-w: 208px; }
-.bridge .projects-stage .stage-captain { display: flex; justify-content: center; }
+/* A DECK'S STAGE (App.tsx, GoalsShell.tsx): the room's backdrop fills the window, and the figure
+   stands in it at the left, at the height the concept art gives him (four fifths of the room), his
+   boots on its floor. He stays there while the page beside him scrolls. On a narrow screen he is a
+   small figure above the page instead. --figure-h: how tall any figure on the stage is (Figure.tsx). */
+.bridge .deck-stage { --figure-h: 240px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.bridge .deck-work { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.bridge .deck-work .bridge-gauges { margin-top: 0; }
+.bridge .deck-post { display: flex; justify-content: center; }
 @media (min-width: 1024px) {
-  .bridge .projects-stage .stage-captain { position: absolute; left: 6px; top: -6px; width: var(--captain-w); z-index: 5; pointer-events: none; }
-  .bridge .projects-stage .projects-bar { padding-left: calc(var(--captain-w) + 20px); min-height: 92px; }
-  .bridge .projects-stage [data-stage-head="2"] > :nth-child(-n+2), .bridge .projects-stage [data-stage-head="1"] > :first-child, .bridge .projects-stage [data-stage-head="0"] { margin-left: var(--captain-w); }
-  /* The head is never shorter than the captain is tall: nothing under it starts beside his boots. */
-  .bridge .projects-stage [data-stage-head="2"] > :nth-child(2) { min-height: 72px; }
-  .bridge .projects-stage [data-stage-head="1"] > :first-child, .bridge .projects-stage [data-stage-head="0"] { min-height: 170px; }
+  .bridge .deck-stage { --post-w: clamp(210px, 19vw, 400px); --figure-h: min(calc(100vh - 236px), calc(var(--post-w) * 2.75)); grid-template-columns: var(--post-w) minmax(0, 1fr); align-items: start; }
+  .bridge .deck-post { position: sticky; top: 84px; height: calc(100vh - 146px); align-items: flex-end; pointer-events: none; z-index: 1; }
+  .bridge .deck-post > * { pointer-events: auto; }
+  /* The engineer is a broad man with a long wrench: a head shorter than the captain, so both fit the column. */
+  .bridge .deck-post-wide { --figure-h: min(calc(100vh - 300px), calc(var(--post-w) * 2.1)); }
+  /* The reactor is as wide as it is tall: it fills the column's width. */
+  .bridge .deck-post-core { --figure-h: min(calc(100vh - 380px), calc(var(--post-w) * 1.15)); }
 }
-
 
 /* THE ROADMAP'S ROUTE (world/roadmap/RouteView.tsx): the leg being flown runs towards its stop, the
    stop under way breathes, the ship bobs. All of it stops for reduced motion. */

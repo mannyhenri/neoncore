@@ -13,6 +13,7 @@ import type { Task, Workflow } from '../../types';
 import { api } from '../../lib/api';
 import { DECK_ART } from './art';
 import type { DeckSheet } from './art';
+import { Figure, type FigureHeight } from './Figure';
 import { formatSpent } from './captainState';
 import { compactTokens, coreHeat, coreLevel, engineerAnim, flowGauges, quartermasterAnim, quotaOf, taskGauges, HEAT_LINE, USAGE_CHANGED } from './deckState';
 
@@ -23,39 +24,17 @@ export const isDeckView = (v: string): v is DeckView => (DECK_VIEWS as readonly 
 
 /** The `.bridge` scope and the drawn backdrop for a deck. */
 export function deckProps(view: DeckView): { className: string; style?: React.CSSProperties } {
-  // Goals are agreed on the bridge: the same deck plate as Projects.
-  const plate = DECK_ART.backdrops[view === 'goals' ? 'projects' : view] ?? null;
+  const plate = DECK_ART.backdrops[view] ?? null;
+  // The room is clear where the figure stands, on the left, and dark under the panels.
   return {
     className: 'bridge',
-    style: plate ? { backgroundImage: `linear-gradient(rgba(5,9,20,0.12), rgba(5,9,20,0.5) 38%, rgba(5,9,20,0.72)), url(${plate})` } : undefined,
+    style: plate ? { backgroundImage: `linear-gradient(90deg, rgba(5,9,20,0) 0, rgba(5,9,20,0.05) 22%, rgba(5,9,20,0.6) 40%, rgba(5,9,20,0.7)), url(${plate})` } : undefined,
   };
 }
 
-/** One cycle of a drawn sheet, played in place (the same player as the crew, world/Avatar.tsx). */
-export function DeckSprite({ sheet, cycle, fps, height }: { sheet: DeckSheet | null; cycle: string; fps: number; height: number }) {
-  if (!sheet || !sheet.rows[cycle]) return null;
-  const { row, frames } = sheet.rows[cycle];
-  const width = (height * sheet.frameW) / sheet.frameH;
-  const cols = Math.max(...Object.values(sheet.rows).map((r) => r.frames));
-  const rows = Object.keys(sheet.rows).length;
-  return (
-    <div data-deck-sprite aria-hidden="true" className="overflow-hidden mx-auto" style={{ width, height }}>
-      <div
-        key={cycle}
-        className="world-strip"
-        style={{
-          width: width * frames,
-          height,
-          backgroundImage: `url(${sheet.src})`,
-          backgroundRepeat: 'no-repeat',
-          backgroundSize: `${width * cols}px ${height * rows}px`,
-          backgroundPosition: `0 ${-row * height}px`,
-          animationDuration: `${frames / fps}s`,
-          animationTimingFunction: `steps(${frames})`,
-        }}
-      />
-    </div>
-  );
+/** A figure of a deck (Figure.tsx). */
+export function DeckSprite(props: { sheet: DeckSheet | null; cycle: string; fps: number; height: FigureHeight }) {
+  return <Figure data-deck-sprite {...props} />;
 }
 
 function Gauge({ name, label, value, fill, tone }: { name: string; label: string; value: string; fill: number; tone?: 'amber' }) {
@@ -90,7 +69,7 @@ const ENGINEER_LINE = { idle: 'Standing by', work: 'Run in progress', call: 'A r
 const ENGINEER_FPS = { idle: 3, work: 6, call: 6 } as const;
 
 /** The engineer and his helper, beside the workflows. His cycle is the state of the runs. */
-export function EngineerPost({ height = 210 }: { height?: number }) {
+export function EngineerPost({ height = 'stage' }: { height?: FigureHeight }) {
   const anim = engineerAnim(useRuns());
   return (
     <div className="bridge-captain" data-deck-state={anim}>
@@ -117,7 +96,7 @@ const QUARTERMASTER_LINE = { idle: 'Standing by', work: 'Task in hand', call: 'A
 const QUARTERMASTER_FPS = { idle: 3, work: 6, call: 6 } as const;
 
 /** The quartermaster and her cargo drone, beside the task queue. Her cycle is the state of the tasks. */
-export function QuartermasterPost({ tasks, height = 210 }: { tasks: readonly Task[]; height?: number }) {
+export function QuartermasterPost({ tasks, height = 'stage' }: { tasks: readonly Task[]; height?: FigureHeight }) {
   const anim = quartermasterAnim(tasks, Date.now());
   return (
     <div className="bridge-captain" data-deck-state={anim}>
@@ -167,7 +146,7 @@ const CORE_FPS = { low: 3, normal: 5, high: 8, warn: 8 } as const;
 const EMBERS = { none: 0, amber: 4, orange: 8, red: 12 } as const;
 
 /** The reactor core and the drone: how hard the fleet is burning, and how much quota is left. */
-export function CorePost({ height = 250 }: { height?: number }) {
+export function CorePost({ height = 'stage' }: { height?: FigureHeight }) {
   const rate = useRate();
   const quota = quotaOf(rate);
   const level = coreLevel({ tokensPerHour: rate?.tokensPerHour ?? 0, warn: quota?.warn ?? false });

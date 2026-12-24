@@ -20,6 +20,8 @@ import { IS_DEMO } from '../lib/api';
 interface SocketHandlers {
   onAgentRegistered?: (agent: Agent, origin: string) => void;
   onAgentUpdated?: (agent: Agent, origin: string) => void;
+  /** A cartridge's list of live sessions changed (a second terminal opened, one closed). */
+  onAgentSessionsUpdated?: (data: { agentId: string; sessions: NonNullable<Agent['sessions']> }, origin: string) => void;
   onActivityLogged?: (activity: Activity, origin: string) => void;
   onPermissionRequested?: (request: PermissionRequest, origin: string) => void;
   onPermissionDecided?: (request: PermissionRequest, origin: string) => void;
@@ -134,6 +136,7 @@ export function useSockets(servers: ServerEntry[], handlers: SocketHandlers) {
 
       on<Agent>('agent_registered', (h) => h.onAgentRegistered);
       on<Agent>('agent_updated', (h) => h.onAgentUpdated);
+      on<{ agentId: string; sessions: NonNullable<Agent['sessions']> }>('agent_sessions_updated', (h) => h.onAgentSessionsUpdated);
       on<Activity>('activity_logged', (h) => h.onActivityLogged);
       on<PermissionRequest>('permission_requested', (h) => h.onPermissionRequested);
       on<PermissionRequest>('permission_decided', (h) => h.onPermissionDecided);

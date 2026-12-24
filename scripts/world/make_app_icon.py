@@ -1,21 +1,33 @@
 #!/usr/bin/env python3
 """
-The phone app's mark: the captain's head (blue commander uniform, idle pose) in a neon ring.
+The phone app's icon: the commander's portrait, designs/screens/icon.png, edge to edge. In the header,
+where it is a small round mark, the same portrait stands in a neon ring.
 
 Writes the iOS app icon set (every size its Contents.json names, no alpha), the launch-screen
 image set (LaunchMark), the header mark (mobile/assets/brand/captain-mark*.png) and the legacy
-mobile/assets icons, all from dashboard/public/world/bridge/captain-commander.png.
+mobile/assets icons.
 Run from anywhere:  python3 scripts/world/make_app_icon.py
 """
 import json, os, re
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 BG=(4,6,12); NEON=(90,174,255)
 M='mobile'
 ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.chdir(ROOT)
-sheet=Image.open('dashboard/public/world/bridge/captain-commander.png').convert('RGBA')
-f=sheet.crop((0,0,sheet.size[0]//4,sheet.size[1]//6))   # the idle pose, first frame
-bust=f.crop((45,9,129,93))   # head and shoulders, centred on the face; the companion robot left out
+portrait=Image.open('designs/screens/icon.png').convert('RGB')
+W=portrait.size[0]
+face=portrait.crop((int(W*.16),0,int(W*.88),int(W*.72)))   # head and collar only: what still reads when it is tiny
+bust=face.convert('RGBA')
+
+def lit(im, gain):
+    """The light on his edge, stronger the smaller the icon: a one-pixel line fades when it is shrunk."""
+    a=np.asarray(im.convert('RGB')).astype(np.float32); cyan=np.clip((a[...,2]-a[...,0]-50)/70,0,1)*np.clip((a[...,1]-70)/60,0,1)
+    k=1+(gain-1)*cyan; a=a*np.stack([np.ones_like(k),k,k],2); return Image.fromarray(np.clip(a,0,255).astype(np.uint8))
+
+def skin(im):
+    """Warm skin that a resize pushes towards pink stays brown: the app has no pink or violet (night-glass.test.ts)."""
+    a=np.asarray(im.convert('RGB')).copy(); p=(a[...,0]>150)&(a[...,1]<120)&(a[...,2]>90); a[...,2][p]=86; return Image.fromarray(a)
 
 def mark(S, bg=True, ring_glow=True):
     """The captain in a neon ring. bg=False leaves the outside transparent (for the header)."""
@@ -26,15 +38,15 @@ def mark(S, bg=True, ring_glow=True):
         ImageDraw.Draw(g).ellipse((cx-R-6,cy-R-6,cx+R+6,cy+R+6),outline=NEON+(200,),width=max(2,int(S*0.04)))
         c.alpha_composite(g.filter(ImageFilter.GaussianBlur(max(1,S*0.025))))
     disc=Image.new('RGBA',(S,S),(0,0,0,0)); ImageDraw.Draw(disc).ellipse((cx-R,cy-R,cx+R,cy+R),fill=BG+(255,))
-    k=int(R*2*0.98); b=bust.resize((k,k),Image.NEAREST if k>=bust.size[0] else Image.LANCZOS)
-    disc.alpha_composite(b,(cx-k//2,cy-k//2+int(R*0.10)))
+    k=int(R*2); b=bust.resize((k,k),Image.LANCZOS)
+    disc.alpha_composite(b,(cx-k//2,cy-k//2))
     m=Image.new('L',(S,S),0); ImageDraw.Draw(m).ellipse((cx-R,cy-R,cx+R,cy+R),fill=255)
     disc.putalpha(Image.composite(disc.getchannel('A'),Image.new('L',(S,S),0),m))
     c.alpha_composite(disc)
     ImageDraw.Draw(c).ellipse((cx-R,cy-R,cx+R,cy+R),outline=NEON+(255,),width=max(1,int(S*0.022)))
     return c
 
-big=mark(1024)
+big=skin(portrait.resize((1024,1024),Image.LANCZOS))
 os.makedirs('designs/app-icon',exist_ok=True)
 big.convert('RGB').save('designs/app-icon/captain-icon-1024.png')
 for name in ['icon.png','adaptive-icon.png']: big.convert('RGB').save(f'{M}/assets/{name}')
@@ -46,15 +58,7 @@ for im in json.load(open(f'{d}/Contents.json'))['images']:
     fn=im.get('filename');
     if not fn: continue
     pt=float(im['size'].split('x')[0]); sc=int(im['scale'].rstrip('x')); px=round(pt*sc)
-    small=big.convert('RGB').resize((px,px),Image.LANCZOS)
-    if px < 30:
-        # The smallest (20 px, older iPads): a little more dark around the face so it reads as a mark.
-        inner=big.convert('RGB').resize((round(px*0.88),)*2,Image.LANCZOS)
-        small=Image.new('RGB',(px,px),BG); small.paste(inner,((px-inner.size[0])//2,)*2)
-    if px < 48:
-        # At 20–40 px a downscaled 2 px ring blurs into the background: redraw it crisp and thicker.
-        R=px*(0.352 if px < 30 else 0.40); w=1 if px < 30 else 2; o=px/2
-        ImageDraw.Draw(small).ellipse((o-R-w/2,o-R-w/2,o+R+w/2,o+R+w/2),outline=NEON,width=w)
+    small=skin(lit(portrait if px >= 100 else face, 1.25 if px >= 100 else 1.5 if px >= 40 else 2.2).resize((px,px),Image.LANCZOS))   # the small ones come closer to the face
     small.save(f'{d}/{fn}')
     print(fn,px)
 

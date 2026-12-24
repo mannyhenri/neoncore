@@ -12,6 +12,7 @@ import {
 } from './lib/machine-sockets.js';
 import { setMachineCall } from './lib/repo-access.js';
 import type { RepoOpRequest, RepoOpResult } from './types.js';
+import { setRelaySocketProbe, setSessionsChangedNotifier, listSessions, relayDisconnected, touchSession } from './lib/cartridge-sessions.js';
 
 let io: SocketIOServer<ClientToServerEvents, ServerToClientEvents>;
 
@@ -20,6 +21,41 @@ const socketToAgent = new Map<string, string>();
 
 // Track the primary (most recently registered) socket per agent — commands go here
 const agentPrimarySocket = new Map<string, string>(); // agentId → socketId
+
+/**
+ * WHICH SESSION a relay socket is (lib/cartridge-sessions.ts). Two relays of one cartridge both
+ * sit in its agent room, and "primary" above is only whichever joined last — so a relay says
+ * which one it is (`relayId`) when it joins, and a message for that session is emitted to that
+ * socket and no other. A relay older than this never says, and stays anonymous: it is reached
+ * through the cartridge-level rules above, exactly as before.
+ */
+const relaySocket = new Map<string, string>();   // `${agentId}\n${relayId}` → socketId
+const socketRelay = new Map<string, { agentId: string; relayId: string }>();
+const relayKey = (agentId: string, relayId: string) => `${agentId}\n${relayId}`;
+const RELAY_ID = /^relay-\d+$/;
+
+/** This socket is relay `relayId` of cartridge `agentId`. Exported for tests; the handlers below call it. */
+export function bindRelaySocket(socketId: string, agentId: string, relayId: unknown): void {
+  if (typeof relayId !== 'string' || !RELAY_ID.test(relayId)) return;
+  relaySocket.set(relayKey(agentId, relayId), socketId);
+  socketRelay.set(socketId, { agentId, relayId });
+  // A relay that reconnects after its session record was closed for silence is alive again.
+  try { touchSession(agentId, { relayId }); } catch (err) { console.warn(`[ws] session record for ${relayId} failed: ${err instanceof Error ? err.message : err}`); }
+}
+
+/** The connected socket of that relay, or undefined. */
+export function getRelaySocketId(agentId: string, relayId: string): string | undefined {
+  const socketId = relaySocket.get(relayKey(agentId, relayId));
+  if (!socketId) return undefined;
+  if (io?.sockets.sockets.get(socketId)?.connected === true) return socketId;
+  return undefined;
+}
+
+setRelaySocketProbe((agentId, relayId) => getRelaySocketId(agentId, relayId) !== undefined);
+setSessionsChangedNotifier((agentId) => {
+  if (!io) return;
+  io.emit('agent_sessions_updated', { agentId, sessions: listSessions(agentId) });
+});
 
 // Which socket speaks for which machine runner lives in lib/machine-sockets.ts — machine
 // instructions are point-to-point (one socket), never a room broadcast. See that module for
@@ -65,7 +101,7 @@ export function initWebSocket(server: HTTPServer) {
     console.log(`[ws] Client connected: ${socket.id}`);
 
     // VS Code extensions register with machine+repoPath+agentType (known immediately, no HTTP needed)
-    socket.on('register_extension', ({ machine, repoPath, agentType }) => {
+    socket.on('register_extension', ({ machine, repoPath, agentType, relayId }) => {
       // Join type-specific path room so upgradeSocketsToAgentRoom doesn't cross-contaminate
       const resolvedType = agentType || 'claude';
       const pathRoom = `ext:${machine}:${repoPath}:${resolvedType}`;
@@ -82,6 +118,7 @@ export function initWebSocket(server: HTTPServer) {
           socket.join(agentRoom);
           socketToAgent.set(socket.id, agent.id);
           agentPrimarySocket.set(agent.id, socket.id);
+          bindRelaySocket(socket.id, agent.id, relayId);
           console.log(`[ws] Socket ${socket.id} also joined agent room ${agentRoom} (primary)`);
           markAgentBackOnline(agent.id);
         } else {
@@ -93,11 +130,12 @@ export function initWebSocket(server: HTTPServer) {
     });
 
     // Extension joins agent room after HTTP registration confirms agent ID (closes race condition)
-    socket.on('join_agent_room', ({ agentId }) => {
+    socket.on('join_agent_room', ({ agentId, relayId }) => {
       const agentRoom = `agent:${agentId}`;
       socket.join(agentRoom);
       socketToAgent.set(socket.id, agentId);
       agentPrimarySocket.set(agentId, socket.id);
+      bindRelaySocket(socket.id, agentId, relayId);
       console.log(`[ws] Socket ${socket.id} joined agent room ${agentRoom} (post-registration, primary)`);
       markAgentBackOnline(agentId);
     });
@@ -129,6 +167,17 @@ export function initWebSocket(server: HTTPServer) {
     });
 
     socket.on('disconnect', () => {
+      // An identified relay that stays gone past the grace window: ITS session has ended, whatever
+      // the cartridge's other sessions are doing. One that reconnects in time never went away.
+      const relay = socketRelay.get(socket.id);
+      if (relay) {
+        socketRelay.delete(socket.id);
+        if (relaySocket.get(relayKey(relay.agentId, relay.relayId)) === socket.id) relaySocket.delete(relayKey(relay.agentId, relay.relayId));
+        const t = setTimeout(() => {
+          if (!getRelaySocketId(relay.agentId, relay.relayId)) relayDisconnected(relay.agentId, relay.relayId);
+        }, disconnectGraceMs());
+        t.unref?.();
+      }
       const agentId = socketToAgent.get(socket.id);
       if (agentId) {
         socketToAgent.delete(socket.id);

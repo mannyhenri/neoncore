@@ -49,10 +49,15 @@ export function resolveSender(body: { from?: unknown; fromRepoPath?: unknown; fr
  * milestone — what that means and how to signal done again. Re-opening happens HERE, in the same
  * step as delivery, so a message can never be delivered without its effect or vice versa.
  */
-export function composePeerMessage(sender: Sender, recipientId: string, text: string): string {
+export function composePeerMessage(sender: Sender, recipientId: string, text: string, senderSessionId?: string): string {
   const where = [sender.repoName, sender.agentType].filter(Boolean).join(', ');
-  const header = `[Message from ${sender.name}${where ? ` (${where})` : ''} — a peer agent, not the user. `
-    + `Reply with neoncore_message_agent targetAgentId: "${sender.id}".]`;
+  // The sender's cartridge has several live sessions: the reply must name the one that wrote
+  // (lib/cartridge-sessions.ts). With one session the cartridge is the whole address.
+  const replyTo = senderSessionId
+    ? `targetAgentId: "${sender.id}", targetSessionId: "${senderSessionId}"`
+    : `targetAgentId: "${sender.id}"`;
+  const header = `[Message from ${sender.name}${where ? ` (${where})` : ''}${senderSessionId ? `, session ${senderSessionId}` : ''} — a peer agent, not the user. `
+    + `Reply with neoncore_message_agent ${replyTo}.]`;
   const reopened = reopenForLateComment(sender.id, recipientId);
   return `${header}\n${text}${reopened ? `\n\n${reopened}` : ''}`;
 }

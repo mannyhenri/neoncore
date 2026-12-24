@@ -10,6 +10,7 @@ import SendContextModal from './SendContextModal';
 import { FinalAnswerModal } from './FinalAnswerModal';
 import { api } from '../lib/api';
 import { BackgroundWork } from './BackgroundWork';
+import { SessionPicker, liveSessionChoice } from './SessionPicker';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -26,7 +27,7 @@ interface CartridgeCardProps {
   stuckAlert?: StuckAlert;
   onDecidePermission: (id: string, decision: 'allowed' | 'denied', response?: Record<string, unknown>) => void;
   onSetMode: (agentId: string, mode: AgentMode) => void;
-  onSendCommand: (agentId: string, text: string, includeMemory?: boolean, attachments?: CommandAttachmentInput[]) => void | Promise<SendOutcome | null | void>;
+  onSendCommand: (agentId: string, text: string, includeMemory?: boolean, attachments?: CommandAttachmentInput[], sessionId?: string) => void | Promise<SendOutcome | null | void>;
   onDelete: (agentId: string) => void;
   onDismiss: (agentId: string) => void;
   onDismissStuck: (agentId: string) => void;
@@ -442,6 +443,9 @@ export function CartridgeCard({
 }: CartridgeCardProps) {
   // Prompts the server stored with no session listening (transport "no-channel") — shown, not swallowed.
   const [undelivered, setUndelivered] = useState<UndeliveredNotice[]>([]);
+  // Which session of a cartridge the next prompt is for, per engine — only ever set for a
+  // cartridge with more than one live session (SessionPicker). Unset = its primary session.
+  const [sessionChoice, setSessionChoice] = useState<Record<string, string>>({});
   // Only label cartridges from OTHER servers. Badging every card with "this machine"
   // would be noise on the single-server setup that most sessions still are.
   const originName = agent.origin ? agent.originName || agent.origin : '';
@@ -999,6 +1003,18 @@ export function CartridgeCard({
               <span>— tap a tool above to include or exclude</span>
             </div>
           )}
+          {(sendTargets.length > 0 ? sendTargets : [agent]).map((t) => (
+            <SessionPicker
+              key={t.id}
+              agent={t}
+              engineLabel={toolMeta(t.agentType).label}
+              value={sessionChoice[t.id] || ''}
+              onChange={(sessionId) => setSessionChoice((prev) => ({ ...prev, [t.id]: sessionId }))}
+              // Marking the default is a write to the server that owns the cartridge; the card
+              // only holds the local client, so a federated cartridge is not offered it.
+              onMakePrimary={t.origin ? undefined : (sessionId) => { api.setPrimarySession(t.id, sessionId).catch(() => {}); }}
+            />
+          ))}
           <CommandInput
             // Keyed on the cartridge (not the focused tool) so toggling send targets never
             // wipes what you're typing. History follows the focused tool via agentId.
@@ -1024,7 +1040,12 @@ export function CartridgeCard({
                   : '';
                 // The server's answer says whether any session took it; "no-channel" means
                 // none did, and the card says so instead of looking sent.
-                Promise.resolve(onSendCommand(t.id, text + planSuffix, true, attachments)).then((o) => {
+                // To the session picked for this engine, when its cartridge has several. With one
+                // session nothing is named, and the call is exactly what it always was.
+                const sessionId = liveSessionChoice(t, sessionChoice[t.id]);
+                Promise.resolve(sessionId
+                  ? onSendCommand(t.id, text + planSuffix, true, attachments, sessionId)
+                  : onSendCommand(t.id, text + planSuffix, true, attachments)).then((o) => {
                   const n = undeliveredNotice(t, o || null);
                   setUndelivered((prev) => n ? [...prev.filter((x) => x.agentId !== n.agentId), n] : prev.filter((x) => x.agentId !== t.id));
                 }).catch(() => {});

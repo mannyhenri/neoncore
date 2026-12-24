@@ -301,24 +301,23 @@ export default function App() {
             /* Goals: what the executives agreed on, above the projects that serve them (components/goals). */
             <GoalsWorkspace agents={agents} />
           ) : activeView === 'projects' ? (
-            <>
-              {/* The Projects bridge: the captain stands at the left, full size, across the picker's
-                  bar and the head of the project's page — which both move over to make room for him
-                  (index.css .projects-stage). Everything under the head has the full width. */}
-              <div className="projects-stage" data-projects-stage>
-                <div className="stage-captain"><BridgeCaptain height={236} /></div>
+            /* The Projects bridge: the captain stands in the room at the left, at the height he has in
+               the concept art, and stays there while the page beside him scrolls (index.css .deck-stage). */
+            <div className="deck-stage" data-projects-stage>
+              <aside className="deck-post stage-captain"><BridgeCaptain /></aside>
+              <div className="deck-work">
                 <div className="bridge-panel projects-bar flex items-center gap-5 flex-wrap" data-projects-bar>
                   <ProjectPicker />
                 </div>
                 <div className="bridge-panel bridge-console"><ProjectsWorkspace /></div>
+                <BridgeGauges />
               </div>
-              <BridgeGauges />
-            </>
+            </div>
           ) : activeView === 'tokens' ? (
             /* The power core: the reactor and the quota tank beside the same tokens page. */
-            <div className="bridge-split">
-              <aside><CorePost /></aside>
-              <div className="min-w-0"><div className="bridge-panel bridge-console"><TokensPage servers={servers} /></div><TokenGauges /></div>
+            <div className="deck-stage">
+              <aside className="deck-post deck-post-core"><CorePost /></aside>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><TokensPage servers={servers} /></div><TokenGauges /></div>
             </div>
           ) : activeView === 'logs' ? (
             /* Logs: every session's events, background terminal output and NeonCore's own console (server lib/log-stream.ts). */
@@ -331,16 +330,16 @@ export default function App() {
             <TriagePage agents={agents} />
           ) : activeView === 'tasks' ? (
             /* The cargo bay: the quartermaster beside the same task queue. */
-            <div className="bridge-split">
-              <aside><QuartermasterPost tasks={tasks} /></aside>
-              <div className="min-w-0"><div className="bridge-panel bridge-console"><TasksPage tasks={tasks} agents={agents} createTask={createTask} cancelTask={cancelTask} updateTask={updateTask} dispatchTask={dispatchTask} completeTask={completeTask} /></div><TaskGauges tasks={tasks} /></div>
+            <div className="deck-stage">
+              <aside className="deck-post"><QuartermasterPost tasks={tasks} /></aside>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><TasksPage tasks={tasks} agents={agents} createTask={createTask} cancelTask={cancelTask} updateTask={updateTask} dispatchTask={dispatchTask} completeTask={completeTask} /></div><TaskGauges tasks={tasks} /></div>
             </div>
           ) : activeView === 'workflows' ? (
             /* V3: the workflow templates and runs, on their own screen. */
             /* The engine deck: the engineer beside the same workflow panel. */
-            <div className="bridge-split">
-              <aside><EngineerPost /></aside>
-              <div className="min-w-0"><div className="bridge-panel bridge-console"><WorkflowPanel agents={agents} /></div><FlowGauges /></div>
+            <div className="deck-stage">
+              <aside className="deck-post deck-post-wide"><EngineerPost /></aside>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><WorkflowPanel agents={agents} /></div><FlowGauges /></div>
             </div>
           ) : (() => {
             // The same controls drive both layouts, so they are built once: over the scene

@@ -62,6 +62,14 @@ router.post('/start', asyncRoute(async (req, res) => {
     return res.status(400).json({ error: 'All selected cartridges must be live (one or more is offline).' });
   }
 
+  // Which session of each cartridge takes part: { agentId: sessionId } (lib/cartridge-sessions.ts).
+  const participantSessions: Record<string, string> = {};
+  if (req.body?.participantSessions && typeof req.body.participantSessions === 'object') {
+    for (const [agentId, key] of Object.entries(req.body.participantSessions as Record<string, unknown>)) {
+      if (ids.includes(agentId) && typeof key === 'string' && key.trim()) participantSessions[agentId] = key.trim();
+    }
+  }
+
   // Repo context comes from the participants; they should share one, but we don't force it.
   const repoName = rows[0].repo_name || '';
   const repoPath = rows[0].repo_path || '';
@@ -108,7 +116,7 @@ router.post('/start', asyncRoute(async (req, res) => {
       // blocks here meant it dispatched hours later with no idea they were there — breaking
       // the rule stated directly above, that what we enqueue must equal what we would have
       // dispatched.
-      payload: { repoName, repoPath, participantIds: ids, task: task.trim(), attachmentBlocks, mode, isolation, buildRounds },
+      payload: { repoName, repoPath, participantIds: ids, task: task.trim(), attachmentBlocks, mode, isolation, buildRounds, participantSessions },
     });
     if ('error' in guard) return res.status(400).json({ error: guard.error });
     if (guard.queued) {
@@ -120,7 +128,7 @@ router.post('/start', asyncRoute(async (req, res) => {
     }
   }
 
-  const session = startConfer({ repoName, repoPath, participantIds: ids, task: task.trim(), attachmentBlocks, mode, isolation, buildRounds });
+  const session = startConfer({ repoName, repoPath, participantIds: ids, task: task.trim(), attachmentBlocks, mode, isolation, buildRounds, participantSessions });
   res.json(session);
 }));
 

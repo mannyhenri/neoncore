@@ -19,7 +19,7 @@ import subprocess
 import time
 from urllib.request import Request, urlopen
 
-from _fleet import auth_headers
+from _fleet import auth_headers, session_proc
 
 ORCHESTRATOR_URL = os.environ.get("NEONCORE_URL", "http://localhost:4040")
 POLL_TIMEOUT = 120  # seconds per long-poll window
@@ -337,6 +337,8 @@ def main():
         "repoPath": cwd,
         "repoName": repo_name,
         "status": "working",
+        # Which session of the cartridge this is — two terminals in one repo share a cartridge.
+        "proc": session_proc(),
     }
     if tool_name == "AskUserQuestion":
         register_data["status"] = "waiting"

@@ -211,7 +211,7 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
   const epicNumber = (id: string) => chart.epics.findIndex((e) => e.id === id) + 1;
   const iconOf = (epic: RoadmapEpic, i: number) => ART.icons.find((g) => g.id === epic.icon) ?? ART.icons[i % Math.max(1, ART.icons.length)];
 
-  const officerH = Math.round(Math.min(340, Math.max(200, deckH * 0.42)));
+  const officerH = Math.round(Math.min(480, Math.max(220, deckH * 0.6)));
   const glass = 'rounded-[14px] border border-[rgba(96,160,255,0.28)] bg-[rgba(6,12,26,0.78)] backdrop-blur-[3px]';
 
   return shell(
@@ -279,7 +279,7 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
 
         <div className="flex-1 min-h-0 flex gap-3">
           {/* ── THE OFFICER OF THE DECK ─────────────────────────────────── */}
-          <div className="hidden lg:flex w-[176px] shrink-0 flex-col justify-end items-center pb-[9%] relative z-10 pointer-events-none [&_button]:pointer-events-auto" data-officer={officerAnim(chart.totals)}>
+          <div className="hidden lg:flex w-[200px] shrink-0 flex-col justify-end items-center pb-[3%] relative z-10 pointer-events-none [&_button]:pointer-events-auto" data-officer={officerAnim(chart.totals)}>
             {/* The deck's own controls. This column is only as wide as the officer, so they are
                 STACKED, one under the other — side by side they ran over the chart's title. */}
             {toolbar && <div data-roadmap-toolbar className="self-stretch mb-auto pt-1 flex flex-col items-start gap-2 [&>*]:max-w-full">{toolbar}</div>}

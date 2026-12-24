@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
  * A full-screen overlay opened from the Projects page must leave the page.
  *
  * The Projects page is drawn inside the bridge: a console panel, with the captain standing over
- * its left edge on his own layer (index.css `.projects-stage .stage-captain`, z-index 5) and the
+ * its left edge on his own layer (index.css `.deck-stage .deck-post`) and the
  * picker's bar above it. A dialog rendered in place — `fixed inset-0 z-50` inside that panel — is
  * only "on top" within the panel: the captain, the bar and the top header are siblings that paint
  * over it. "Edit project" opened with parts of the dialog behind them.

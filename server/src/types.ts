@@ -96,6 +96,12 @@ export interface Agent {
    */
   background?: { taskId: string; kind: string; description: string; startedAt: string; deadlineAt: string }[];
   /**
+   * The cartridge's LIVE sessions (lib/cartridge-sessions.ts). Usually one; several when more than
+   * one session of this engine runs in the repo — then a message can name the one it is for.
+   * Optional: older servers, and events built outside the agents route, do not send it.
+   */
+  sessions?: import('./lib/cartridge-sessions.js').CartridgeSession[];
+  /**
    * Which model this cartridge runs, as the capability router keys on it. Reported by
    * the engine in its trouble-signal payload, NOT at registration — the relay registers
    * every cartridge and does not know the model.
@@ -221,6 +227,10 @@ export interface Command {
    * the row instead.
    */
   transport?: DeliveryTransport;
+  /** The session of the cartridge this was addressed to ('' or absent = the cartridge). lib/cartridge-sessions.ts */
+  targetSession?: string;
+  /** The relay of that session, when it has one: a relay ignores a command naming another. */
+  targetRelay?: string;
 }
 
 export interface CommandAttachmentInput {
@@ -567,6 +577,8 @@ export interface WorkflowStepLog {
 export type ServerToClientEvents = {
   agent_registered: (agent: Agent) => void;
   agent_updated: (agent: Agent) => void;
+  /** A cartridge's live sessions changed (one started, ended, was labelled, or became primary). */
+  agent_sessions_updated: (data: { agentId: string; sessions: import('./lib/cartridge-sessions.js').CartridgeSession[] }) => void;
   activity_logged: (activity: Activity) => void;
   transcript_event: (event: TranscriptEvent) => void;
   turn_complete: (data: { agentId: string; sessionId: string; engine: TranscriptEngine; usage: TurnUsage }) => void;
@@ -629,8 +641,9 @@ export type ServerToClientEvents = {
 
 export type ClientToServerEvents = {
   subscribe: () => void;
-  register_extension: (data: { machine: string; repoPath: string; agentType?: AgentType }) => void;
-  join_agent_room: (data: { agentId: string }) => void;
+  // relayId (`relay-<pid>`) says WHICH session of the cartridge this socket is — lib/cartridge-sessions.ts.
+  register_extension: (data: { machine: string; repoPath: string; agentType?: AgentType; relayId?: string }) => void;
+  join_agent_room: (data: { agentId: string; relayId?: string }) => void;
   // Runner → server: this socket belongs to a registered machine (mirrors join_agent_room).
   join_machine_room: (data: { machineId: string }) => void;
   machine_heartbeat: (data: { machineId: string }) => void;

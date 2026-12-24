@@ -2409,4 +2409,54 @@ for (const [table, col, def] of [
   ['tester_feedback', 'source_question', "TEXT NOT NULL DEFAULT ''"], // <delivery key>:<question id> when it came from a "No"
 ] as const) { try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); } catch { /* already there */ } }
 
+/**
+ * THE SESSION IS THE ADDRESS (lib/cartridge-sessions.ts).
+ *
+ * A cartridge stays one `agents` row per machine + repo + engine, but several sessions of one
+ * engine can run in one repo, and that row holds only the last one to report. One record per
+ * session here, each with its own channel (relay id, addressed inbox), so a message can be for
+ * one session. All additive: nothing existing is read differently when these are empty.
+ */
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cartridge_sessions (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    engine_session_id TEXT NOT NULL DEFAULT '',
+    relay_id TEXT NOT NULL DEFAULT '',
+    engine_pid INTEGER NOT NULL DEFAULT 0,
+    inbox_pid INTEGER NOT NULL DEFAULT 0,
+    inbox_token TEXT NOT NULL DEFAULT '',
+    first_prompt TEXT NOT NULL DEFAULT '',
+    last_prompt TEXT NOT NULL DEFAULT '',
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    ended_at TEXT,
+    ended_reason TEXT NOT NULL DEFAULT '',
+    merged_into TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_cartridge_sessions_agent ON cartridge_sessions (agent_id, ended_at);
+  -- Session "session_key" was last written to by "peer_session_key" of cartridge "peer_agent_id":
+  -- when it answers that cartridge without naming a session, the answer goes back there.
+  CREATE TABLE IF NOT EXISTS cartridge_session_links (
+    session_key TEXT NOT NULL,
+    peer_agent_id TEXT NOT NULL,
+    peer_session_key TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (session_key, peer_agent_id)
+  );
+`);
+// Which session a command is FOR ('' = the cartridge, as every row before this was).
+try {
+  db.prepare('SELECT target_session FROM commands LIMIT 1').get();
+} catch {
+  db.exec(`ALTER TABLE commands ADD COLUMN target_session TEXT NOT NULL DEFAULT ''`);
+}
+// The session of each participant a confer is pinned to for its lifetime: {agentId: sessionId}.
+try {
+  db.prepare('SELECT participant_sessions FROM confer_sessions LIMIT 1').get();
+} catch {
+  db.exec(`ALTER TABLE confer_sessions ADD COLUMN participant_sessions TEXT NOT NULL DEFAULT '{}'`);
+}
+
 export default db;

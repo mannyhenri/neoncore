@@ -163,7 +163,12 @@ test('a branch CANNOT conclude delivery without naming its transport', () => {
  * wrong invariant, while "every transport in the source is covered" stays right.
  */
 const EXTRA_CALL_SITES: Record<string, string> = {
-  'inbox-socket': 'ADX-005 reaches it as a last resort; ADX-007 prefers it for deliverNow',
+  'inbox-socket': 'ADX-005 reaches it as a last resort; ADX-007 prefers it for deliverNow; '
+    + 'session addressing reaches it for the ONE session a command names (test/session-addressing.test.ts)',
+  'primary-socket': 'the cartridge chain emits to the last-registered relay; session addressing emits to the relay '
+    + 'of the ONE session a command names (test/session-addressing.test.ts)',
+  'no-channel': 'the cartridge chain ends there when nothing listens; a command for a named session ends there when '
+    + 'THAT session is gone, rather than landing in another one (test/session-addressing.test.ts)',
 };
 
 test('the registry covers every transport concluded in the source', () => {

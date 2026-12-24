@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import db from '../db.js';
-import { getIO, getPrimarySocket } from '../ws.js';
+import { getIO, getPrimarySocket, getRelaySocketId } from '../ws.js';
+import { planDelivery, endSessionRecord } from './cartridge-sessions.js';
 import type { Activity, Agent, Command, CommandAttachmentInput, DeliveryTransport } from '../types.js';
 import { MEMORY_MAX_ITEMS, MEMORY_ITEM_MAX_CHARS, MEMORY_MAX_TOTAL_CHARS } from './context-budget.js';
 import { materializeAttachments } from './attachments.js';
@@ -90,6 +91,13 @@ export function sendCommandToAgent(
      * a repo that an older goal also claims was handed the older goal's acceptance criteria.
      */
     goalId?: string | null;
+    /**
+     * WHICH SESSION of the cartridge this is for (lib/cartridge-sessions.ts): a session id, the
+     * engine's session id, or a relay id. Strict — it reaches that session or nobody. Without
+     * it a cartridge with several live sessions is reached at the one marked primary, and a
+     * cartridge with one session exactly as it always was.
+     */
+    sessionKey?: string | null;
   } = {},
 ): Command | null {
   const agentCheck = db.prepare('SELECT id, repo_name, repo_path, status, pending_question, agent_type, session_id, machine, inbox_pid, inbox_token FROM agents WHERE id = ?')
@@ -362,7 +370,52 @@ export function sendCommandToAgent(
    * have carried it, and the dispatch was silently lost. That is the exact
    * failure the epic exists to remove, reintroduced by the new option.
    */
-  if (opts.deliverNow && inboxReachable(agentCheck.inbox_pid)) {
+  /**
+   * THE SESSION IS THE ADDRESS. Everything below this block picks "the cartridge": the relay
+   * socket that joined last, the inbox pid reported last, the whole agent room. With two
+   * sessions of one engine in one repo that is a coin toss, and it sent a confer partner's
+   * message into the other session. `planDelivery` answers 'legacy' whenever the cartridge has
+   * one live session (or none on record), and then nothing here runs and the chain below is
+   * exactly what it was.
+   */
+  const plan = planDelivery(agentId, { sessionRef: opts.sessionKey || undefined, wantInbox: opts.deliverNow === true });
+  const toSession = plan.kind !== 'legacy';
+  if (plan.kind !== 'legacy') {
+    const targetId = plan.session?.id ?? String(opts.sessionKey || '');
+    // On the row too: a pending command addressed to one session must not be drained by another's relay.
+    db.prepare('UPDATE commands SET target_session = ? WHERE id = ?').run(targetId, id);
+    command.targetSession = targetId;
+    if (plan.session?.relay_id) command.targetRelay = plan.session.relay_id;
+    const relaySocketId = plan.kind === 'session' && plan.channel === 'relay' ? getRelaySocketId(agentId, plan.session.relay_id) : undefined;
+    const relaySock = relaySocketId ? getIO().sockets.sockets.get(relaySocketId) : undefined;
+    if (plan.kind === 'session' && relaySock) {
+      console.log(`[cmd] Emitting command_send to session ${targetId} (${plan.session.relay_id}) of agent ${agentId}`);
+      relaySock.emit('command_send', command);
+      conclude('primary-socket', true);
+    } else if (plan.kind === 'session' && plan.channel === 'inbox') {
+      const session = plan.session;
+      conclude('inbox-socket', false);
+      const cmdId = command.id;
+      trackInbox(cmdId, postToInbox({ pid: session.inbox_pid, token: session.inbox_token || null, text: finalText }).then((res) => {
+        if (res.ok) {
+          db.prepare(`UPDATE commands SET status = 'delivered', delivered_at = ? WHERE id = ?`).run(new Date().toISOString(), cmdId);
+          console.log(`[cmd] Delivered to session ${session.id} of ${agentCheck.repo_name} over its addressed inbox (pid ${session.inbox_pid})`);
+        } else {
+          console.error(`[cmd] Inbox delivery to session ${session.id} of ${agentCheck.repo_name} failed (${res.kind}): ${res.detail}`);
+          // THAT session is gone. The cartridge's other sessions are not, so it is not marked unreachable.
+          if (res.kind === 'stale-pid' || res.kind === 'no-socket') endSessionRecord(agentId, { engineSessionId: session.engine_session_id, relayId: session.relay_id }, 'inbox-refused');
+        }
+        return res;
+      }));
+    } else {
+      // Named, and not reachable on its own. Never handed to another session of the cartridge:
+      // the row stays pending for that session's relay to drain, and the caller is told.
+      console.error(`[cmd] NO COMMAND CHANNEL for session ${targetId || '?'} of agent ${agentId} (${agentCheck.repo_name}) — ${plan.kind === 'unreachable' ? plan.reason : 'its relay socket went away'}. Queued for that session only.`);
+      conclude('no-channel', false);
+    }
+  }
+
+  if (!toSession && opts.deliverNow && inboxReachable(agentCheck.inbox_pid)) {
     conclude('inbox-socket', false);
     const cmdId = command.id;
     trackInbox(cmdId, postToInbox({
@@ -386,7 +439,9 @@ export function sendCommandToAgent(
   const primarySocketId = getPrimarySocket(agentId);
   const primarySocket = primarySocketId ? getIO().sockets.sockets.get(primarySocketId) : undefined;
 
-  if (primarySocket) {
+  if (toSession) {
+    // Delivered (or refused) above, to one session.
+  } else if (primarySocket) {
     console.log(`[cmd] Emitting command_send to primary socket ${primarySocketId} for agent ${agentId}`);
     primarySocket.emit('command_send', command);
     conclude('primary-socket', true);

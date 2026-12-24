@@ -670,8 +670,7 @@ function ProjectDetail({ project }: { project: Project }) {
   }, [project.id, version]);
 
   return (
-    // data-stage-head: how many of the first blocks are the page's HEAD — they sit beside the captain (index.css).
-    <div className="space-y-5" data-stage-head="2">
+    <div className="space-y-5">
       {/* Identity */}
       <div className="panel-live rounded-[22px] p-6 flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -837,7 +836,7 @@ function FeatureDetail({ feature, project }: { feature: Goal; project: Project |
   const featureEpic = epicsByFeature(chart).get(feature.id);
 
   return (
-    <div className="space-y-5" data-stage-head="2">
+    <div className="space-y-5">
       {/* Where am I */}
       <div className="flex items-center gap-2 text-[13px] text-gray-500 flex-wrap">
         <button onClick={() => selectProject(project ? project.id : UNFILED)} className="hover:text-gray-200 flex items-center gap-1.5">
@@ -1023,7 +1022,7 @@ function UnfiledDetail() {
   const { projects, features, openFeature, updateFeature } = useProjects();
   const mine = features.filter((f) => !f.projectId || !projects.some((p) => p.id === f.projectId));
   return (
-    <div className="space-y-4" data-stage-head="1">
+    <div className="space-y-4">
       <div>
         <PageTitle>Features without a project</PageTitle>
         <p className="text-[13px] text-gray-500 mt-1 max-w-2xl leading-relaxed">
@@ -1094,7 +1093,7 @@ export function ProjectsWorkspace() {
       {loading ? (
         <div className="flex items-center justify-center h-32"><span className="text-sm text-gray-500">Loading…</span></div>
       ) : selection.projectId === null ? (
-        <div data-stage-head="0" className="border border-dashed border-neon-500/40 rounded-[22px] p-6 md:p-10 text-center space-y-5">
+        <div className="border border-dashed border-neon-500/40 rounded-[22px] p-6 md:p-10 text-center space-y-5">
           <div>
             <div aria-hidden="true" className="flex justify-center gap-1 mb-3"><span className="w-3.5 h-8 rounded-[2px] seg-on" /><span className="w-3.5 h-8 rounded-[2px] seg-on" /><span className="w-3.5 h-8 rounded-[2px] seg-off" /></div>
             <h3 className="font-display text-xl font-semibold text-gray-100">Start with a project</h3>

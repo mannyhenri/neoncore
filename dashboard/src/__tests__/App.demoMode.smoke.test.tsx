@@ -20,7 +20,7 @@
  *    the failure being prevented.
  */
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 
 /** jsdom has neither, and React components that measure or query media need both. */
 function installJsdomGaps() {
@@ -123,6 +123,57 @@ describe('App mounts in demo mode', () => {
     await waitFor(() => {
       expect(document.body.textContent).toMatch(/atlas-api|ledger-svc|pulse-mobile/);
     }, { timeout: 4000 });
+  });
+
+  it('every screen of the view bar opens without crashing — Goals went blank, and so did the roadmap', async () => {
+    const { default: App } = await import('../App');
+    render(<App />);
+    const names = () => [...document.querySelectorAll<HTMLElement>('nav button')].filter((b) => /^(Goals|Projects|Agents|Flows|Tasks|Tokens|Logs|QA|Triage)/.test(b.textContent ?? ''));
+    await waitFor(() => expect(names().length).toBeGreaterThanOrEqual(8), { timeout: 4000 });
+    const all = names().map((b) => b.textContent!);
+    for (const name of all) {
+      const button = names().find((b) => b.textContent === name) ?? names().find((b) => name.startsWith((b.textContent ?? '').replace(/\d+$/, '')));
+      expect(button, `the view bar is gone after opening the screens before ${name}`).toBeDefined();
+      fireEvent.click(button!);
+      await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+      const fatal = errors.filter((e) => /Cannot read propert|is not a function|is not iterable|undefined is not|Minified React error/i.test(e));
+      expect(fatal, `${name}:\n  ${fatal.join('\n  ')}`).toEqual([]);
+      expect(document.body.textContent, name).not.toMatch(/is not iterable|Cannot read propert/);
+    }
+  }, 20_000);
+
+  it('every stage of a project opens without crashing — Plan holds the roadmap', async () => {
+    const { default: App } = await import('../App');
+    render(<App />);
+    const nav = () => [...document.querySelectorAll<HTMLElement>('nav button')].find((b) => (b.textContent ?? '').startsWith('Projects'));
+    await waitFor(() => expect(nav()).toBeDefined(), { timeout: 4000 });
+    fireEvent.click(nav()!);
+    const stage = (n: number) => [...document.querySelectorAll<HTMLElement>('button')].find((b) => (b.textContent ?? '').trim().startsWith(`0${n}`));
+    await waitFor(() => expect(stage(8)).toBeDefined(), { timeout: 4000 });
+    const broken: string[] = [];
+    for (let n = 1; n <= 8; n++) {
+      if (!stage(n)) { broken.push(`${n}: the page is gone`); break; }
+      const name = stage(n)!.textContent;
+      fireEvent.click(stage(n)!);
+      await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+      const fatal = errors.splice(0).filter((e) => /Cannot read propert|is not a function|is not iterable|undefined is not|Minified React error/i.test(e));
+      if (fatal.length > 0) broken.push(`${name}: ${fatal[0].slice(0, 400)}`);
+    }
+    expect(broken).toEqual([]);
+  }, 20_000);
+
+  it('a project\'s roadmap is a whole chart: every feature in an epic, and the totals add up', async () => {
+    const { api } = await import('../lib/api');
+    const projects = await api.getGoalProjects();
+    expect(projects.length).toBeGreaterThan(0);
+    for (const p of projects) {
+      const chart = await api.getRoadmap(p.id);
+      const features = chart.epics.flatMap((e) => e.features);
+      expect(chart.project.name).toBe(p.name);
+      expect(features.length).toBeGreaterThan(0);
+      for (const e of chart.epics) for (const f of e.features) expect(f.epicId).toBe(e.id);
+      expect(Object.values(chart.totals).reduce((a, b) => a + b, 0)).toBe(features.length + chart.unassigned.length);
+    }
   });
 
   it('reaches the network ZERO times while rendering', async () => {

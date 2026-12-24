@@ -110,20 +110,20 @@ describe('Night Glass on the phone', () => {
     ...(fs.existsSync(ICONSET) ? fs.readdirSync(ICONSET).filter((f) => f.endsWith('.png')).map((f) => path.join(ICONSET, f)) : []),
   ];
 
-  it.each(ICONS.map((f) => ({ name: rel(f), file: f })))('$name is the NeonCore mark: near-black with neon blue, no pink or violet', ({ file }) => {
+  it.each(ICONS.map((f) => ({ name: rel(f), file: f })))('$name is the NeonCore mark: dark blue night with neon blue light, no pink or violet', ({ file }) => {
     const { w, h, ch, data } = pixels(file);
     let pinkish = 0; let neon = 0; let dark = 0;
     for (let i = 0; i < w * h; i++) {
       const r = data[i * ch]; const g = data[i * ch + 1]; const b = data[i * ch + 2];
       if (r > 150 && g < 120 && b > 90) pinkish++;          // the retired gradient: pink through violet
       if (b > 200 && g > 130 && r < 150) neon++;
-      if (r < 24 && g < 24 && b < 32) dark++;
+      if (0.21 * r + 0.72 * g + 0.07 * b < 64) dark++;      // night: the commander's portrait stands in dark blue, not in black
     }
     // The retired gradient covered most of the icon; the captain's skin and ear shading are a
     // fraction of a percent, which is why this is not zero.
     expect(pinkish / (w * h), 'pink/violet pixels').toBeLessThan(0.005);
     expect(neon / (w * h), 'neon pixels').toBeGreaterThan(0.01);
-    expect(dark / (w * h), 'near-black background').toBeGreaterThan(0.5);
+    expect(dark / (w * h), 'dark ground').toBeGreaterThan(0.5);
   });
 
   it('the app icon set is still complete (every file its Contents.json names exists)', () => {

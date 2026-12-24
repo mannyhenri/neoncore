@@ -142,21 +142,20 @@ describe('dashboard chrome placement', () => {
     expect(area, 'the work area splits into columns again').not.toMatch(/lg:grid-cols-|md:grid-cols-|xl:grid-cols-/);
   });
 
-  it('the captain is on the Projects page at full size, beside the head of every kind of page it shows', () => {
-    // The fun is not put in the back: reorganizing the page must not shrink the captain to an icon.
-    const stage = R.main.slice(R.main.indexOf('projects-stage'), R.main.indexOf('<BridgeGauges'));
-    const captain = stage.match(/<BridgeCaptain height=\{(\d+)\}/);
-    expect(captain, 'the captain is not on the Projects stage').not.toBeNull();
-    expect(Number(captain![1]), 'the captain is smaller than he was beside the old list').toBeGreaterThanOrEqual(190);
-    expect(stage.indexOf('<BridgeCaptain')).toBeLessThan(stage.indexOf('<ProjectPicker'));
-    // Every page the workspace can show names its head, so each one makes room for him.
-    const page = readFileSync(resolve(HERE, '../components/ProjectsPage.tsx'), 'utf8');
-    for (const view of ['function ProjectDetail', 'function FeatureDetail', 'function UnfiledDetail', 'export function ProjectsWorkspace']) {
-      const body = page.slice(page.indexOf(view), page.indexOf(view) + 4000);
-      expect(body, `${view} does not mark its head`).toMatch(/data-stage-head="\d"/);
-    }
+  it('the captain stands in the room at the height of the concept art, on every deck that has a figure', () => {
+    // The owner, 24 Dec 2026: "he's too small, look back at the concept again". In the concept he is four
+    // fifths of the room: no deck may give its figure a fixed small size.
     const css = readFileSync(resolve(HERE, '../index.css'), 'utf8');
-    for (const n of ['0', '1', '2']) expect(css, `no room is made for head ${n}`).toContain(`[data-stage-head="${n}"]`);
+    const stage = R.main.slice(R.main.indexOf('data-projects-stage'), R.main.indexOf('<BridgeGauges'));
+    expect(stage.indexOf('<BridgeCaptain')).toBeGreaterThan(-1);
+    expect(stage.indexOf('<BridgeCaptain')).toBeLessThan(stage.indexOf('<ProjectPicker'));
+    for (const figure of ['BridgeCaptain', 'EngineerPost', 'QuartermasterPost', 'CorePost']) {
+      const use = new RegExp(`<aside className="deck-post[^"]*"><${figure}([^>]*)/>`).exec(R.main);
+      expect(use, `${figure} does not stand on a deck's stage`).not.toBeNull();
+      expect(use![1], `${figure} is given a fixed height`).not.toMatch(/height=/);
+    }
+    // A 1000px-high window: he is about 760px tall there, and wide windows give him the room.
+    expect(css).toMatch(/--figure-h: min\(calc\(100vh - 236px\)/);
   });
 
   it('the project picker is above the working surface, in the same column', () => {

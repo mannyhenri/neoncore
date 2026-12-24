@@ -1,3 +1,4 @@
+import type { ObjectiveCard, ProjectSpec, RoadmapChart, RoadmapEpic, RoadmapFeature, RoadmapFeatureState } from '../types';
 import { DEMO_TEMPLATES } from './demoTemplates';
 import { DEMO_PILOT, DEMO_PILOT_META, DEMO_CANDIDATES, demoPilotsFor } from './demoGoalPilot';
 /**
@@ -298,7 +299,7 @@ export function createDemoFetch(_realFetch: typeof fetch = fetch): typeof fetch 
 
     // ── Reads ────────────────────────────────────────────────────────────────────────
     if (method === 'GET') {
-      const shaped = objectShaped(seg);
+      const shaped = objectShaped(seg, data);
       if (shaped !== undefined) return json(shaped);
 
       switch (seg[0]) {
@@ -397,8 +398,22 @@ export function createDemoFetch(_realFetch: typeof fetch = fetch): typeof fetch 
  * Returns undefined when the path is not object-shaped, so the caller falls through to the
  * collection default.
  */
-function objectShaped(seg: string[]): unknown | undefined {
+function objectShaped(seg: string[], data: Dataset): unknown | undefined {
   const p = seg.join('/');
+
+  // The roadmap of a project and the goals above the projects: `[]` left both screens blank.
+  if (seg[0] === 'roadmap' && seg.length === 2) return demoRoadmap(seg[1], data);
+  if (p === 'objectives') return demoObjectives(data);
+  // A project's own pages: its spec (the board, the spec tab), its changelog and its architecture page.
+  if (seg[0] === 'projects' && seg.length === 3 && seg[2] === 'spec') return demoSpec(seg[1], data);
+  if (seg[0] === 'projects' && seg.length === 3 && seg[2] === 'changelog') return { kinds: ['added', 'changed', 'fixed', 'removed', 'security'], entries: [] };
+  if (seg[0] === 'projects' && seg[2] === 'architecture') return { html: '' };
+  if (seg[0] === 'projects' && seg[2] === 'release-plan') return { plan: null, releases: [], detected: { version: '', desktop: false, android: false, ios: false, files: [] } };
+  if (seg[0] === 'projects' && seg[2] === 'delivery-numbers') return {
+    windowDays: 90, leadTime: { days: null, features: 0 }, frequency: { last30: 0, last90: 0, perWeek: null },
+    changeFailure: { rate: null, failed: 0, total: 0, failedDeploys: 0 }, restore: { hours: null, restored: 0, open: 0 }, releases: [],
+  };
+  if (p === 'logs') return { lines: [], hasMore: false, sources: [] };
 
   // Federation identity — the one that crashed the app.
   if (p === 'peers') {
@@ -452,6 +467,49 @@ function objectShaped(seg: string[]): unknown | undefined {
   if (seg[0] === 'journal' && seg[1] === 'sessions') return null;
 
   return undefined;
+}
+
+const demoDay = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** A project's roadmap: three epics, one of each state, its own demo features in the one under way. */
+function demoRoadmap(projectId: string, data: Dataset): RoadmapChart {
+  const project = (data.projects as { id: string; name: string }[]).find((x) => x.id === projectId) ?? { id: projectId, name: 'Demo' };
+  const feature = (id: string, name: string, state: RoadmapFeatureState, epicId: string, due: number): RoadmapFeature => ({
+    id, name, slug: id, state, epicId, startDate: demoDay(due - 14), targetDate: demoDay(due), completedAt: state === 'delivered' ? demoDay(due - 1) : null, dependsOn: [], blockedBy: [], summary: '',
+  });
+  const own = (data.goals as { id: string; name: string; projectId: string }[]).filter((g) => g.projectId === projectId);
+  const lists: { id: string; name: string; outcome: string; icon: string; due: number; features: RoadmapFeature[] }[] = [
+    { id: 'demo-e1', name: 'Foundations', outcome: 'The service is safe to build on.', icon: 'shield', due: -20, features: [feature('demo-f1', 'Audit trail', 'delivered', 'demo-e1', -32), feature('demo-f2', 'SOC 2 evidence', 'delivered', 'demo-e1', -20)] },
+    { id: 'demo-e2', name: 'Speed and limits', outcome: 'Heavy accounts stop slowing everyone else.', icon: 'rocket', due: 18, features: [...own.map((g, i) => feature(g.id, g.name, i === 0 ? 'under-way' : 'planned', 'demo-e2', 10 + i * 8)), feature('demo-f3', 'Rate-limit headers', 'planned', 'demo-e2', 18)] },
+    { id: 'demo-e3', name: 'Self-serve', outcome: 'A customer starts without talking to us.', icon: 'compass', due: 60, features: [feature('demo-f4', 'Usage page', 'planned', 'demo-e3', 45), feature('demo-f5', 'Plan changes', 'planned', 'demo-e3', 60)] },
+  ];
+  const epics: RoadmapEpic[] = lists.map((e, position) => {
+    const done = e.features.filter((f) => f.state === 'delivered').length;
+    return {
+      id: e.id, name: e.name, outcome: e.outcome, icon: e.icon, position, features: e.features, progress: { done, total: e.features.length },
+      nextUp: e.features.find((f) => f.state === 'planned')?.id ?? null, targetDate: demoDay(e.due), dependsOn: [], blockedBy: [], qa: done === e.features.length ? 'passed' : 'open',
+      deliveredAt: done === e.features.length ? demoDay(e.due) : null, onTime: done === e.features.length,
+    };
+  });
+  const all = epics.flatMap((e) => e.features);
+  const count = (state: RoadmapFeatureState) => all.filter((f) => f.state === state).length;
+  return {
+    project: { id: project.id, name: project.name }, vision: 'Every customer can see, control and trust what the service does for them.', goal: null, promise: '', epics, unassigned: [],
+    range: { from: demoDay(-60), to: demoDay(90) }, today: demoDay(0), totals: { planned: count('planned'), 'under-way': count('under-way'), delivered: count('delivered'), late: count('late') },
+  };
+}
+
+function demoSpec(projectId: string, data: Dataset): ProjectSpec {
+  const project = (data.projects as { id: string; name: string; color?: string }[]).find((x) => x.id === projectId);
+  return {
+    generatedAt: new Date().toISOString(), project: { id: projectId, name: project?.name ?? 'Demo', description: '', repos: [], mainRepo: '', color: project?.color ?? '' },
+    architecture: '', features: [], groups: [], totals: { features: 0, existing: 0, planned: 0, inProgress: 0, delivered: 0, done: 0, paused: 0, verified: 0, gaps: 0, intentOnly: 0 },
+  };
+}
+
+/** No goal above the projects in the demo: the screen says so and lists the projects that serve none. */
+function demoObjectives(data: Dataset): { objectives: ObjectiveCard[]; unattached: { id: string; name: string; color: string }[] } {
+  return { objectives: [], unattached: (data.projects as { id: string; name: string; color: string }[]).map((x) => ({ id: x.id, name: x.name, color: x.color })) };
 }
 
 function demoWorkflows(seg: string[], data: Dataset): unknown {

@@ -4,6 +4,7 @@ import { sendCommandToAgent } from '../lib/send-command.js';
 import { guardBusy } from '../lib/queue-if-busy.js';
 import { publicQueueItem } from '../lib/queue-runner.js';
 import { resolveSender, composePeerMessage } from '../lib/peer-message.js';
+import { resolvePeerTarget, sessionOfSender, notePeerLink, findSession, liveSessions, listSessions, describeSessions } from '../lib/cartridge-sessions.js';
 import type { Command, CommandAttachmentInput } from '../types.js';
 import { asyncRoute } from '../lib/async-route.js';
 
@@ -12,6 +13,9 @@ const router = Router();
 // Send a command to an agent (from dashboard)
 router.post('/send', asyncRoute(async (req, res) => {
   const { agentId, text, includeMemory, attachments, queueIfBusy, deliverNow} = req.body;
+  // WHICH SESSION of the cartridge this is for, when the caller says (the dashboard's picker,
+  // neoncore_message_agent targetSessionId). lib/cartridge-sessions.ts.
+  const namedSession = typeof req.body.sessionId === 'string' ? req.body.sessionId.trim() : '';
 
   if (!agentId || !text) {
     return res.status(400).json({ error: 'agentId and text required' });
@@ -45,7 +49,7 @@ router.post('/send', asyncRoute(async (req, res) => {
       // an attachment that was validated here and not stored is simply gone — a picture sent to
       // a busy cartridge used to arrive as text alone.
       kind: 'prompt', targets: [agentId],
-      payload: { text, attachments: validAttachments, includeMemory: includeMemory !== false },
+      payload: { text, attachments: validAttachments, includeMemory: includeMemory !== false, ...(namedSession ? { sessionKey: namedSession } : {}) },
       /*
        * ADX-007 — the operator asked for "now". guardBusy honours it only where
        * every busy target has a REACHABLE inbox, so this cannot become "drop the
@@ -67,19 +71,67 @@ router.post('/send', asyncRoute(async (req, res) => {
   // — header, no goal brief or work standard, the recipient's objective untouched — not a task.
   // See lib/peer-message.ts, which also re-opens a confer milestone a late comment lands in.
   const sender = resolveSender(req.body || {});
-  const outgoing = sender && sender.id !== agentId ? composePeerMessage(sender, agentId, text) : text;
+  const isPeer = Boolean(sender && sender.id !== agentId);
+
+  /*
+   * WHICH SESSION. A cartridge can have several live sessions (two Claude Code terminals in one
+   * repo), and a peer's message is for one of them:
+   *   - the one it names; else the only one; else the one pinned to a confer the two share; else
+   *     the one that last wrote to this sender (a reply);
+   *   - otherwise it is REFUSED with the list to choose from. A peer message is never guessed —
+   *     that is how a confer partner's comment landed in a session that was not in the confer.
+   * A person's prompt with no session named goes to the cartridge's primary session
+   * (sendCommandToAgent does that); a named session that does not exist is refused either way.
+   */
+  let sessionKey: string | undefined;
+  let senderSession: ReturnType<typeof sessionOfSender>;
+  let recipientSession: ReturnType<typeof findSession>;
+  if (isPeer && sender) {
+    senderSession = sessionOfSender(sender.id, { session: req.body.fromSession, enginePid: req.body.fromEnginePid });
+    const target = resolvePeerTarget(sender.id, senderSession, agentId, namedSession || undefined);
+    if (!target.ok) {
+      return res.status(409).json({
+        error: `${target.error}${target.sessions.length ? `\nLive sessions of that cartridge:\n${describeSessions(target.sessions)}` : ''}`,
+        code: 'session-required',
+        sessions: target.sessions,
+      });
+    }
+    sessionKey = target.sessionRef;
+    recipientSession = target.session;
+  } else if (namedSession) {
+    const named = findSession(agentId, namedSession);
+    if (!named || named.ended_at) {
+      const sessions = listSessions(agentId);
+      return res.status(409).json({
+        error: `${named ? `Session ${named.id} of that cartridge has ended.` : `That cartridge has no session "${namedSession}".`}${sessions.length ? `\nLive sessions:\n${describeSessions(sessions)}` : ''}`,
+        code: 'session-required',
+        sessions,
+      });
+    }
+    sessionKey = named.id;
+  }
+
+  // The reply address names the sender's SESSION only when its cartridge has more than one —
+  // with one, the cartridge is the address, as it always was.
+  const replySession = isPeer && sender && senderSession && liveSessions(sender.id).length > 1 ? senderSession.id : undefined;
+  const outgoing = isPeer && sender ? composePeerMessage(sender, agentId, text, replySession) : text;
 
   let command: Command | null;
   try {
-    command = sender && sender.id !== agentId
-      ? sendCommandToAgent(agentId, outgoing, false, validAttachments, { standard: false, trackObjective: false, deliverNow: deliverNow === true })
-      : sendCommandToAgent(agentId, text, includeMemory !== false, validAttachments, { deliverNow: deliverNow === true });
+    command = isPeer
+      ? sendCommandToAgent(agentId, outgoing, false, validAttachments, { standard: false, trackObjective: false, deliverNow: deliverNow === true, sessionKey })
+      : sendCommandToAgent(agentId, text, includeMemory !== false, validAttachments, { deliverNow: deliverNow === true, sessionKey });
   } catch (err) {
     return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
   }
   // Not registered with this server: nothing to deliver to. (Servers are not linked — a
   // cartridge registered with another server is not reachable from here.)
   if (!command) return res.status(404).json({ error: 'Agent not found' });
+
+  // Remember who wrote to whom, so the answer goes back to the session that asked.
+  if (isPeer && sender && senderSession) {
+    try { notePeerLink(agentId, recipientSession, senderSession); } catch (err) { console.warn(`[cmd] peer link not recorded: ${err instanceof Error ? err.message : err}`); }
+  }
 
   res.status(201).json(command);
 }));
@@ -93,10 +145,16 @@ router.post('/delivered/:id', (req, res) => {
 });
 
 // Get pending commands for an agent
+//
+// A command addressed to ONE session (target_session) is drained only by that session's relay,
+// which says who it is with ?relayId=. Everything else — every command a lone-session cartridge
+// ever gets — has target_session '' and drains for whoever asks, as before.
 router.get('/pending/:agentId', (req, res) => {
+  const relayId = typeof req.query.relayId === 'string' ? req.query.relayId : '';
+  const mine = relayId ? findSession(req.params.agentId, relayId) : undefined;
   const commands = db
-    .prepare('SELECT * FROM commands WHERE agent_id = ? AND status = ? ORDER BY created_at ASC')
-    .all(req.params.agentId, 'pending') as Command[];
+    .prepare("SELECT * FROM commands WHERE agent_id = ? AND status = ? AND (target_session = '' OR target_session = ?) ORDER BY created_at ASC")
+    .all(req.params.agentId, 'pending', mine?.id ?? '\u0000none') as Command[];
   res.json(commands);
 });
 

@@ -192,7 +192,8 @@ export const QUEUE_KINDS: QueueKindDef[] = [
       for (const agentId of item.targets) {
         // standard: true — a queued prompt is dispatched work, so it carries the work-standard
         // contract. That contract is also what produces the completion report we advance on.
-        const cmd = sendCommandToAgent(agentId, text, includeMemory, attachments, { standard: true, trackObjective: true });
+        // sessionKey: the session the person picked when the prompt was queued (lib/cartridge-sessions.ts).
+        const cmd = sendCommandToAgent(agentId, text, includeMemory, attachments, { standard: true, trackObjective: true, sessionKey: str(item.payload, 'sessionKey') || undefined });
         // A command is PERSISTED even when no socket is attached, and the relay drains pending
         // commands on reconnect — so `delivered:false` means "not yet", not "never". Treating it
         // as a dispatch failure conflated liveness with handoff and turned a reconnect into a

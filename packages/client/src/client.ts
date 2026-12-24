@@ -284,11 +284,20 @@ export function createClient(config: ClientConfig = {}) {
     includeMemory = true,
     attachments?: import('./types').CommandAttachmentInput[],
     queueIfBusy = true,
+    /** Which session of the cartridge this is for (`Agent.sessions[].id`). Omitted = its primary session. */
+    sessionId?: string,
   ) =>
     request<import('./types').Command & { queued?: boolean; item?: import('./types').QueueItem; note?: string }>('/commands/send', {
       method: 'POST',
-      body: JSON.stringify({ agentId, text, includeMemory, attachments, queueIfBusy }),
+      body: JSON.stringify({ agentId, text, includeMemory, attachments, queueIfBusy, ...(sessionId ? { sessionId } : {}) }),
     }),
+
+  /** The cartridge's live sessions. */
+  getAgentSessions: (agentId: string) =>
+    request<import('./types').CartridgeSession[]>(`/agents/${agentId}/sessions`),
+  /** Mark the session that gets workflow steps and prompts when no session is named. */
+  setPrimarySession: (agentId: string, sessionId: string) =>
+    request<import('./types').CartridgeSession[]>(`/agents/${agentId}/sessions/${encodeURIComponent(sessionId)}/primary`, { method: 'POST' }),
 
   // Memory
   getMemory: (agentId: string) =>

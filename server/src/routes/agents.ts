@@ -28,6 +28,7 @@ import { clearInterruptOnLife } from '../lib/recovery.js';
 import { relaunchSessionNatively } from '../lib/native-relaunch.js';
 import { KNOWLEDGE_FILES } from '../lib/knowledge-files.js';
 import { openBackgroundTasks, hasOpenBackground } from '../lib/background-tasks.js';
+import { touchSession, endSessionRecord, liveSessions, listSessions, markPrimary } from '../lib/cartridge-sessions.js';
 
 const router = Router();
 
@@ -155,6 +156,18 @@ router.post('/session-end', (req, res) => {
     return res.json({ agentId: resolved, reason: 'clear' });
   }
 
+  // ONE session ended. If the cartridge has other live sessions (a second terminal in the same
+  // repo), the cartridge is not gone: close this session's record and leave the rest alone —
+  // marking it offline and interrupted here took a working session off the dashboard.
+  const endProc = (req.body?.proc && typeof req.body.proc === 'object' ? req.body.proc : {}) as Record<string, unknown>;
+  const endRelay = Number.isSafeInteger(endProc.relayPid) && (endProc.relayPid as number) > 0 ? `relay-${endProc.relayPid}` : undefined;
+  if (sessionId || endRelay) endSessionRecord(resolved, { engineSessionId: sessionId ? String(sessionId) : undefined, relayId: endRelay }, String(reason || 'session-end'));
+  const stillLive = liveSessions(resolved);
+  if (stillLive.length > 0) {
+    console.log(`[session-end] A session of agent ${resolved} ended (reason: ${reason || 'unspecified'}); ${stillLive.length} other session(s) still live`);
+    return res.json({ agentId: resolved, reason: reason ?? '', sessionsLeft: stillLive.length });
+  }
+
   markAgentSessionInterrupted(resolved, 'session-end');
   endSession(resolved);
   db.prepare("UPDATE agents SET status = 'offline' WHERE id = ?").run(resolved);
@@ -190,6 +203,32 @@ function normalizeRepoPath(p: string): string {
 router.post('/register', (req, res) => {
   const { name, machine, repoPath, repoName, branch, currentTask, sessionId, agentType, status: reqStatus, pendingQuestion, trustMode, model, inboxPid, inboxToken } = req.body;
   const resolvedType = agentType || 'claude';
+
+  /*
+   * WHICH SESSION of the cartridge is reporting (lib/cartridge-sessions.ts). The cartridge row
+   * below is one per machine + repo + engine and keeps only the last reporter; this keeps one
+   * record per session. A relay says `relayId` (+ `enginePid` once it has spawned the engine); a
+   * hook says the engine's `sessionId` and, in `proc`, the processes it found above itself — so
+   * a session that started before any of this gets its own record at its next hook event.
+   * Never allowed to break a registration.
+   */
+  const proc = (req.body.proc && typeof req.body.proc === 'object' ? req.body.proc : {}) as Record<string, unknown>;
+  const noteSession = (agentId: string) => {
+    // An engine a tool started INSIDE a session (`claude -p`) is not a session of the cartridge.
+    if (proc.nested === true) return;
+    try {
+      touchSession(agentId, {
+        engineSessionId: sessionId,
+        relayId: typeof req.body.relayId === 'string' ? req.body.relayId
+          : (Number.isSafeInteger(proc.relayPid) && (proc.relayPid as number) > 0 ? `relay-${proc.relayPid}` : undefined),
+        enginePid: req.body.enginePid ?? proc.enginePid,
+        inboxPid: inboxPid ?? proc.inboxPid,
+        inboxToken: inboxToken ?? proc.inboxToken,
+      });
+    } catch (err) {
+      console.warn(`[register] session record failed for ${agentId}: ${err instanceof Error ? err.message : err}`);
+    }
+  };
   if (!(SUPPORTED_ENGINES as readonly string[]).includes(resolvedType)) {
     return res.status(400).json({ error: `Unsupported agent type: ${String(resolvedType)}` });
   }
@@ -310,6 +349,7 @@ router.post('/register', (req, res) => {
       );
     }
 
+    noteSession(existing.id as string);
     const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(existing.id) as Record<string, unknown>;
     const normalized = normalizeAgent(agent);
 
@@ -365,6 +405,7 @@ router.post('/register', (req, res) => {
     inboxFor(resolvedType).token ?? ''
   );
 
+  noteSession(id);
   const agent = db.prepare('SELECT * FROM agents WHERE id = ?').get(id) as Record<string, unknown>;
   const normalized = normalizeAgent(agent);
 
@@ -1031,6 +1072,24 @@ router.delete('/:id', (req, res) => {
   res.status(204).send();
 });
 
+/**
+ * The cartridge's live sessions (lib/cartridge-sessions.ts). Usually one. Each `id` is an
+ * address: pass it as `sessionId` to POST /api/commands/send to reach exactly that session.
+ */
+router.get('/:id/sessions', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM agents WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  res.json(listSessions(req.params.id));
+});
+
+/** Mark the session that gets workflow steps and prompts when no session is named. */
+router.post('/:id/sessions/:sessionId/primary', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM agents WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  if (!markPrimary(req.params.id, req.params.sessionId)) {
+    return res.status(409).json({ error: 'That is not a live session of this cartridge', sessions: listSessions(req.params.id) });
+  }
+  res.json(listSessions(req.params.id));
+});
+
 function normalizeAgent(row: Record<string, unknown>): Agent {
   const mode = (row.agent_mode ?? 'manual') as Agent['mode'];
   return {
@@ -1060,6 +1119,8 @@ function normalizeAgent(row: Record<string, unknown>): Agent {
     model: (row.model ?? '') as string,
     // Work still running after the turn ended (status 'background') — lib/background-tasks.ts.
     background: row.id ? openBackgroundTasks(String(row.id)) : [],
+    // Its live sessions — more than one when several terminals of this engine share the repo.
+    sessions: row.id ? listSessions(String(row.id)) : [],
   };
 }
 
