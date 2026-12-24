@@ -4,6 +4,7 @@
  * decision, request, check and message to the reporter, one line each) is below, closed: the
  * facts behind a step stay in the server's audit log, not on this page.
  */
+import { EmptyScene } from '../EmptyScene';
 import { useEffect, useState } from 'react';
 import type { TriageEvent, TriageEventKind, TriageIssue, TriageIssueDetail } from './types';
 import { stageLabel } from './stages';
@@ -22,7 +23,7 @@ const KIND: Record<TriageEventKind, { label: string; dot: string }> = {
 };
 
 export function Timeline({ events }: { events: TriageEvent[] }) {
-  if (events.length === 0) return <div className="text-[13px] text-gray-500">Nothing recorded yet.</div>;
+  if (events.length === 0) return <EmptyScene scene="specimen"><div className="text-[13px] text-gray-500">Nothing recorded yet.</div></EmptyScene>;
   return (
     <ol data-triage-timeline className="relative space-y-3 pl-5 before:absolute before:left-[5px] before:top-1 before:bottom-1 before:w-px before:bg-white/[0.1]">
       {events.map((e) => {

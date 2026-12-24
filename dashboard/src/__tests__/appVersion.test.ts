@@ -25,6 +25,9 @@ import { dirname, resolve } from 'node:path';
  * card and in a line above them, with a baseline and a CSV; an epic can be run at Lightspeed.
  * 2.2.7 (2026-12-24): every live session of a cartridge has its own address (prompts go to its default
  * session, peer messages to the one they name); the world, bridge and kit art redrawn, a new app icon.
+ * 2.2.8 (2026-12-24): a goal reads its own number from the delivery score; every accepted epic shows the tokens
+ * and cost of its features beside its score; a Mission Briefing under a goal plans from the whole goal sheet and
+ * the research, and every epic it proposes says what it answers.
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT_PKG = JSON.parse(readFileSync(resolve(HERE, '../../../package.json'), 'utf8'));
@@ -47,6 +50,6 @@ describe('the release label', () => {
     expect(at, 'no full version label in the view bar').toBeGreaterThan(-1);
     expect(at, 'the label is above Settings — it belongs at the foot').toBeGreaterThan(nav.indexOf('setSettingsOpen(true)'));
     expect(nav, 'the label must not cut the version short').not.toMatch(/__APP_VERSION__\.(split|slice)/);
-    expect(`V${ROOT_PKG.version}`).toBe('V2.2.7');
+    expect(`V${ROOT_PKG.version}`).toBe('V2.2.8');
   });
 });

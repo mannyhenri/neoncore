@@ -5,7 +5,7 @@
  * records; a number nobody checked in is shown as "Not measured", never as progress.
  */
 import { useEffect, useState } from 'react';
-import type { Agent, ObjectiveCard, ObjectivePage, ObjectivePageProject, RoadmapEpic } from '../../types';
+import type { Agent, ObjectiveCard, ObjectiveCheckIn, ObjectiveMeasureSource, ObjectivePage, ObjectivePageProject, RoadmapEpic } from '../../types';
 import { api } from '../../lib/api';
 import { plannerCandidates } from '../../lib/goalPilot';
 import { goalsHash } from '../../lib/goalsSelection';
@@ -138,6 +138,8 @@ function CreateProject({ goalId, agents, onDone }: { goalId: string; agents: Age
   );
 }
 
+const SOURCE_LABEL: Record<ObjectiveCheckIn['source'], string> = { typed: 'typed', command: 'read by the command', 'delivery-score': 'read from the delivery score' };
+
 /** "Did the number move": type what it reads now, or run the command that reads it. */
 function CheckIn({ page, onDone }: { page: ObjectivePage; onDone: () => void }) {
   const goal = page.objective;
@@ -164,6 +166,16 @@ function CheckIn({ page, onDone }: { page: ObjectivePage; onDone: () => void }) 
           <input id={`ci-n-${goal.id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. the billing dashboard, 20 Dec" className="glass-input h-10 w-full rounded-[10px] px-3 text-[13px] text-gray-100" />
         </div>
         <button type="button" className={primaryBtn} disabled={busy || n === null} onClick={() => act(() => api.checkInObjective(goal.id, n!, note.trim()))}>Check in</button>
+      </div>
+      <div className="flex gap-2 flex-wrap items-center">
+        <label htmlFor={`ci-s-${goal.id}`} className={label}>The number comes from</label>
+        <select id={`ci-s-${goal.id}`} data-measure-source value={goal.measureSource ?? 'typed'} disabled={busy}
+          onChange={(e) => act(() => api.updateObjective(goal.id, { measureSource: e.target.value as ObjectiveMeasureSource }))}
+          className="glass-input h-9 rounded-[10px] px-2 text-[13px] text-gray-100">
+          <option value="typed">a person, typed here</option>
+          <option value="command">the command below</option>
+          <option value="delivery-score">the delivery score of its projects</option>
+        </select>
       </div>
       <details data-measure-command>
         <summary className="cursor-pointer text-[12px] text-gray-400">Or let a command read it{goal.measureCommand ? ' · set' : ''}</summary>
@@ -311,6 +323,24 @@ export function GoalPage({ page, goals, unattached, agents, reload }: {
 
       {goal.doc.trim() && <section data-goal-doc className={card}><h3 className={label}>Notes on the sheet</h3><p className="text-[13px] text-gray-200 whitespace-pre-wrap mt-2">{goal.doc}</p></section>}
 
+      {m.reading && (
+        <section data-goal-reading className={card} title="The number is read from the delivery score of the goal's projects: no one types it.">
+          <h3 className={label}>Read from the delivery score</h3>
+          {m.reading.baselineEpics.length > 0 && m.start !== null && (
+            <p className="text-[13px] text-gray-200 mt-2">
+              <span className="font-mono font-bold text-white">start {m.start}</span> · the baseline of {m.reading.baselineEpics.join(', ')}
+            </p>
+          )}
+          {m.reading.why && <p className="text-[13px] text-gray-400 mt-2">{m.reading.why}</p>}
+        </section>
+      )}
+
+      {m.verdict && (
+        <section data-goal-verdict className={card} title="The reading on the target date, against the target.">
+          <p className={`text-[14px] font-semibold ${m.verdict.startsWith('reached') ? 'text-emerald-300' : 'text-ember-300'}`}>{m.verdict}</p>
+        </section>
+      )}
+
       <section data-goal-checkins className={card}>
         <h3 className={label}>Check-ins · {m.checkins.length}</h3>
         {m.checkins.length === 0 ? <p className="text-[13px] text-gray-500 mt-2">None yet.</p> : (
@@ -318,7 +348,8 @@ export function GoalPage({ page, goals, unattached, agents, reload }: {
             {m.checkins.map((c) => (
               <li key={c.id} data-checkin-row className="flex gap-3 flex-wrap items-baseline text-[13px]">
                 <span className="font-mono font-bold text-white w-[110px]">{formatValue(c.value, m.unit)}</span>
-                <span className="font-mono text-[12px] text-gray-400">{formatDay(c.at)} · {c.source === 'command' ? 'read by the command' : 'typed'}{c.release ? ` · after ${c.release}` : ''}</span>
+                <span className="font-mono text-[12px] text-gray-400">{formatDay(c.at)} · {SOURCE_LABEL[c.source] ?? 'typed'}{c.release ? ` · after ${c.release}` : ''}</span>
+                {c.epics && c.epics.length > 0 && <span data-checkin-epics className="text-gray-300">from {c.epics.join(', ')}</span>}
                 {c.note && <span className="text-gray-300">{c.note}</span>}
               </li>
             ))}

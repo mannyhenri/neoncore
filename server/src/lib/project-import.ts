@@ -104,7 +104,11 @@ export interface ImportBacklogItem { name: string; description: string; source: 
 export interface FeatureArea { name: string; summary: string }
 export interface ImportChangelogEntry { id: string; kind: ChangeKind; title: string; body: string; release: string; date: string }
 /** An epic the document describes. `existing`: the project already has an epic of that name — features join it. */
-export interface PlanEpic { name: string; outcome: string; icon: string; existing: boolean; /** The gate that closes it. */ doneWhen: string }
+export interface PlanEpic {
+  name: string; outcome: string; icon: string; existing: boolean; /** The gate that closes it. */ doneWhen: string;
+  /** Which finding or part of the goal it answers: required of a plan made under a goal; '' or absent otherwise. */
+  answers?: string;
+}
 /** A question the document leaves open that matters across the roadmap — answered once, for every feature. */
 export interface PlanQuestion { id: string; text: string; why: string; options: string[]; suggested: string; features: string[] }
 export interface PlanFeature {
@@ -214,6 +218,11 @@ function row(r: Record<string, unknown>): ProjectImport {
   };
 }
 
+/** The goal sheet a plan is made under ('' = none: a plain "plan from a document"). */
+function goalSheetOf(importId: string): string {
+  return ((db.prepare('SELECT goal_sheet FROM project_imports WHERE id = ?').get(importId) as { goal_sheet?: string } | undefined)?.goal_sheet || '').trim();
+}
+
 export function getImport(id: string): ProjectImport | null {
   const r = db.prepare('SELECT * FROM project_imports WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   return r ? row(r) : null;
@@ -226,15 +235,15 @@ export function importsFor(projectId: string): ProjectImport[] {
 export function createImportRow(
   projectId: string, agentId: string, parts: ImportPart[], document?: { name: string; text: string },
   /** A plan for ONE epic only: "Break this epic into features" (the epic's name). */
-  opts: { focusEpic?: string } = {},
+  opts: { focusEpic?: string; /** The goal sheet a briefing under a goal plans from: its epics must say what they answer. */ goalSheet?: string } = {},
 ): ProjectImport {
   if (parts.includes('plan') && !document?.text) throw new ImportError('a plan is read from a document — upload one', 400);
   const id = randomUUID();
   const tx = db.transaction(() => {
     // A new request supersedes one still outstanding, so a late answer cannot land on the new one.
     db.prepare(`UPDATE project_imports SET status = 'superseded', completed_at = ? WHERE project_id = ? AND status = 'pending'`).run(now(), projectId);
-    db.prepare(`INSERT INTO project_imports (id, project_id, agent_id, parts, status, created_at, document_name, document_text, focus_epic) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?)`)
-      .run(id, projectId, agentId, JSON.stringify(parts), now(), document?.name ?? '', document?.text ?? '', opts.focusEpic ?? '');
+    db.prepare(`INSERT INTO project_imports (id, project_id, agent_id, parts, status, created_at, document_name, document_text, focus_epic, goal_sheet) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`)
+      .run(id, projectId, agentId, JSON.stringify(parts), now(), document?.name ?? '', document?.text ?? '', opts.focusEpic ?? '', opts.goalSheet ?? '');
   });
   tx();
   return getImport(id)!;
@@ -372,6 +381,7 @@ function buildPlanPrompt(imp: ProjectImport): string {
   const epics = (db.prepare('SELECT name FROM epics WHERE project_id = ? ORDER BY position').all(imp.projectId) as { name: string }[]).map((e) => e.name);
   const doc = importDocument(imp.id)!;
   const focus = ((db.prepare('SELECT focus_epic FROM project_imports WHERE id = ?').get(imp.id) as { focus_epic?: string } | undefined)?.focus_epic || '').trim();
+  const sheet = goalSheetOf(imp.id);
   const base = `\${NEONCORE_URL:-${getServerBaseUrl()}}/api/project-imports/${imp.id}`;
   const inline = doc.text.length <= INLINE_DOCUMENT_CHARS;
   const fence = '=====';
@@ -393,6 +403,11 @@ function buildPlanPrompt(imp: ProjectImport): string {
       'name with everything the document says about it — its blanks are filled, nothing already written is overwritten.',
       'A new feature may also wait on them by name:', ...listed.slice(0, 150).map((n) => `  · ${n}`)] : []),
     '',
+    ...(sheet ? [
+      'THE GOAL this plan is made under, with the research filed for it. Plan from it as much as from the document:', sheet, '',
+      'EVERY EPIC says which finding or part of the goal it answers, in "answers" (one line, e.g. "Open lane: <the lane>" or',
+      '"Goal: <the part of the sheet>"). An epic with no "answers" is REJECTED.', '',
+    ] : []),
     ...(focus ? [
       `THIS REQUEST IS FOR ONE EPIC: "${focus}". Break it into the features it needs to reach its outcome. File EVERY feature`,
       `under the epic "${focus}" (exactly this name) and include that epic in \`epics\`; propose no other epic. Features it`,
@@ -448,7 +463,7 @@ function buildPlanPrompt(imp: ProjectImport): string {
     '- Keep the document\'s wording where it is clear. Do not drop anything it asks for; if something is ambiguous, say so',
     '  in that feature\'s description.',
     '',
-    `SUBMIT with the MCP tool \`${IMPORT_TOOL}\`, requestId "${imp.id}", result = { "message": "<one line>", "plan": { "vision", "project": { ${PROJECT_CONTEXT_FIELDS.map((f) => `"${f.key}"`).join(', ')} }, "epics": [ { "name", "outcome", "icon", "doneWhen" } ], "features": [ { "name", "description", "epic", "area", "workType", "size", "criteria": [ { "text", "expect" } ], "scope": { ${FEATURE_SCOPE_FIELDS.map((f) => `"${f.key}"`).join(', ')} }, "source", "startDate", "targetDate", "dependsOn": [] } ], "questions": [ { "text", "why", "options", "suggested", "features" } ] } }`,
+    `SUBMIT with the MCP tool \`${IMPORT_TOOL}\`, requestId "${imp.id}", result = { "message": "<one line>", "plan": { "vision", "project": { ${PROJECT_CONTEXT_FIELDS.map((f) => `"${f.key}"`).join(', ')} }, "epics": [ { "name", "outcome", "icon", "doneWhen"${sheet ? ', "answers"' : ''} } ], "features": [ { "name", "description", "epic", "area", "workType", "size", "criteria": [ { "text", "expect" } ], "scope": { ${FEATURE_SCOPE_FIELDS.map((f) => `"${f.key}"`).join(', ')} }, "source", "startDate", "targetDate", "dependsOn": [] } ], "questions": [ { "text", "why", "options", "suggested", "features" } ] } }`,
     `Fallback ONLY if that tool is unavailable: curl -s -X POST "${base}/submit" ${AUTH_CURL_HEADER} -H 'Content-Type: application/json' -d '{"result": <the result object>}'`,
     'If the submission is rejected, the reply says why — fix it and submit again.',
     '',
@@ -469,7 +484,7 @@ function buildPlanPrompt(imp: ProjectImport): string {
  * anyway is dropped with a note, so a changelog request cannot quietly replace the architecture.
  */
 export function normalizeImport(
-  raw: unknown, ctx: { listed: string[]; logged?: string[]; parts?: ImportPart[]; epics?: string[] },
+  raw: unknown, ctx: { listed: string[]; logged?: string[]; parts?: ImportPart[]; epics?: string[]; /** A plan made under a goal: every epic says what it answers. */ needsAnswers?: boolean },
 ): { value: ImportProposal | null; notes: string[]; error: string } {
   const notes: string[] = [];
   const parts = new Set(ctx.parts ?? CODEBASE_PARTS);
@@ -545,8 +560,10 @@ export function normalizeImport(
 
   const planErrors: string[] = [];
   const notPromises: string[] = [];
-  const plan = parts.has('plan') ? normalizePlan(r.plan, ctx.listed, ctx.epics ?? [], notes, planErrors, notPromises) : EMPTY_PLAN;
+  const noAnswers: string[] = [];
+  const plan = parts.has('plan') ? normalizePlan(r.plan, ctx.listed, ctx.epics ?? [], notes, planErrors, notPromises, !!ctx.needsAnswers, noAnswers) : EMPTY_PLAN;
   if (notPromises.length) return { value: null, notes, error: notPromises.join('; ') };
+  if (noAnswers.length) return { value: null, notes, error: `every epic of a plan made under a goal says which finding or part of the goal it answers ("answers"): ${noAnswers.map((n) => `"${n}"`).join(', ')} ${noAnswers.length === 1 ? 'has' : 'have'} none` };
   if (planErrors.length) {
     return { value: null, notes, error: `too many acceptance criteria for the feature's size: ${planErrors.join('; ')}. Merge criteria that check the same thing, drop implementation steps, use one "command" check for build/setup work — or give the feature a bigger "size" if it really is bigger` };
   }
@@ -573,7 +590,9 @@ function realDate(v: unknown): string {
  * on features that exist — proposed or already on the project — with no circle. Whatever does not fit
  * is dropped WITH A NOTE, never guessed at.
  */
-export function normalizePlan(raw: unknown, listed: string[], existingEpics: string[], notes: string[], errors: string[] = [], notPromises: string[] = []): PlanProposal {
+export function normalizePlan(raw: unknown, listed: string[], existingEpics: string[], notes: string[], errors: string[] = [], notPromises: string[] = [],
+  /** A plan made under a goal: each epic must say what it answers; the names of those that do not land here. */
+  needsAnswers = false, noAnswers: string[] = []): PlanProposal {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     if (raw !== undefined) notes.push('plan was not an object — dropped');
     return EMPTY_PLAN;
@@ -604,7 +623,9 @@ export function normalizePlan(raw: unknown, listed: string[], existingEpics: str
     // An epic's outcome IS its promise (lib/promise.ts): one written as a spec goes back; one left blank is asked of the person.
     const notPromise = str(o.outcome, 600) ? promiseRejection(str(o.outcome, 600), `the epic "${name}"`) : '';
     if (notPromise) notPromises.push(notPromise);
-    epics.push({ name: existing ?? name, outcome: str(o.outcome, 600), icon: str(o.icon, 40), existing: !!existing, doneWhen: str(o.doneWhen, 1000) });
+    const answers = str(o.answers, 300).replace(/\s+/g, ' ');
+    if (needsAnswers && !answers) noAnswers.push(name);
+    epics.push({ name: existing ?? name, outcome: str(o.outcome, 600), icon: str(o.icon, 40), existing: !!existing, doneWhen: str(o.doneWhen, 1000), ...(answers ? { answers } : {}) });
   }
   for (const [k, n] of existingByKey) if (!epicByKey.has(k)) epicByKey.set(k, n);
 
@@ -767,7 +788,7 @@ export function submitImport(id: string, raw: unknown): ProjectImport {
   const listed = (db.prepare('SELECT name FROM goals WHERE project_id = ?').all(imp.projectId) as { name: string }[]).map((g) => g.name);
   const logged = (db.prepare('SELECT title FROM project_changelog WHERE project_id = ?').all(imp.projectId) as { title: string }[]).map((e) => e.title);
   const epics = (db.prepare('SELECT name FROM epics WHERE project_id = ?').all(imp.projectId) as { name: string }[]).map((e) => e.name);
-  const out = normalizeImport(raw, { listed, logged, parts: imp.parts, epics });
+  const out = normalizeImport(raw, { listed, logged, parts: imp.parts, epics, needsAnswers: !!goalSheetOf(imp.id) });
   if (!out.value) throw new ImportError(`submission rejected: ${out.error}`, 422);
   db.prepare(`UPDATE project_imports SET status = 'ready', proposal = ?, notes = ?, completed_at = ? WHERE id = ?`)
     .run(JSON.stringify(out.value), JSON.stringify(out.notes), now(), id);
@@ -947,13 +968,13 @@ function applyPlan(projectId: string, plan: PlanProposal, ctx: {
     const have = epicId.get(key(e.name));
     if (have) {
       // An epic the project already has: the document fills what it lacks.
-      db.prepare("UPDATE epics SET outcome = CASE WHEN outcome = '' THEN ? ELSE outcome END, done_when = CASE WHEN done_when = '' THEN ? ELSE done_when END WHERE id = ?")
-        .run(e.outcome, e.doneWhen, have);
+      db.prepare("UPDATE epics SET outcome = CASE WHEN outcome = '' THEN ? ELSE outcome END, done_when = CASE WHEN done_when = '' THEN ? ELSE done_when END, answers = CASE WHEN answers = '' THEN ? ELSE answers END WHERE id = ?")
+        .run(e.outcome, e.doneWhen, e.answers ?? '', have);
       continue;
     }
     if (!ctx.pickE.has(e.name.toLowerCase())) continue;
     const { id } = createEpic(projectId, { name: e.name, outcome: e.outcome, icon: e.icon });
-    db.prepare('UPDATE epics SET done_when = ? WHERE id = ?').run(e.doneWhen, id);
+    db.prepare('UPDATE epics SET done_when = ?, answers = ? WHERE id = ?').run(e.doneWhen, e.answers ?? '', id);
     epicId.set(key(e.name), id);
     ctx.epicIds.push(id);
     ctx.kept.epics.push(e.name);

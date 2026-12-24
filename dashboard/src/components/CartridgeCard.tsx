@@ -1,3 +1,4 @@
+import { AgentPortrait } from '../world/AgentPortrait';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { undeliveredNotice, type SendOutcome, type UndeliveredNotice } from '../lib/deliveryNotice';
 import type { CartridgeProgress } from '../lib/cartridgeProgress';
@@ -18,6 +19,8 @@ import { SessionPicker, liveSessionChoice } from './SessionPicker';
 
 interface CartridgeCardProps {
   agent: Agent;
+  /** Which drawn character this agent is on the map. None: no portrait. */
+  character?: string;
   /** The confer or run this cartridge is part of, as a real done/total — null draws no meter. */
   progress?: CartridgeProgress | null;
   siblingAgents?: Agent[];
@@ -427,6 +430,7 @@ function InlinePermission({ permission, onAllow, onDeny }: {
 
 export function CartridgeCard({
   agent,
+  character,
   progress = null,
   siblingAgents,
   allAgents,
@@ -638,8 +642,9 @@ export function CartridgeCard({
         className={`rounded-[18px] border bg-[rgba(12,18,34,0.72)] p-[18px] flex flex-col gap-3 transition-colors ${frame}`}
       >
         {/* ── Header: repo, branch · machine, and the card's tools ── */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex flex-col gap-1">
+        <div className="flex items-start justify-between gap-x-2 gap-y-1 flex-wrap">
+          <AgentPortrait character={character} />
+          <div className="min-w-[120px] flex-1 flex flex-col gap-1">
             <h3 className="font-mono text-base font-semibold text-gray-100 truncate">
               {agent.repoName || 'UNKNOWN'}
             </h3>

@@ -93,6 +93,12 @@ test('what is served, for every combination of the theme in use and whether the 
         } else assert.equal(r.body.toString(), `original ${p.slice(1)}`, `${active} ${p}`);
       }
     }
+    // A figure's filmed loops go with its drawn sheet: gone only while that sheet is replaced.
+    const motion = path.join(PUBLIC, 'world/bridge/captain.motion'); fs.mkdirSync(motion, { recursive: true }); fs.writeFileSync(path.join(motion, 'idle.webp'), 'loop');
+    for (const [active, status] of [['scifi', 200], [mine.id, 200], [other.id, 404]] as const) {
+      setActiveTheme(active);
+      assert.equal((await fetch(`${base}/world/bridge/captain.motion/idle.webp`)).status, status, active);
+    }
     // A theme not in use can still be looked at: its replaced files by their path.
     setActiveTheme('scifi');
     const peek = await get(`/api/themes/${mine.id}/files?path=${encodeURIComponent('/world/terrain.jpg')}`);

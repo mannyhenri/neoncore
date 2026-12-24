@@ -12,6 +12,7 @@
 import { ANIMATIONS } from './anim';
 import type { AnimationName } from './anim';
 import { sheetFor } from './sheets';
+import { loopFor, useLoop } from './loops';
 
 export function Avatar({ character, height, anim, facing = 1 }: {
   /** Which drawn character this agent is (sheets.ts). */
@@ -22,6 +23,8 @@ export function Avatar({ character, height, anim, facing = 1 }: {
   facing?: 1 | -1;
 }) {
   const sheet = sheetFor(character);
+  const loop = sheet?.rows[anim] ? loopFor(sheet.src, anim) : null;
+  const { state, onLoad, onError } = useLoop(loop);
   if (!sheet) return null;
 
   // A cycle the sheet has not drawn falls back to `idle` (anim.ts OPTIONAL_ANIMATIONS).
@@ -35,7 +38,7 @@ export function Avatar({ character, height, anim, facing = 1 }: {
     <div
       data-world-avatar={character}
       aria-hidden="true"
-      className="overflow-hidden"
+      className={`relative ${state === 'on' ? '' : 'overflow-hidden'}`}
       // Each cell has empty room above the figure (a lot of it when kneeling). Pull the figure up
       // by exactly that much, so the overhead panel sits just above the head in every cycle.
       style={{ width, height, marginTop: -height * top, transform: facing < 0 ? 'scaleX(-1)' : undefined }}
@@ -53,8 +56,16 @@ export function Avatar({ character, height, anim, facing = 1 }: {
           backgroundPosition: `0 ${-row * height}px`,
           animationDuration: `${frames / ANIMATIONS[anim].fps}s`,
           animationTimingFunction: `steps(${frames})`,
+          // The filmed loop plays over it; until that is here, the first drawing holds.
+          animationPlayState: state === 'none' ? undefined : 'paused',
+          visibility: state === 'on' ? 'hidden' : undefined,
         }}
       />
+      {loop && state !== 'none' && (
+        <img key={loop.src} data-loop={anim} src={loop.src} alt="" draggable={false} onLoad={onLoad} onError={onError}
+          className="absolute top-0 left-1/2 max-w-none pointer-events-none select-none"
+          style={{ height, width: (height * loop.w) / sheet.frameH, transform: 'translateX(-50%)', opacity: state === 'on' ? 1 : 0 }} />
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@
  */
 import { useState } from 'react';
 import type { DeliveryReading } from '../../types';
+import { compactTokens } from './tokens';
 
 const LABEL = 'mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300';
 const VALUE = 'font-mono tabular-nums text-gray-100';
@@ -65,6 +66,9 @@ export function DeliveryScoreLine({ reading, onReset, onDownload, onPeriod, busy
           <span data-delivery-percent className={`${VALUE} text-[15px] font-semibold`}>{percent}%</span>
           <span className="ml-2 text-[12px] text-gray-400">of baseline</span>
         </span>
+      )}
+      {reading.untiedTokens != null && (
+        <span data-delivery-untied title="Tokens the project's cartridges spent in this period that no feature's work can be tied to. Left out of every epic." className="text-[13px] text-gray-400">not tied to a feature: {compactTokens(reading.untiedTokens)}</span>
       )}
       <span className="ml-auto inline-flex flex-wrap items-center gap-2">
         {asking ? (

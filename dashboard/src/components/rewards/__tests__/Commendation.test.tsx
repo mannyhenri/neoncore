@@ -7,15 +7,14 @@ afterEach(cleanup);
 const NAMES = ["General's Star", "Commander's Cross", "Admiral's Anchor", 'Presidential Medal', 'Order of the Fleet'];
 
 describe('the commendation', () => {
-  it.each(NAMES.flatMap((name, tier) => [true, false].map((earned) => ({ name, tier, earned }))))('$name, earned $earned: a laurel wreath, a red ribbon, the explorer statue, its threshold and name', ({ name, tier, earned }) => {
+  it.each(NAMES.flatMap((name, tier) => [true, false].map((earned) => ({ name, tier, earned }))))('$name, earned $earned: the laurel star in its metal, its threshold and name', ({ name, tier, earned }) => {
     const threshold = [1, 2, 3, 4, 10][tier];
     const { container } = render(<CommendationMedal tier={tier} threshold={threshold} earned={earned} name={name} label={`Atlas — ${name}`} />);
     const m = container.querySelector('[data-commendation]')!;
     expect(m.getAttribute('data-earned')).toBe(String(earned));
-    expect(m.querySelector('[data-laurel]')).not.toBeNull();
-    expect(m.querySelectorAll('[data-laurel] path').length).toBeGreaterThanOrEqual(14);
-    expect(m.querySelector('[data-ribbon]')).not.toBeNull();
-    expect(m.querySelector('img')!.getAttribute('src')).toMatch(/\/kit\/statue\.png$/);
+    const art = m.querySelector<HTMLElement>('[data-medal-art]')!;
+    expect(art.style.backgroundImage).toContain('/rewards/commend.png');
+    expect(Math.abs(parseFloat(art.style.backgroundPosition))).toBe(tier * 56);
     expect(m.textContent).toContain(String(threshold));
     expect(m.getAttribute('title')).toContain(name);
     expect(m.getAttribute('aria-label')).toBe(`Atlas — ${name}${earned ? '' : ' — not earned yet'}`);

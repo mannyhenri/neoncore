@@ -2,6 +2,7 @@
  * THE GOALS DECK — every goal the executives agreed on, each with its measure and whether the
  * number is moving. A goal's bar lights only for movement someone measured (goalsModel.ts).
  */
+import { EmptyScene } from '../EmptyScene';
 import type { ObjectiveCard } from '../../types';
 import { THEME } from '../../world/theme';
 import { ROADMAP_ART } from '../../world/roadmap/roadmapArt.generated';
@@ -113,8 +114,8 @@ export function GoalsDeck({ goals, unattached, error, loaded }: {
       ]}>
       {error && <p role="alert" className="text-[13px] text-ember-300">{error}</p>}
       {loaded && !error && live.length === 0 && (
-        <div data-goals-empty className={`${card} text-center py-10 space-y-3`}>
-          <h3 className="text-[16px] font-bold text-white">No goal on the chart yet</h3>
+        <div data-goals-empty className={`${card} text-center pt-4 pb-8 space-y-3`}>
+          <EmptyScene scene="journey"><h3 className="text-[16px] font-bold text-white">No goal on the chart yet</h3></EmptyScene>
           <p className="text-[13px] text-gray-300 max-w-[560px] mx-auto">A goal is an outcome the executives agreed on, with one number that says whether it is reached. Sit down with the captain: he asks for the outcome, why it matters, the measure, where it starts, the target, the owner and the date.</p>
           <button type="button" className={primaryBtn} onClick={() => go(goalsHash({ screen: 'new' }))}>+ New goal</button>
         </div>

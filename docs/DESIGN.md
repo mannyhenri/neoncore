@@ -171,6 +171,16 @@ Source art: `designs/maps`, `designs/cast`, `designs/kit`, `designs/screens`. It
 it to the phone. The older `build_world_kit.py`, `build_crew_sheets.py`, `build_bridge.py`, `build_signpost.py`
 and `build_roadmap_art.py` read the retired art and must not be run over the new files.
 
+**Standing and walking.** `dashboard/src/world/ground.ts` holds the outline of every floor of every map and the ways between them. Everyone stands on a floor (work spots, extra agents, drops) and walks along the ways. A redrawn map needs its outlines redrawn there; `ground.test.ts` fails otherwise. Dragged spots are saved per layout, so a redrawn map starts clean.
+
+**Depth.** Signs, props and agents share one order: whoever stands lower on the map is in front. Only a hovered or dragged agent, and a shuttle in the air, is lifted out of it.
+
+**Every figure moves as film.** Each cycle of the crew, the captain (every rank), the room figures and the core is a filmed loop (`/world/**/<sheet>.motion/<cycle>.webp`, 12 pictures a second, the walk 24), started and ended on the drawn still so it closes, and built by `scripts/world/build_motion.py` from `designs/motion/`. The drawn sheet is still the source: it holds its first cell until the loop has loaded, stands still for reduced motion, and plays by itself when its loop is missing (a custom theme that replaces the sheet). A redrawn sheet needs its clips filmed again. The phone plays the sheets.
+
+**Every screen has a room.** Logs (signals operator), QA (inspector) and Triage (bug hunter) are decks too; a page tells the room what is going on with `useTell` (`world/bridge/signals.ts`), and the figure waves only when something there needs a person. Design, Prove, Testers, Release and Measure have their own backdrops (`roomOf`). Medals are struck by `scripts/world/build_medals.py`; an agent's portrait in the list is the character it has on the map (`castCrew`).
+
+**Rooms.** `STAND` in `world/bridge/Decks.tsx` says where on its picture's floor each room's figure stands; `.bridge-room` slides the picture under him. A new backdrop needs its own entry. The figure's column is at most 17% of the window.
+
 ## The Projects bridge
 
 **One column, the full width.** The project on screen is chosen from a dropdown in the bar at the top of the page (`ProjectPicker`, with "+ New project") — not from a list down the left side, which took the width the project's own page needs. The closed picker says when another project has features waiting on you ("+2 elsewhere"). A project's tabs are Roadmap · Design system · Features · Spec · Changelog · Architecture; the page opens on Features. **Roadmap is first** because it is where the project is planned before anything is built — and its features are the project's features, one and the same record: one added on the roadmap is in the Features list at once, and one added in Features waits in the roadmap's tray until it is given an epic. The roadmap deck names its project first thing, at the left of the vision bar (`data-roadmap-project`). (Design system: see below.) **The captain stays full size**: he stands at the left across the picker's bar and the head of the page (the title and repos move over for him — `.projects-stage`, `data-stage-head`); from the tabs down the page has the whole width. Reorganizing a screen never shrinks its character to an icon.

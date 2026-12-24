@@ -39,6 +39,25 @@ export function engineerAnim(runs: readonly Run[]): EngineerAnim {
   return 'idle';
 }
 
+/** The operator's cue (Logs): a problem in the last ten minutes calls; a line in the last two is traffic. */
+export function operatorAnim(lines: readonly { at: string; level: string }[], now: number): EngineerAnim {
+  const within = (at: string, min: number) => now - new Date(at).getTime() < min * 60_000;
+  if (lines.some((l) => l.level === 'problem' && within(l.at, 10))) return 'call';
+  return lines.some((l) => within(l.at, 2)) ? 'work' : 'idle';
+}
+
+/** The inspector's cue (QA): something failed or a repair waits for your yes; else a run under way. */
+export function inspectorAnim(runs: readonly { status: string }[], pendingRepairs: number): EngineerAnim {
+  if (pendingRepairs > 0) return 'call';
+  return runs.some((r) => ['dispatched', 'running', 'waiting'].includes(r.status)) ? 'work' : 'idle';
+}
+
+/** The hunter's cue (Triage): a bug that waits for a person; else one being worked. Paused, he stands. */
+export function hunterAnim(columns: readonly string[], working: boolean, paused: boolean): EngineerAnim {
+  if (columns.some((c) => c === 'follow_up' || c === 'ready_to_approve')) return 'call';
+  return working && !paused ? 'work' : 'idle';
+}
+
 export function flowGauges(runs: readonly Run[], now: number): { running: number; waiting: number; doneToday: number } {
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);

@@ -1746,6 +1746,8 @@ db.exec(`
 `);
 // "Break this epic into features": a plan request for one epic only (lib/project-import.ts).
 try { db.prepare('SELECT focus_epic FROM project_imports LIMIT 1').get(); } catch { db.exec("ALTER TABLE project_imports ADD COLUMN focus_epic TEXT NOT NULL DEFAULT ''"); }
+// The goal sheet a Mission Briefing under a goal plans from (lib/objective-link.ts goalSheetForProject): '' = none, epics need no "answers".
+try { db.prepare('SELECT goal_sheet FROM project_imports LIMIT 1').get(); } catch { db.exec("ALTER TABLE project_imports ADD COLUMN goal_sheet TEXT NOT NULL DEFAULT ''"); }
 // Feature tiers (lib/feature-tiers.ts): the process a feature runs now — its size, raised by a failed check.
 try { db.prepare('SELECT tier FROM goal_pilots LIMIT 1').get(); } catch { db.exec("ALTER TABLE goal_pilots ADD COLUMN tier TEXT NOT NULL DEFAULT ''"); }
 try { db.prepare('SELECT tier_log FROM goal_pilots LIMIT 1').get(); } catch { db.exec("ALTER TABLE goal_pilots ADD COLUMN tier_log TEXT NOT NULL DEFAULT '[]'"); }

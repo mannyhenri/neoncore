@@ -312,7 +312,7 @@ export function RoadmapChart({ project, version, onOpenFeature, onChanged, toolb
             </div>
             {error && <p className="text-[13px] text-ember-300 px-6 pt-2">{error}</p>}
 
-            <RouteView chart={chart} busy={busy} selectedFeature={selected} padBottom={picked ? 200 : undefined}
+            <RouteView landscape={ART.route} chart={chart} busy={busy} selectedFeature={selected} padBottom={picked ? 200 : undefined}
                 aboveCards={reading && <DeliveryScoreLine reading={reading} busy={busy} onReset={() => void resetBaseline()} onDownload={() => void downloadCsv()} onPeriod={setPeriod} />}
                 iconOf={iconOf} notesOf={(e) => epicStatus(e, epicNumber)} node={(st) => <Node state={st} size={12} />}
                 destination={ART.destination ? <Strip art={ART.destination} height={104} fps={2} /> : null}

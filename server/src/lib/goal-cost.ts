@@ -48,7 +48,15 @@ const USAGE_GRACE_MS = 90_000;
  * windows do not overlap another feature's.
  */
 export function featureCostUsd(goalId: string): number {
-  const windows: { agentId: string; from: string; to: string }[] = [];
+  return totalCostUsd(usageRowsOf(featureWindows(goalId)));
+}
+
+/** A stretch of time one cartridge spent on a feature's work: a step of its runs, or a request of its pilot. */
+export interface WorkWindow { agentId: string; from: string; to: string }
+
+/** The work windows of a feature (see featureCostUsd): what its usage is tied through. */
+export function featureWindows(goalId: string): WorkWindow[] {
+  const windows: WorkWindow[] = [];
   const nowIso = new Date().toISOString();
   const runIds = goalRunIds(goalId);
   if (runIds.length) {
@@ -73,23 +81,62 @@ export function featureCostUsd(goalId: string): number {
       WHERE p.goal_id = ? AND r.agent_id != '' AND r.status != 'superseded'`,
   ).all(goalId) as { agent_id: string; started: string; completed_at: string | null }[];
   for (const r of requests) windows.push({ agentId: r.agent_id, from: r.started, to: r.completed_at || nowIso });
-  if (windows.length === 0) return 0;
+  return windows;
+}
 
+type IdRow = UsageRow & { id: string };
+
+/** The usage rows the windows hold (each to its end plus the grace), every row once. */
+function usageRowsOf(windows: WorkWindow[]): IdRow[] {
+  if (windows.length === 0) return [];
   const seen = new Set<string>();
-  const rows: UsageRow[] = [];
+  const rows: IdRow[] = [];
   const q = db.prepare(
     `SELECT id, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, model, speed
        FROM session_usage WHERE agent_id = ? AND recorded_at >= ? AND recorded_at <= ?`,
   );
   for (const w of windows) {
     const to = new Date(Date.parse(w.to) + USAGE_GRACE_MS).toISOString();
-    for (const row of q.all(w.agentId, w.from, to) as (UsageRow & { id: string })[]) {
+    for (const row of q.all(w.agentId, w.from, to) as IdRow[]) {
       if (seen.has(row.id)) continue;
       seen.add(row.id);
       rows.push(row);
     }
   }
-  return totalCostUsd(rows);
+  return rows;
+}
+
+/** Every token of a row: input, output, cache read and cache write. */
+const tokensOf = (r: UsageRow): number => (r.input_tokens || 0) + (r.output_tokens || 0) + (r.cache_read_tokens || 0) + (r.cache_creation_tokens || 0);
+
+/**
+ * What a set of features spent together (an epic's features): the tokens and the USD of the usage
+ * their work windows hold, a row inside two of them counted once.
+ */
+export function featuresSpend(goalIds: string[]): { tokens: number; costUsd: number } {
+  const rows = usageRowsOf(goalIds.flatMap((id) => featureWindows(id)));
+  return { tokens: rows.reduce((n, r) => n + tokensOf(r), 0), costUsd: totalCostUsd(rows) };
+}
+
+/**
+ * The tokens a project's cartridges recorded from day `from` to day `to` (YYYY-MM-DD, both included,
+ * UTC) that no work window of any of its features holds: usage that cannot be tied to a feature.
+ */
+export function untiedTokens(projectId: string, from: string, to: string): number {
+  const primary = (db.prepare('SELECT primary_repo FROM projects WHERE id = ?').get(projectId) as { primary_repo?: string } | undefined)?.primary_repo || '';
+  const repos = [...new Set([primary, ...getProjectCartridges(projectId)].filter(Boolean))];
+  const agents = [...new Set(repos.flatMap((r) => agentIdsForRepo(r)))];
+  if (!agents.length) return 0;
+  const start = `${from}T00:00:00.000Z`;
+  const end = new Date(Date.parse(`${to}T00:00:00.000Z`) + 86_400_000).toISOString();
+  const rows = db.prepare(
+    `SELECT id, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, model
+       FROM session_usage WHERE agent_id IN (${agents.map(() => '?').join(',')}) AND recorded_at >= ? AND recorded_at < ?`,
+  ).all(...agents, start, end) as IdRow[];
+  if (!rows.length) return 0;
+  const features = (db.prepare('SELECT id FROM goals WHERE project_id = ?').all(projectId) as { id: string }[]).map((g) => g.id);
+  const tied = new Set(usageRowsOf(features.flatMap((id) => featureWindows(id))).map((r) => r.id));
+  return rows.filter((r) => !tied.has(r.id)).reduce((n, r) => n + tokensOf(r), 0);
 }
 
 /**

@@ -22,17 +22,22 @@ CAPTAIN_ROWS = ['idle', 'brief', 'call', 'log', 'celebrate', 'worry']
 CAPTAINS = {'captain': 'captain', 'captain-general': 'general', 'captain-commander': 'commander', 'captain-admiral': 'admiral', 'captain-president': 'president'}
 CAP_W, CAP_H = 400, 720
 # figure -> art, cycles, frame width and height
-POSTS = {'engineer': ('engineer', ['idle', 'work', 'call'], 483, 560), 'quartermaster': ('quartermaster', ['idle', 'work', 'call'], 320, 560), 'core': ('core', ['low', 'normal', 'high', 'warn'], 512, 560)}
-BACKDROPS = {'goals': 'deck-goals', 'projects': 'deck', 'workflows': 'deck-workflows', 'tokens': 'deck-tokens', 'tasks': 'deck-tasks'}
+POSTS = {**{n: (n, ['idle', 'work', 'call'], 400, 640) for n in ('engineer', 'operator', 'inspector', 'hunter')}, 'quartermaster': ('quartermaster', ['idle', 'work', 'call'], 320, 560), 'core': ('core', ['low', 'normal', 'high', 'warn'], 512, 560)}
+BACKDROPS = {'goals': 'deck-goals', 'projects': 'deck', 'workflows': 'deck-workflows', 'tokens': 'deck-tokens', 'tasks': 'deck-tasks', 'qa': 'deck-qa', 'triage': 'deck-triage', 'logs': 'deck-logs',
+             # the stages of a project that have a room of their own (Decks.tsx roomOf)
+             'design': 'deck-design', 'prove': 'deck-prove', 'testers': 'deck-testers', 'release': 'deck-release', 'measure': 'deck-measure'}
 
 
-def cut(path, least=40):
+def cut(path, least=40, gaps=False, white=False):
     """The figures alone. A sheet that came on an opaque light ground is keyed; a transparent one is cleaned."""
     im = Image.open(path).convert('RGBA'); a = np.asarray(im).copy(); al = a[..., 3]
     if (al > 60).mean() > .7:                                            # it has a ground
         rgb = a[..., :3].astype(int); mx, mn = rgb.max(2), rgb.min(2)
         light = (mn > 195) & (mx - mn < 16); lab, n = nd.label(light); size = nd.sum(light, lab, range(n + 1))
-        ground = (size > 110)[lab] & light; ground = nd.binary_dilation(ground) & (mn > 120) | ground
+        ground = (size > 110)[lab] & light
+        if white: ground = np.isin(lab, [i for i in set(lab[0]) | set(lab[-1]) | set(lab[:, 0]) | set(lab[:, -1]) if i])   # white hair is not ground: only what reaches the sheet's edge is
+        if gaps: lb, m = nd.label(mn > 238); ground |= (nd.sum(mn > 238, lb, range(m + 1)) > 24)[lb] & (mn > 238)   # small gaps between an arm and a coat
+        ground = nd.binary_dilation(ground) & (mn > 120) | ground
         fig = nd.binary_erosion(~ground)                                 # without the light fringe the ground leaves
         al = a[..., 3] = 0 * al
     else:
@@ -40,6 +45,13 @@ def cut(path, least=40):
     lab, n = nd.label(fig); size = nd.sum(fig, lab, range(n + 1)); fig &= (size >= least)[lab]
     soft = nd.binary_dilation(fig, iterations=2) & (al > 40) & (al < 250)
     a[..., 3] = np.where(fig, 255, np.where(soft, al, 0)); return Image.fromarray(a, 'RGBA')
+
+
+def cable(S):
+    """The operator's coiled cable: the light inside the coil is ground, too small and closed for `cut` to tell from her."""
+    a = np.asarray(S).copy(); p = a[1280 + 330:1280 + 400]
+    p[(np.arange(p.shape[1]) % 400 >= 100) & (np.arange(p.shape[1]) % 400 < 150) & (p[..., :3].min(2) > 200)] = 0
+    return Image.fromarray(a, 'RGBA')
 
 
 def box(im):
@@ -119,10 +131,11 @@ def deck(src, out):
                 S.paste(row(grid[i], CAP_W, CAP_H, k, CAP_H - 6), (0, i * CAP_H))
         S.save(os.path.join(out, f'{name}.png')); entry(name, CAPTAIN_ROWS, CAP_W, CAP_H); print(name, S.size)
     for name, (art, rows, w, h) in POSTS.items():
-        grid = split(cut(os.path.join(src, f'{art}.png'), 200), 4, len(rows)); bs = [box(f) for r in grid for f in r]
-        k = min((h - 24) / tall(grid[1] if name == 'core' else grid[0]), (w - 8) / max(b[2] - b[0] for b in bs)); S = Image.new('RGBA', (w * 4, h * len(rows)))
+        grid = split(cut(os.path.join(src, f'{art}.png'), 200, art == 'hunter', art == 'inspector'), 4, len(rows)); bs = [box(f) for r in grid for f in r]
+        k = min((h - 24) / tall(grid[1] if name == 'core' else grid[0] if name == 'quartermaster' else [f for r in grid for f in r]), (w - 8) / max(b[2] - b[0] for b in bs)); S = Image.new('RGBA', (w * 4, h * len(rows)))
         for i, frames in enumerate(grid):
             S.paste(row(frames, w, h, k, h - 6), (0, i * h))
+        if name == 'operator': S = cable(S)
         S.save(os.path.join(out, f'{name}.png')); entry(name, rows, w, h); print(name, S.size, round(k, 2))
     drops = []
     for view, f in BACKDROPS.items():

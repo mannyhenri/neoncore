@@ -15,25 +15,55 @@ import { DECK_ART } from './art';
 import type { DeckSheet } from './art';
 import { Figure, type FigureHeight } from './Figure';
 import { formatSpent } from './captainState';
+import { useSignal } from './signals';
 import { compactTokens, coreHeat, coreLevel, engineerAnim, flowGauges, quartermasterAnim, quotaOf, taskGauges, HEAT_LINE, USAGE_CHANGED } from './deckState';
 
 /** The screens that are decks, and the backdrop each one stands on. */
-export const DECK_VIEWS = ['goals', 'projects', 'workflows', 'tasks', 'tokens', 'qa'] as const;
+export const DECK_VIEWS = ['goals', 'projects', 'workflows', 'tasks', 'tokens', 'qa', 'triage', 'logs'] as const;
 export type DeckView = (typeof DECK_VIEWS)[number];
 export const isDeckView = (v: string): v is DeckView => (DECK_VIEWS as readonly string[]).includes(v);
 
 /** The `.bridge` scope and the drawn backdrop for a deck. */
-export function deckProps(view: DeckView): { className: string; style?: React.CSSProperties } {
-  const plate = DECK_ART.backdrops[view] ?? null;
+/**
+ * WHERE THE FIGURE STANDS IN EACH ROOM'S PICTURE. x: the spot on the floor, as a share of the picture's
+ * width; floor: how far up from the picture's bottom edge his boots (the reactor's foot) are. index.css
+ * .bridge-room slides the picture so that spot is under the figure, whatever the window's size.
+ */
+/** The stages of a project with a room of their own. The others are on the captain's bridge. */
+export const STAGE_ROOMS = ['design', 'prove', 'testers', 'release', 'measure'] as const;
+export type Room = DeckView | (typeof STAGE_ROOMS)[number];
+export const STAND: Partial<Record<Room, { x: number; floor: number }>> = {
+  goals: { x: 0.25, floor: 0.09 },       // in the pool of evening light, in front of the map table
+  projects: { x: 0.235, floor: 0.08 },   // on the open deck before the consoles, clear of the chair
+  workflows: { x: 0.245, floor: 0.09 },  // on the lit plates before the turbine's steps, clear of the bench
+  tasks: { x: 0.215, floor: 0.1 },       // on the wet concrete before the door, clear of the forklift
+  tokens: { x: 0.21, floor: 0.29 },      // on top of the pedestal
+  logs: { x: 0.235, floor: 0.1 },        // before the desk with the green screen
+  qa: { x: 0.225, floor: 0.08 },         // between the test chamber and the bench
+  triage: { x: 0.215, floor: 0.055 },    // before the bench, beside the beetle's tank
+  design: { x: 0.3, floor: 0.08 },       // at the drafting table's side
+  prove: { x: 0.24, floor: 0.07 },       // before the blast window
+  testers: { x: 0.345, floor: 0.135 },   // beside the simulator, on the marked floor
+  release: { x: 0.19, floor: 0.07 },     // on the gantry, the rocket beside him
+  measure: { x: 0.28, floor: 0.08 },     // under the dome, by the telescope
+};
+
+/** The room a project's page is in: its stage's own, or the bridge. */
+export const roomOf = (view: DeckView, stage: string | null): Room => (view === 'projects' && (STAGE_ROOMS as readonly string[]).includes(stage ?? '') ? stage as Room : view);
+
+export function deckProps(room: Room): { className: string; style?: CSSProperties } {
+  const plate = DECK_ART.backdrops[room] ?? null;
+  const stand = STAND[room];
+  if (!plate || !stand) return { className: 'bridge' };
   // The room is clear where the figure stands, on the left, and dark under the panels.
   return {
-    className: 'bridge',
-    style: plate ? { backgroundImage: `linear-gradient(90deg, rgba(5,9,20,0) 0, rgba(5,9,20,0.05) 22%, rgba(5,9,20,0.6) 40%, rgba(5,9,20,0.7)), url(${plate})` } : undefined,
+    className: 'bridge bridge-room',
+    style: { backgroundImage: `linear-gradient(90deg, rgba(5,9,20,0) 0, rgba(5,9,20,0.05) 18%, rgba(5,9,20,0.6) 34%, rgba(5,9,20,0.7)), url(${plate})`, '--stand-x': stand.x, '--stand-floor': stand.floor } as CSSProperties,
   };
 }
 
 /** A figure of a deck (Figure.tsx). */
-export function DeckSprite(props: { sheet: DeckSheet | null; cycle: string; fps: number; height: FigureHeight }) {
+export function DeckSprite(props: { sheet: DeckSheet | null; cycle: string; fps: number; height: FigureHeight; 'data-reach'?: boolean }) {
   return <Figure data-deck-sprite {...props} />;
 }
 
@@ -73,7 +103,7 @@ export function EngineerPost({ height = 'stage' }: { height?: FigureHeight }) {
   const anim = engineerAnim(useRuns());
   return (
     <div className="bridge-captain" data-deck-state={anim}>
-      <DeckSprite sheet={DECK_ART.sheets.engineer} cycle={anim} fps={ENGINEER_FPS[anim]} height={height} />
+      <DeckSprite data-reach sheet={DECK_ART.sheets.engineer} cycle={anim} fps={ENGINEER_FPS[anim]} height={height} />
       <div className="bridge-readout" role="status" data-alert={anim === 'call' || undefined}>{ENGINEER_LINE[anim]}</div>
     </div>
   );
@@ -186,6 +216,27 @@ export function TokenGauges() {
       <Gauge name="day" label="Tokens / day" value={rate ? compactTokens(rate.tokensPerDay) : none} fill={rate ? rate.tokensPerDay / 1e9 : 0} />
       <Gauge name="cost" label="Cost / day" value={rate ? formatSpent(rate.costPerDay) : none} fill={rate ? rate.costPerDay / 1000 : 0} tone="amber" />
       <Gauge name="cartridges" label="Cartridges burning" value={rate ? String(rate.activeCartridges) : none} fill={rate ? rate.activeCartridges / 8 : 0} />
+    </div>
+  );
+}
+
+// ── Logs, QA and Triage: the figure's cue is what its page says (signals.ts) ────────────────
+
+const POSTS = {
+  logs: { sheet: 'operator', idle: 'Channel quiet', work: 'Traffic coming in', call: 'A problem in the logs' },
+  qa: { sheet: 'inspector', idle: 'Standing by', work: 'Tests running', call: 'QA needs you' },
+  triage: { sheet: 'hunter', idle: 'No bug on the loose', work: 'On a bug', call: 'A bug needs you' },
+} as const;
+
+/** The signals operator, the quality inspector or the bug hunter. `urgent`: something for that room is on the Needs-you list. */
+export function RoomPost({ room, urgent = false, height = 'stage' }: { room: keyof typeof POSTS; urgent?: boolean; height?: FigureHeight }) {
+  const said = useSignal(room);
+  const anim = urgent || said === 'call' ? 'call' : said === 'work' ? 'work' : 'idle';
+  const post = POSTS[room];
+  return (
+    <div className="bridge-captain" data-deck-state={anim} data-room-post={room}>
+      <DeckSprite data-reach={room === 'triage' || undefined} sheet={DECK_ART.sheets[post.sheet]} cycle={anim} fps={ENGINEER_FPS[anim]} height={height} />
+      <div className="bridge-readout" role="status" data-alert={anim === 'call' || undefined}>{post[anim]}</div>
     </div>
   );
 }

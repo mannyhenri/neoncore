@@ -54,6 +54,8 @@ export function MissionBriefing({ project, agents, imports, loadImports, onChang
   const [idea, setIdea] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  // Under a goal the goal is the idea: Start needs nothing typed.
+  const underGoal = !!project.objectiveId;
   const repos = useMemo(() => [...new Set([...(project.cartridges ?? []), project.primaryRepo].filter(Boolean))], [project]);
   const candidates = useMemo(() => plannerCandidates(agents, repos), [agents, repos]);
   useEffect(() => { if (!candidates.some((a) => a.id === agentId)) setAgentId(candidates[0]?.id ?? ''); }, [candidates, agentId]);
@@ -108,14 +110,14 @@ export function MissionBriefing({ project, agents, imports, loadImports, onChang
 
       {!active && open && (
         <div className="space-y-2">
-          <label className="block text-[12px] text-gray-400" htmlFor={`brief-idea-${project.id}`}>The idea — a sentence or a page</label>
+          <label className="block text-[12px] text-gray-400" htmlFor={`brief-idea-${project.id}`}>The idea — a sentence or a page{underGoal ? ' (optional: left empty, the goal is the idea)' : ''}</label>
           <textarea id={`brief-idea-${project.id}`} value={idea} onChange={(e) => setIdea(e.target.value)} rows={4}
             placeholder="e.g. An app that chases late invoices for freelancers, so they get paid without the awkward emails"
             className="glass-input w-full rounded-[12px] px-3 py-2 text-[13px] text-gray-100" />
           <div className="flex items-center gap-2 flex-wrap justify-end">
             <AgentPicker agents={candidates} value={agentId} onChange={setAgentId} />
             <button className={quietBtn} onClick={() => setOpen(false)}>Cancel</button>
-            <button className={primaryBtn} disabled={busy || idea.trim().length < 10 || !agentId}
+            <button className={primaryBtn} disabled={busy || (!underGoal && idea.trim().length < 10) || !agentId}
               onClick={() => act(async () => { const r = await api.startBriefing(project.id, agentId, idea); setIdea(''); setOpen(false); return r; })}>
               Brief the captain
             </button>

@@ -2,6 +2,8 @@
  * REWARDS ON SCREEN — a medal per tier in its metal with the project's name, the highest medal of
  * each family on the project's page, the whole board on request, and the next medal's distance.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import type { ProjectRewards as Rewards, RewardFamily, RewardFamilyId } from '../../../types';
@@ -12,7 +14,7 @@ vi.mock('../../../lib/api', () => ({ api: {
 } }));
 
 import { ProjectRewards, topTier } from '../ProjectRewards';
-import { RewardMedal, TIER_METALS, REWARD_ICONS, metalOf } from '../RewardMedal';
+import { RewardMedal, TIER_METALS, metalOf } from '../RewardMedal';
 
 const FAMILIES: { id: RewardFamilyId; label: string; tiers: number[] }[] = [
   { id: 'features', label: 'Features delivered', tiers: [1, 5, 10, 25, 50, 75, 100] },
@@ -52,9 +54,14 @@ beforeEach(() => { srv.rewards = rewardsFor({}); srv.fail = false; srv.calls = [
 afterEach(() => cleanup());
 
 describe('a reward medal', () => {
-  it('every family has an emblem, and every tier its own metal — seven of them, in order', () => {
-    expect(Object.keys(REWARD_ICONS).sort()).toEqual(FAMILIES.map((f) => f.id).sort());
-    for (const d of Object.values(REWARD_ICONS)) expect(d.startsWith('M')).toBe(true);
+  it('every family has a drawn medal in all seven metals, and every tier its own metal, in order', () => {
+    const missing = FAMILIES.filter((f) => {
+      const file = resolve(process.cwd(), `public/rewards/${f.id}.png`);
+      if (!existsSync(file)) return true;
+      const png = readFileSync(file);
+      return png.readUInt32BE(16) !== 128 * TIER_METALS.length || png.readUInt32BE(20) !== 212;
+    }).map((f) => f.id);
+    expect(missing).toEqual([]);
     expect(TIER_METALS.map((m) => m.name)).toEqual(['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Legend', 'Mythic']);
     expect(new Set(TIER_METALS.map((m) => m.ring)).size).toBe(TIER_METALS.length);
     expect(Math.max(...FAMILIES.map((f) => f.tiers.length))).toBeLessThanOrEqual(TIER_METALS.length);
@@ -72,22 +79,20 @@ describe('a reward medal', () => {
           expect(m.getAttribute('title')).toContain('Atlas');
           expect(m.textContent).toBe(String(threshold));            // the plate
           expect(m.style.opacity).toBe(earned ? '1' : '0.28');
-          // The emblem: the art slot for this family, and the line icon standing in until the art exists.
-          expect(m.querySelector('img')!.getAttribute('src')).toBe(`/rewards/${f.id}.png`);
-          expect(m.querySelector('svg path')!.getAttribute('d')).toBe(REWARD_ICONS[f.id]);
+          const art = m.querySelector<HTMLElement>('[data-medal-art]')!;
+          expect(art.style.backgroundImage).toContain(`/rewards/${f.id}.png`);
+          expect(Math.abs(parseFloat(art.style.backgroundPosition))).toBe(tier * 48);
           cleanup();
         }
       });
     }
   });
 
-  it('when the art for a family exists it takes the icon\'s place', () => {
-    const { container } = render(<RewardMedal family="bugs" tier={1} threshold={5} earned label="Atlas — 5 bugs fixed" />);
-    const img = q<HTMLImageElement>('img', container)!;
-    expect(img.style.display).toBe('none');
-    fireEvent.load(img);
-    expect(img.style.display).toBe('block');
-    expect(q('svg', container)).toBeNull();
+  it('on the map, where it is tiny, only the disc is shown', () => {
+    const { container } = render(<RewardMedal family="bugs" tier={1} threshold={5} earned label="Atlas — 5 bugs fixed" size={20} />);
+    const art = q('[data-medal-art]', container)!;
+    expect([art.style.width, art.style.height]).toEqual(['20px', '20px']);
+    expect(q('[data-reward-medal]', container)!.textContent).toBe('');
   });
 });
 

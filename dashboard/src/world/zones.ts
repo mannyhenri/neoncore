@@ -185,7 +185,7 @@ export type PoolSlots = Map<string, Map<string, number>>;
 export function placeByZone(
   prev: ReadonlyMap<string, ReadonlyMap<string, number>>,
   wants: readonly { key: string; pool: string }[],
-  plate: Pick<WorldPlate, 'sites' | 'figureScale'>,
+  plate: Pick<WorldPlate, 'sites' | 'figureScale'> & { id?: string; props?: WorldPlate['props'] },
   claimed: ReadonlySet<string>,
 ): { slots: PoolSlots; spots: Map<string, Placement> } {
   const open = plate.sites.filter((s) => !s.district || !claimed.has(s.district));
@@ -213,7 +213,7 @@ export function placeByZone(
   for (const [pool, keys] of byPool) {
     const mine = assignSlots(prev.get(pool) ?? new Map(), keys);
     slots.set(pool, mine);
-    for (const [key, spot] of spotsFor(mine, { sites: sitesOf(pool), figureScale: plate.figureScale })) spots.set(key, spot);
+    for (const [key, spot] of spotsFor(mine, { id: plate.id, props: plate.props, sites: sitesOf(pool), crowdOf: plate.sites, figureScale: plate.figureScale })) spots.set(key, spot);
   }
   return { slots, spots };
 }

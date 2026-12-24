@@ -1015,6 +1015,8 @@ export interface Project {
   id: string;
   goalId: string | null;
   goalName?: string;
+  /** The goal above projects it serves (server lib/objectives.ts): '' or absent when none. */
+  objectiveId?: string;
   name: string;
   description: string;
   primaryRepo: string;
@@ -1703,10 +1705,16 @@ export interface DeliveryReading {
   baseline: { value: number | null; accepted: number; resets: { previous: number; at: string }[] };
   /** The median as a whole percent of the baseline; null without a baseline or a finite median. */
   percent: number | null;
+  /** The tokens the project's cartridges spent in the period that no feature's work can be tied to. Absent on an older server. */
+  untiedTokens?: number;
 }
 export interface RoadmapEpic {
   /** Its delivery score: null when it is not accepted or has no feature. Absent on an older server. */
   score?: EpicDeliveryScore | null;
+  /** Which finding or part of the goal it answers ('' or absent = none said). */
+  answers?: string;
+  /** What its features spent, beside the score and never in it: every token and the USD of them. null when it is not accepted; absent on an older server. */
+  spend?: { tokens: number; costUsd: number } | null;
   /** Its clock: the days from outcome to accepted, or why it is not counted. Absent on an older server. */
   clock?: EpicClock;
   /** How many of its features were first-time, over all of them. Absent on an older server. */
@@ -1913,7 +1921,10 @@ export interface Objective {
   startValue: number | null; targetValue: number | null; currentValue: number | null;
   targetDate: string; owner: string; status: ObjectiveStatus; doc: string;
   recommendations: ObjectiveRecommendation[]; measureCommand: string; createdAt: string; updatedAt: string;
+  /** Where the number comes from (server lib/objectives.ts syncDeliveryGoal). Older servers omit it: typed. */
+  measureSource?: ObjectiveMeasureSource;
 }
+export type ObjectiveMeasureSource = 'typed' | 'command' | 'delivery-score';
 export interface ObjectiveCard extends Objective {
   moving: ObjectiveMoving; progressPct: number | null; projects: number; daysLeft: number | null; late: boolean;
   lastCheckinAt: string; needs: number; reports: number;
@@ -1921,7 +1932,13 @@ export interface ObjectiveCard extends Objective {
   features: { total: number; delivered: number; underWay: number };
   costUsd: number;
 }
-export interface ObjectiveCheckIn { id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command'; release: string; at: string }
+export interface ObjectiveCheckIn {
+  id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command' | 'delivery-score'; release: string; at: string;
+  /** Read from the delivery score: the epics it was computed from. */
+  epics?: string[];
+}
+/** A goal reading the delivery score: the epics its start 100 came from, and why there is no number when there is none. */
+export interface ObjectiveDeliveryReading { baselineEpics: string[]; why: string }
 export interface ObjectiveSheet {
   promise?: string;
   name: string; why: string; measure: string; unit: string;
@@ -1957,7 +1974,12 @@ export interface ObjectivePage {
   projects: ObjectivePageProject[];
   totals: { features: number; planned: number; underWay: number; delivered: number; late: number; costUsd: number };
   date: { targetDate: string; daysLeft: number | null; late: boolean };
-  measure: { name: string; unit: string; start: number | null; target: number | null; now: number | null; progressPct: number | null; moving: ObjectiveMoving; checkins: ObjectiveCheckIn[] };
+  measure: {
+    name: string; unit: string; start: number | null; target: number | null; now: number | null; progressPct: number | null; moving: ObjectiveMoving; checkins: ObjectiveCheckIn[];
+    reading?: ObjectiveDeliveryReading | null;
+    /** '' until the target date has passed; then the reading on that date against the target. */
+    verdict?: string;
+  };
   reports: ScoutReport[];
   briefing: ObjectiveBriefing | null;
   needs: NeedsYouItem[];

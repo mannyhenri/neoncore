@@ -192,6 +192,10 @@ export function themeMiddleware(): RequestHandler {
     // The theme in use, re-read only after a change (version).
     if (cache.version !== version) { const id = activeTheme(); cache = { version, theme: isBuiltIn(id) ? null : read(id) }; }
     const o = cache.theme?.overrides[req.path];
+    // A figure's filmed loops (/x/captain.motion/idle.webp) belong to the drawn sheet /x/captain.png: with
+    // the sheet replaced they are gone, and the app plays the replacement.
+    const sheet = /^(.*)\.motion\/[^/]+\.webp$/.exec(req.path);
+    if (cache.theme && sheet && cache.theme.overrides[`${sheet[1]}.png`]) { res.status(404).end(); return; }
     if (!cache.theme || !o) return next();
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(dirOf(cache.theme.id), 'files', o.file));

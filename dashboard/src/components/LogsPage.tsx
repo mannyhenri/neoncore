@@ -10,6 +10,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LogKind, LogLine, LogPage, LogSource } from '../types';
 import { api } from '../lib/api';
+import { useTell } from '../world/bridge/signals';
+import { operatorAnim } from '../world/bridge/deckState';
+import { EmptyScene } from './EmptyScene';
 
 export const LOG_POLL_MS = 2000;
 const PAGE = 200;
@@ -42,6 +45,7 @@ export function LogsPage({ pollMs = LOG_POLL_MS }: { pollMs?: number }) {
   const loadingOlder = useRef(false);
   const linesRef = useRef<LogLine[]>([]);
   linesRef.current = lines;
+  useTell('logs', operatorAnim(lines.slice(-200), Date.now()));
 
   // The search applies a moment after typing stops.
   useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.q === search ? f : { ...f, q: search })), 250); return () => clearTimeout(t); }, [search]);
@@ -148,7 +152,9 @@ export function LogsPage({ pollMs = LOG_POLL_MS }: { pollMs?: number }) {
       {error && <p className="text-[13px] text-ember-300">{error}</p>}
       <div ref={box} data-logs-lines onScroll={onScroll} className="flex-1 min-h-[240px] overflow-y-auto rounded-[14px] border border-white/[0.1] bg-[rgba(6,10,20,0.85)] px-4 py-2 font-mono text-[14px]">
         {hasMore && <p data-logs-older className="text-center text-[12px] text-gray-500 py-1">Scroll up for older lines</p>}
-        {lines.length === 0 && <p className="text-gray-500 py-6 text-center">{filters.problems || filters.q || filters.only || filters.hide.length ? 'No line matches.' : 'Nothing logged yet.'}</p>}
+        {lines.length === 0 && (filters.problems || filters.q || filters.only || filters.hide.length
+          ? <p className="text-gray-500 py-6 text-center">No line matches.</p>
+          : <EmptyScene scene="log"><p className="text-gray-500">Nothing logged yet.</p></EmptyScene>)}
         {lines.map((l) => (
           <div key={l.cursor} data-log-line={l.kind} data-level={l.level} className="grid grid-cols-[78px_200px_18px_1fr] gap-x-3 py-[3px] leading-snug">
             <span className="text-gray-500 tabular-nums">{time(l.at)}</span>

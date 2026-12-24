@@ -413,6 +413,15 @@ function objectShaped(seg: string[], data: Dataset): unknown | undefined {
     windowDays: 90, leadTime: { days: null, features: 0 }, frequency: { last30: 0, last90: 0, perWeek: null },
     changeFailure: { rate: null, failed: 0, total: 0, failedDeploys: 0 }, restore: { hours: null, restored: 0, open: 0 }, releases: [],
   };
+  if (seg[0] === 'rewards' && seg.length === 2 && seg[1] !== 'world') {
+    const f = (id: string, label: string, count: number, tiers: number[]) => ({ id, label, count, next: tiers.find((t) => count < t) ?? null, tiers: tiers.map((t) => ({ threshold: t, earned: count >= t, label: `Demo — ${t} ${label.toLowerCase()}` })) });
+    const families = [
+      f('features', 'Features delivered', 27, [1, 5, 10, 25, 50, 75, 100]), f('epics', 'Epics delivered', 4, [1, 3, 5, 10, 25, 50]), f('releases', 'Releases shipped', 12, [1, 5, 10, 25]), f('bugs', 'Bugs fixed', 31, [1, 5, 10, 25, 50, 100]),
+      f('qa', 'QA runs', 60, [5, 25, 50, 100]), f('clean', 'Clean deliveries', 6, [1, 5, 10, 25]), f('streak', 'Clean streak', 3, [3, 5, 10]), f('ontime', 'On time', 11, [5, 10, 25]), f('fastfix', 'Fast fixes', 5, [1, 5, 10]),
+      f('commend', 'Commendations', 2, [1, 2, 3, 4, 10, 25]), f('briefing', 'Mission Briefings', 1, [1, 3, 10]), f('mvp', 'MVP shipped', 1, [1]), f('firsttry', 'QA first try', 1, [1, 5, 10]), f('epicstreak', 'Epic streak', 2, [2, 3, 5]), f('epicqa', 'Epics through QA', 5, [1, 5, 10, 25]), f('goal', 'Goals reached', 1, [1, 2, 3, 4]),
+    ];
+    return { projectId: seg[1], name: 'Demo', color: '#5AAEFF', families, rank: null, earned: families.reduce((n, x) => n + x.tiers.filter((t) => t.earned).length, 0), total: families.reduce((n, x) => n + x.tiers.length, 0) };
+  }
   if (p === 'logs') return { lines: [], hasMore: false, sources: [] };
 
   // Federation identity — the one that crashed the app.

@@ -45,6 +45,8 @@ function normalizeProject(row: Record<string, unknown>, extra?: Partial<Project>
     cartridges: extra?.cartridges ?? [],
     id: row.id as string,
     goalId: (row.goal_id as string) || null,
+    // The goal (lib/objectives.ts) the project serves: '' when none. A briefing under one needs no typed idea.
+    objectiveId: (row.objective_id as string) || '',
     name: row.name as string,
     description: (row.description as string) || '',
     primaryRepo: (row.primary_repo as string) || '',

@@ -18,6 +18,7 @@
  */
 import db from '../db.js';
 import { chartOf, RoadmapError, type ChartEpic } from './roadmap.js';
+import { untiedTokens } from './goal-cost.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS delivery_baselines (
@@ -27,6 +28,10 @@ db.exec(`
     resets TEXT NOT NULL DEFAULT '[]'
   );
 `);
+// The epics the value was fixed from (ids, by acceptance): a goal that reads the score names them.
+if (!(db.prepare('PRAGMA table_info(delivery_baselines)').all() as { name: string }[]).some((c) => c.name === 'epics')) {
+  db.exec(`ALTER TABLE delivery_baselines ADD COLUMN epics TEXT NOT NULL DEFAULT '[]'`);
+}
 
 export interface Score {
   /** null when none of its features was first-time. */
@@ -61,6 +66,11 @@ export interface DeliveryReading {
   baseline: DeliveryBaseline;
   /** median / baseline as a whole percent; null without a baseline or a finite median. */
   percent: number | null;
+  /**
+   * The tokens the project's cartridges spent in the period that no feature's work can be tied to
+   * (lib/goal-cost.ts untiedTokens). Beside the score, never in it: on the roadmap's and deliveryReading's readings.
+   */
+  untiedTokens?: number;
 }
 export interface Period { from?: string; to?: string }
 
@@ -122,7 +132,8 @@ function baselineOf(projectId: string, accepted: ScoredEpic[]): DeliveryBaseline
   for (let n = BASELINE_EPICS; n <= accepted.length; n++) {
     const m = medianScore(accepted.slice(0, n).map((e) => e.score));
     if (m?.value != null) {
-      db.prepare(`INSERT OR IGNORE INTO delivery_baselines (project_id, value, fixed_at, resets) VALUES (?, ?, ?, '[]')`).run(projectId, m.value, new Date().toISOString());
+      db.prepare(`INSERT OR IGNORE INTO delivery_baselines (project_id, value, fixed_at, resets, epics) VALUES (?, ?, ?, '[]', ?)`)
+        .run(projectId, m.value, new Date().toISOString(), JSON.stringify(accepted.slice(0, n).map((e) => e.id)));
       return { value: m.value, accepted: accepted.length, resets: [] };
     }
   }
@@ -164,7 +175,12 @@ function epicsOf(projectId: string): ChartEpic[] {
 
 /** The reading of a period of the project; no period = the last 30 days. */
 export function deliveryReading(projectId: string, period?: Period): DeliveryReading {
-  return readingOf(projectId, epicsOf(projectId), period);
+  return withUntied(projectId, readingOf(projectId, epicsOf(projectId), period));
+}
+
+/** The reading with what was left out of it: the period's usage tied to no feature. */
+export function withUntied(projectId: string, r: DeliveryReading): DeliveryReading {
+  return { ...r, untiedTokens: untiedTokens(projectId, r.from, r.to) };
 }
 
 /** A person resets the baseline: the median of the three most recently accepted epics, fixed again. */
@@ -176,9 +192,23 @@ export function resetBaseline(projectId: string): void {
   if (m?.value == null) throw new RoadmapError(`the ${BASELINE_EPICS} most recently accepted epics have no finite median: the baseline stays as it is`);
   const at = new Date().toISOString();
   const resets = before.value == null ? before.resets : [...before.resets, { previous: before.value, at }];
-  db.prepare(`INSERT INTO delivery_baselines (project_id, value, fixed_at, resets) VALUES (?, ?, ?, ?)
-              ON CONFLICT(project_id) DO UPDATE SET value = excluded.value, fixed_at = excluded.fixed_at, resets = excluded.resets`)
-    .run(projectId, m.value, at, JSON.stringify(resets));
+  db.prepare(`INSERT INTO delivery_baselines (project_id, value, fixed_at, resets, epics) VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(project_id) DO UPDATE SET value = excluded.value, fixed_at = excluded.fixed_at, resets = excluded.resets, epics = excluded.epics`)
+    .run(projectId, m.value, at, JSON.stringify(resets), JSON.stringify(accepted.slice(-BASELINE_EPICS).map((e) => e.id)));
+}
+
+/**
+ * The stored baseline of a project as a goal reads it: the value, when it was fixed (a reset fixes it
+ * again), and the ids of the epics it was fixed from. null = none yet. A row fixed before the epics
+ * were kept gives its first three accepted.
+ */
+export function storedBaseline(projectId: string, epics: (Scorable & Pick<ChartEpic, 'id' | 'name'>)[]): { value: number; fixedAt: string; epicIds: string[] } | null {
+  const row = db.prepare('SELECT value, fixed_at, epics FROM delivery_baselines WHERE project_id = ?').get(projectId) as { value: number; fixed_at: string; epics: string } | undefined;
+  if (!row) return null;
+  let ids: string[] = [];
+  try { const v = JSON.parse(row.epics || '[]'); if (Array.isArray(v)) ids = v.map(String); } catch { /* none kept */ }
+  if (!ids.length) ids = scoredEpics(epics).slice(0, BASELINE_EPICS).map((e) => e.id);
+  return { value: row.value, fixedAt: row.fixed_at, epicIds: ids };
 }
 
 const cell = (v: string | number): string => { const s = String(v); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

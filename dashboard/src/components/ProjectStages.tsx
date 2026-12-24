@@ -3,6 +3,7 @@
  * project serves, shown in its header, and the two stages the goal brings: Goal (why the project
  * exists, which epics serve it) and Measure (did the number move).
  */
+import { EmptyScene } from './EmptyScene';
 import { useEffect, useState } from 'react';
 import type { ObjectiveServing, Project, RoadmapEpic } from '../types';
 import { api } from '../lib/api';
@@ -167,7 +168,7 @@ export function GoalStage({ project, serving, version, onServing, onPlan }: {
           {serving.mvp.total > 0 && <span data-mvp-against-goal className={`text-[12px] font-mono ${serving.mvp.serving < serving.mvp.total ? 'text-[#FFC14D]' : 'text-emerald-300'}`}>MVP: {serving.mvp.serving} of {serving.mvp.total} features serve the goal</span>}
         </div>
         {epics === null ? <p className="text-[13px] text-gray-500">Reading the plan</p> : epics.length === 0 ? (
-          <p className="text-[13px] text-gray-400">No epic planned yet. <button type="button" className="text-neon-400 hover:text-neon-300" onClick={onPlan}>Plan the route</button>, and each epic says here whether it serves the goal.</p>
+          <EmptyScene scene="journey"><p className="text-[13px] text-gray-400">No epic planned yet. <button type="button" className="text-neon-400 hover:text-neon-300" onClick={onPlan}>Plan the route</button>, and each epic says here whether it serves the goal.</p></EmptyScene>
         ) : (
           <ul className="space-y-1.5">
             {epics.map((e) => {

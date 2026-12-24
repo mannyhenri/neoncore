@@ -9,6 +9,7 @@
  * idle spell lasts. That is what `idle: true` on a stored spot records.
  */
 import type { WorldPlate } from './sites';
+import { onGround } from './ground';
 
 export interface Spot { x: number; y: number }
 /**
@@ -57,7 +58,15 @@ export function spotStranded(held: HeldSpot, projectHasDistrict: boolean, plate:
   return projectHasDistrict && held.pod === undefined && spotDistrict(held, plate) === undefined;
 }
 
-const KEY = (plateId: string) => `neoncore.world.spots.${plateId}`;
+/**
+ * Where a map's dragged spots are kept. The key carries the map's LAYOUT (where its districts are), so a
+ * map that is redrawn starts clean: spots dragged on the first outpost once put every agent on bare rock
+ * of the map that replaced it under the same id.
+ */
+export function spotsKey(plate: Pick<WorldPlate, 'id' | 'districts'>): string {
+  const layout = plate.districts.filter((d) => d.x !== undefined).map((d) => `${Math.round(d.x! * 50)}.${Math.round(d.y! * 50)}`).join('-');
+  return `neoncore.world.spots.${plate.id}@${layout}`;
+}
 
 const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : (lo + hi) / 2);
 
@@ -66,14 +75,14 @@ export function clampSpot(spot: Spot): Spot {
   return { x: clamp(spot.x, 0.02, 0.98), y: clamp(spot.y, 0.12, 0.98) };
 }
 
-export function loadCustomSpots(plateId: string): Map<string, HeldSpot> {
+export function loadCustomSpots(plate: WorldPlate): Map<string, HeldSpot> {
   const out = new Map<string, HeldSpot>();
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY(plateId)) ?? '{}') as Record<string, Partial<HeldSpot>>;
+    const raw = JSON.parse(localStorage.getItem(spotsKey(plate)) ?? '{}') as Record<string, Partial<HeldSpot>>;
     for (const [key, s] of Object.entries(raw)) {
       if (s && typeof s.x === 'number' && typeof s.y === 'number') {
         out.set(key, {
-          ...clampSpot({ x: s.x, y: s.y }),
+          ...onGround(plate.id, clampSpot({ x: s.x, y: s.y })),
           ...(s.idle === true ? { idle: true } : {}),
           ...(typeof s.pod === 'string' && s.pod ? { pod: s.pod } : {}),
         });
@@ -85,10 +94,10 @@ export function loadCustomSpots(plateId: string): Map<string, HeldSpot> {
   return out;
 }
 
-export function saveCustomSpots(plateId: string, spots: ReadonlyMap<string, HeldSpot>): void {
+export function saveCustomSpots(plate: WorldPlate, spots: ReadonlyMap<string, HeldSpot>): void {
   try {
-    if (spots.size === 0) localStorage.removeItem(KEY(plateId));
-    else localStorage.setItem(KEY(plateId), JSON.stringify(Object.fromEntries(spots)));
+    if (spots.size === 0) localStorage.removeItem(spotsKey(plate));
+    else localStorage.setItem(spotsKey(plate), JSON.stringify(Object.fromEntries(spots)));
   } catch {
     /* the positions just won't persist */
   }

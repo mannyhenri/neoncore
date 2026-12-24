@@ -6,6 +6,7 @@
  * person records here: "It caused a problem" and "It is fixed". A number with nothing behind it
  * reads "Nothing yet", never zero.
  */
+import { EmptyScene } from './EmptyScene';
 import { useCallback, useEffect, useState } from 'react';
 import type { DeliveryNumbers, Project, ReleaseLookBack } from '../types';
 import { api } from '../lib/api';
@@ -117,7 +118,7 @@ export function DeliveryNumbersPanel({ project, version }: { project: Project; v
       <div className="space-y-2">
         <div className={eyebrow}>A look back, release by release</div>
         {n.releases.length === 0
-          ? <p data-testid="no-releases" className="text-[13px] text-gray-400">Nothing has been released from this project yet. Cut a release in the Release stage and it is looked back on here.</p>
+          ? <EmptyScene scene="launch"><p data-testid="no-releases" className="text-[13px] text-gray-400">Nothing has been released from this project yet. Cut a release in the Release stage and it is looked back on here.</p></EmptyScene>
           : <ul className="space-y-2">{n.releases.map((r) => (
               <LookBack key={r.release} r={r} windowDays={w} busy={busy}
                 onProblem={(note) => act(() => api.reportReleaseProblem(project.id, r.release, note))}

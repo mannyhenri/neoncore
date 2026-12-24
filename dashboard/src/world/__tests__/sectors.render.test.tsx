@@ -4,6 +4,7 @@
  * sector, an agent is on the map of its own project's sector only, and a sector you are not
  * looking at says when one of its agents needs you.
  */
+import { spotsKey } from '../customSpots';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import type { Agent, PermissionRequest } from '../../types';
@@ -116,7 +117,7 @@ describe('sectors on the map', () => {
   it('a spot dropped on open ground while a project had no district does not keep its agent away from the district it has now; an agent of no project keeps its spot', () => {
     extras.projects = projects(5);
     // Saved by the map before sectors: project 4 had no district, its agent was left out on the road. No district recorded.
-    window.localStorage.setItem('neoncore.world.spots.base', JSON.stringify({ 'm1:a4': { x: 0.81, y: 0.558 }, 'm1:drifter': { x: 0.5, y: 0.93 } }));
+    window.localStorage.setItem(spotsKey(OUTPOST), JSON.stringify({ 'm1:a4': { x: 0.81, y: 0.558 }, 'm1:drifter': { x: 0.8, y: 0.85 } }));
     window.localStorage.setItem('neoncore.world.sector', '1');
     render(scene(crewFor(5)));
     const fig = (n: string) => screen.getByRole('button', { name: new RegExp(`^Crew member ${n}\\b`) }).closest<HTMLElement>('.world-member')!;
@@ -127,8 +128,8 @@ describe('sectors on the map', () => {
     const site = OUTPOST.sites.find((x) => x.id === fig('a4').dataset.site)!;
     expect(parseFloat(fig('a4').style.left)).toBeCloseTo(site.x * 100, 3);
     // …the drifter, who has no project, stays where it was put; and nothing was thrown away.
-    expect(parseFloat(fig('drifter').style.left)).toBeCloseTo(50, 3);
-    expect(Object.keys(JSON.parse(window.localStorage.getItem('neoncore.world.spots.base')!))).toEqual(['m1:a4', 'm1:drifter']);
+    expect(parseFloat(fig('drifter').style.left)).toBeCloseTo(80, 3);
+    expect(Object.keys(JSON.parse(window.localStorage.getItem(spotsKey(OUTPOST))!))).toEqual(['m1:a4', 'm1:drifter']);
   });
 
   it('the sector is remembered, a sector that no longer exists falls back to the last one, and an empty sector says so', () => {

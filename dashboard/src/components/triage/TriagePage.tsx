@@ -14,6 +14,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../types';
 import { triageApi as defaultApi, type TriageApi } from '../../lib/triageApi';
 import { useSocket } from '../../hooks/useSocket';
+import { useTell } from '../../world/bridge/signals';
+import { hunterAnim } from '../../world/bridge/deckState';
+import { columnFor } from './stages';
 import { TriageArt, type TriageArtName } from './art';
 import type { TriageBoardConnect, TriageIssue, TriageMetrics, TriageSettings, TriageSource, TriageSocketEvent } from './types';
 import { BoardTab } from './BoardTab';
@@ -88,6 +91,8 @@ export function TriagePage({ agents = [], api = defaultApi, origin }: { agents?:
     }, [loadIssues, loadMetrics, sid]),
     onTriageEventAdded: useCallback((d: TriageSocketEvent) => { if (mine(d)) setRefreshKey((k) => k + 1); }, [sid]),
   });
+
+  useTell('triage', hunterAnim((issues ?? []).map(columnFor), (issues ?? []).some((i) => i.state === 'working'), settings?.paused ?? false));
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(null);

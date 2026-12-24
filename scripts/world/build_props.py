@@ -131,6 +131,7 @@ def screens(src, cast, dash):
             g = f.crop(b).resize((round((b[2] - b[0]) * k), round((b[3] - b[1]) * k)), Image.LANCZOS); S.paste(g, (i * w + (w - g.width) // 2, (h - g.height) // 2))
         S.save(os.path.join(rm, f'{name}.png')); strips[name] = f"{{ src: '/world/roadmap/{name}.png', frameW: {w}, frameH: {h}, frames: 4 }}"
     Image.open(os.path.join(cast, 'deck-roadmap.png')).convert('RGB').resize((2688, 1504), Image.LANCZOS).save(os.path.join(rm, 'deck.jpg'), quality=88)
+    im = Image.open(os.path.join(src, 'route.png')).convert('RGB'); im.crop((0, round(im.height * .28), im.width, im.height)).resize((2400, round(2400 / im.width * im.height * .72)), Image.LANCZOS).save(os.path.join(rm, 'route.jpg'), quality=88)   # the land under the route
     p = os.path.join(dash, 'src/world/roadmap/roadmapArt.generated.ts'); s = open(p).read(); import re
     s = s.replace('build_roadmap_art.py', 'build_props.py')
     for n, v in strips.items(): s = re.sub(rf"{n}: \{{ src:.*?\}}", f"{n}: {v}", s, count=1)

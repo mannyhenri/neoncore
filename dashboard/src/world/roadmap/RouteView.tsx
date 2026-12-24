@@ -23,7 +23,7 @@ const CANVAS_H = 380;
 const short = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const FEATURE_WORD: Record<RoadmapFeatureState, string> = { delivered: 'Delivered', 'under-way': 'Under way', planned: 'Planned', late: 'Late' };
 
-export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node, destination, ship, editor, onPickFeature, onStart, onAddEpic, onAddFeature, onReorder, onDeleteEpic, onMoveFeature, onPassQa, onQaChanged, padBottom, aboveCards }: {
+export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node, destination, ship, landscape, editor, onPickFeature, onStart, onAddEpic, onAddFeature, onReorder, onDeleteEpic, onMoveFeature, onPassQa, onQaChanged, padBottom, aboveCards }: {
   chart: Chart; busy: boolean;
   /** The feature whose card is open, if any. */
   selectedFeature: string | null;
@@ -34,6 +34,8 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
   node: (state: RoadmapFeatureState) => ReactNode;
   /** The drawn destination and the drawn ship (the deck's art), or nothing when a theme has none. */
   destination: ReactNode; ship: ReactNode;
+  /** The land the route flies over (the four maps, one after the other). */
+  landscape?: string | null;
   /** The epic editor, for the epic being edited. */
   editor: (epic: RoadmapEpic, close: () => void) => ReactNode;
   onPickFeature: (id: string) => void;
@@ -99,7 +101,7 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
       <div ref={box} data-route-canvas className="relative rounded-[14px] border border-[rgba(96,160,255,0.22)] overflow-x-auto overflow-y-hidden"
         style={{
           height: CANVAS_H,
-          background: 'radial-gradient(1px 1px at 12% 22%, #fff9 50%, transparent 51%), radial-gradient(1px 1px at 31% 71%, #fff7 50%, transparent 51%), radial-gradient(1.5px 1.5px at 47% 14%, #cfe6ff 50%, transparent 51%), radial-gradient(1px 1px at 63% 83%, #fff8 50%, transparent 51%), radial-gradient(1px 1px at 78% 31%, #fff6 50%, transparent 51%), radial-gradient(1.5px 1.5px at 91% 64%, #ffe9b0 50%, transparent 51%), radial-gradient(1px 1px at 22% 48%, #fff5 50%, transparent 51%), radial-gradient(1px 1px at 55% 52%, #fff5 50%, transparent 51%), radial-gradient(ellipse at 85% 40%, rgba(40,90,170,0.35), transparent 55%), linear-gradient(180deg, #050A18, #071226 60%, #050A18)',
+          background: landscape ? `linear-gradient(180deg, rgba(5,9,20,0.25), rgba(5,9,20,0.05) 45%, rgba(5,9,20,0.35)), #0A1322 url(${landscape}) 50% 100% / cover no-repeat` : 'radial-gradient(1px 1px at 12% 22%, #fff9 50%, transparent 51%), radial-gradient(1px 1px at 31% 71%, #fff7 50%, transparent 51%), radial-gradient(1.5px 1.5px at 47% 14%, #cfe6ff 50%, transparent 51%), radial-gradient(1px 1px at 63% 83%, #fff8 50%, transparent 51%), radial-gradient(1px 1px at 78% 31%, #fff6 50%, transparent 51%), radial-gradient(1.5px 1.5px at 91% 64%, #ffe9b0 50%, transparent 51%), radial-gradient(1px 1px at 22% 48%, #fff5 50%, transparent 51%), radial-gradient(1px 1px at 55% 52%, #fff5 50%, transparent 51%), radial-gradient(ellipse at 85% 40%, rgba(40,90,170,0.35), transparent 55%), linear-gradient(180deg, #050A18, #071226 60%, #050A18)',
         }}>
         <div className="relative" style={{ width: route.width, height: CANVAS_H }}>
           <svg width={route.width} height={CANVAS_H} className="absolute inset-0" aria-hidden="true">
@@ -115,15 +117,17 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
             })}
             <circle cx={route.launch.x} cy={route.launch.y} r={7} fill="#08101F" stroke="#34D36B" strokeWidth={2} />
           </svg>
-          <span className="absolute -translate-x-1/2 text-[10px] font-bold tracking-[0.16em] uppercase text-gray-400" style={{ left: route.launch.x, top: route.launch.y + 14 }}>Launch</span>
+          <span className="absolute -translate-x-1/2 rounded-[6px] bg-[rgba(5,9,20,0.72)] px-1.5 py-0.5 text-[10px] font-bold tracking-[0.16em] uppercase text-gray-300" style={{ left: route.launch.x, top: route.launch.y + 14 }}>Launch</span>
 
           {/* the destination: where the vision is */}
           <div data-route-destination data-reached={at >= chart.epics.length && chart.epics.length > 0 || undefined} className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center text-center" style={{ left: route.destination.x, top: route.destination.y, width: ROUTE.right - 20 }}
             title={[chart.goal ? `Goal outcome: ${chart.goal.name}` : '', chart.vision || 'No vision yet — say where this project is going.'].filter(Boolean).join('\n')}>
             <div style={{ filter: at >= chart.epics.length && chart.epics.length > 0 ? 'drop-shadow(0 0 18px rgba(245,197,66,0.8))' : 'drop-shadow(0 0 14px rgba(63,180,255,0.5))' }}>{destination ?? <span className="block w-[96px] h-[96px] rounded-full bg-neon-500/40" />}</div>
-            <span className="mt-1 text-[10px] font-bold tracking-[0.18em] uppercase text-neon-300">Destination</span>
+            <span data-route-label className="mt-1 flex flex-col items-center rounded-[8px] bg-[rgba(5,9,20,0.72)] px-2 py-1">
+            <span className="text-[10px] font-bold tracking-[0.18em] uppercase text-neon-300">Destination</span>
             <span className="font-display text-[14px] font-semibold text-white leading-tight line-clamp-2">{chart.project.name}</span>
             <span data-route-progress className="text-[11px] text-gray-400 tabular-nums">{delivered} of {total} features</span>
+            </span>
           </div>
 
           {/* the stops: one per epic */}
@@ -137,7 +141,7 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
             const glyph = iconOf(e, i);
             const note = notesOf(e)[0];
             const label = (
-              <span className="block text-center" style={{ width: ROUTE.label }}>
+              <span data-route-label className="block text-center rounded-[8px] bg-[rgba(5,9,20,0.72)] px-1.5 py-1" style={{ width: ROUTE.label }}>
                 <span className="block text-[10px] font-bold tracking-[0.14em] uppercase" style={{ color: c }}>Epic {i + 1} · {STAGE_LABEL[stage]}</span>
                 <span className="block text-[12px] font-semibold text-gray-100 leading-tight line-clamp-2">{e.name}</span>
                 <span className="block text-[11px] text-gray-400 tabular-nums truncate">{e.progress.done}/{e.progress.total}{note ? ` · ${note.text.replace(/^★ Commendation · /, '★ ').replace(/^Delivered .*$/, 'done')}` : ''}</span>

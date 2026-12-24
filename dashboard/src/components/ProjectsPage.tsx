@@ -48,6 +48,7 @@ import { chainFor } from '../lib/promise';
 import { GoalStage, MeasureStage, ServesGoalStrip, StageDoors, StageRail, useEpicTests, useServing } from './ProjectStages';
 import { pageFromTab, designPartFromTab, stageReadings, type ProjectPage, type DesignPart } from '../lib/projectStages';
 import { useNeedsYou } from '../hooks/useNeedsYou';
+import { useTell } from '../world/bridge/signals';
 import { SegMeter, PageTitle, AiWorkingBar } from './SectionTitle';
 
 const primaryBtn = 'h-10 px-4 btn-primary rounded-[10px] text-[13px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
@@ -628,6 +629,7 @@ function ProjectDetail({ project }: { project: Project }) {
   const waits = useProjectWaits(project.id, version);
   // The stage on screen (lib/projectStages.ts). Build is where the work is picked up, so it opens there.
   const [tab, setTab] = useState<ProjectPage>(() => (typeof window !== 'undefined' ? pageFromTab(tabFromHash(window.location.hash)) : null) ?? 'build');
+  useTell('stage', tab);   // the room behind the page is the stage's (world/bridge/Decks.tsx roomOf)
   // The part of Design on screen: the app, the design system or the architecture. A link can name one.
   const [designPart, setDesignPart] = useState<DesignPart>(() => (typeof window !== 'undefined' ? designPartFromTab(tabFromHash(window.location.hash)) : null) ?? 'app');
   // A link to a stage (a Needs-you feedback item; an older tab link) switches to it, also while the project is already open.

@@ -1,3 +1,4 @@
+import { EmptyScene } from './EmptyScene';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SectionTitle } from './SectionTitle';
 import { QueuePanel } from './QueuePanel';
@@ -786,11 +787,13 @@ export function TasksPage({ tasks, agents, createTask, cancelTask, updateTask, d
 
       {filtered.length === 0 && visibleQueue.length === 0 ? (
         <div className="text-center py-10 px-10 border border-dashed border-white/[0.16] rounded-[18px]">
+          <EmptyScene scene="cargo">
           <h3 className="text-sm font-semibold text-gray-300 mb-1">No tasks here</h3>
           <p className="text-sm text-gray-400 max-w-md mx-auto">
             Prompt a cartridge, or start a confer or workflow. Anything aimed at a busy
             cartridge lands here and runs as soon as it is free.
           </p>
+          </EmptyScene>
         </div>
       ) : (
         <div className="flex flex-col gap-3">

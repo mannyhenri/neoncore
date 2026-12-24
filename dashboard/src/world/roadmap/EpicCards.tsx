@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { RoadmapChart, RoadmapEpic, RoadmapFeature } from '../../types';
 import { STAGE_COLOUR, type EpicStage } from './routeLayout';
+import { spendText } from './tokens';
 import { EpicQaControls } from '../../components/EpicQaControls';
 import { EpicRunControls } from '../../components/EpicRunControls';
 
@@ -64,7 +65,9 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
   const [date, setDate] = useState('');
   const [over, setOver] = useState<string | null>(null);
   const cards = useRef<Map<string, HTMLElement>>(new Map());
-  useEffect(() => { if (selected) cards.current.get(selected)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [selected]);
+  // A stop picked on the route brings its card into view. Not on opening: the route itself is what you see first.
+  const opened = useRef(selected);
+  useEffect(() => { if (selected && selected !== opened.current) { opened.current = null; cards.current.get(selected)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); } }, [selected]);
   const epicName = new Map(chart.epics.map((e) => [e.id, e.name]));
   const deliveredEpics = new Set(chart.epics.filter((_, i) => stages[i] === 'commended' || stages[i] === 'delivered').map((e) => e.id));
   const total = chart.epics.reduce((n, e) => n + e.progress.total, 0);
@@ -132,6 +135,8 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                         {chart.goal.measure && <span className="ml-2 text-gray-400">{chart.goal.measure}</span>}
                       </p>
                     ))}
+                    {/* WHAT IT ANSWERS: the finding or part of the goal a plan made under the goal said it is for. */}
+                    {e.answers && <p data-epic-answers className="mt-2 text-[14px] text-gray-300" title="The finding or part of the goal this epic answers"><span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Answers</span>{e.answers}</p>}
                     {e.outcome && <p data-epic-promise className="mt-2 text-[14px] text-gray-300" title="The promise of this epic: who gets what"><span className="mr-2 text-[11px] font-bold tracking-[0.14em] uppercase text-neon-300">Promise</span>{e.outcome}</p>}
                     {/* THE CLOCK: days from the outcome being written to the epic being accepted, or why it is not counted. */}
                     {e.clock && (e.clock.days != null ? (
@@ -148,6 +153,10 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                               : <span className="font-mono tabular-nums">{e.score.value.toFixed(1)}</span>}
                             {e.score.estimated && <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.1em] text-[#FFC14D]">est.</span>}
                           </span>
+                        )}
+                        {/* WHAT IT SPENT, beside the score and never in it: every token its features used, and their cost. */}
+                        {e.spend && (
+                          <span data-epic-spend title="What its features spent: input, output and cache tokens of their work, and the cost of them. Not part of the score." className="ml-4 whitespace-nowrap font-mono tabular-nums text-gray-300">{spendText(e.spend)}</span>
                         )}
                       </p>
                     ) : e.clock.reason && (

@@ -47,7 +47,8 @@ import { RewardMedal } from '../components/rewards/RewardMedal';
 import { topTier } from '../components/rewards/ProjectRewards';
 import { Avatar } from './Avatar';
 import { animationFor } from './anim';
-import { CHARACTERS, assignCharacters } from './sheets';
+import { castCrew } from './sheets';
+import { onGround, routeBetween } from './ground';
 import { clampSpot, loadCustomSpots, saveCustomSpots, spotHolds, spotStranded } from './customSpots';
 import type { Spot, HeldSpot } from './customSpots';
 import { queueFor, burnShares, formatRate } from './extras';
@@ -122,13 +123,12 @@ const SIGN_ROW = {
 /** Above this many figures the panels shrink to a name; the rest shows on hover, selection or alert. */
 const COMPACT_ABOVE = 8;
 /**
- * LAYERS, bottom to top. Scenery (buildings, props, name plates on them) sorts by where it
- * stands, 0–1000. Characters are ALWAYS above all of it, sorted among themselves the same way.
- * A project's banner is above every character — at rest, hovered (index.css, 5000) or dragged.
+ * DEPTH. Everything that stands on the ground — signs, props, buildings, agents — is in ONE order: whoever
+ * stands lower on the map is nearer and is drawn in front (depthAt, 0–1001). An agent wins a tie. Lifted
+ * out of that order: an agent you point at (index.css, 5000) or drag, and a shuttle in the air.
  */
-const FIGURE_Z = 2000;
+const depthAt = (y: number) => Math.round(y * 1000);
 export const FIGURE_DRAG_Z = 6000;
-const BANNER_Z = 8000;
 /** How far the pointer must travel before a press on a figure counts as a drag, in pixels. */
 const DRAG_THRESHOLD = 5;
 
@@ -364,18 +364,14 @@ function WorldSceneOn({
   const meetSlotsRef = useRef<Map<string, number>>(new Map());
   const meetSpots = useMemo(() => {
     meetSlotsRef.current = assignSlots(meetSlotsRef.current, meetSig ? meetSig.split('|') : []);
-    return plate.meet.length > 0 ? spotsFor(meetSlotsRef.current, { sites: plate.meet, figureScale: plate.figureScale }) : new Map<string, Spot & { siteId: string }>();
+    return plate.meet.length > 0 ? spotsFor(meetSlotsRef.current, { id: plate.id, sites: plate.meet, figureScale: plate.figureScale }) : new Map<string, Spot & { siteId: string }>();
   }, [meetSig, plate]);
 
   // WHO LOOKS LIKE WHOM: a character per agent (not per engine), sticky like the slots.
-  const castRef = useRef<Map<string, string>>(new Map());
-  const cast = useMemo(() => {
-    castRef.current = assignCharacters(castRef.current, crewKeys ? crewKeys.split('|') : [], CHARACTERS);
-    return castRef.current;
-  }, [crewKeys]);
+  const cast = useMemo(() => castCrew(crewKeys ? crewKeys.split('|') : []), [crewKeys]);
 
   // WHERE YOU PUT THEM: agents dragged off their site stay where they were dropped.
-  const [customSpots, setCustomSpots] = useState<Map<string, HeldSpot>>(() => loadCustomSpots(plate.id));
+  const [customSpots, setCustomSpots] = useState<Map<string, HeldSpot>>(() => loadCustomSpots(plate));
   /** The district an agent is planned for right now (its site's), or undefined on open land. */
   const plannedPod = (key: string) => {
     const siteId = placement.get(key)?.siteId;
@@ -386,8 +382,8 @@ function WorldSceneOn({
     const pod = plannedPod(key);
     setCustomSpots((prev) => {
       const next = new Map(prev);
-      if (spot) next.set(key, { ...clampSpot(spot), ...(idle ? { idle: true } : {}), ...(pod ? { pod } : {}) }); else next.delete(key);
-      saveCustomSpots(plate.id, next);
+      if (spot) next.set(key, { ...onGround(plate.id, clampSpot(spot)), ...(idle ? { idle: true } : {}), ...(pod ? { pod } : {}) }); else next.delete(key);
+      saveCustomSpots(plate, next);
       return next;
     });
   };
@@ -400,12 +396,12 @@ function WorldSceneOn({
       if (over.length === 0) return prev;
       const next = new Map(prev);
       for (const [key, held] of over) next.set(key, { x: held.x, y: held.y, ...(held.pod ? { pod: held.pod } : {}) });
-      saveCustomSpots(plate.id, next);
+      saveCustomSpots(plate, next);
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusSig]);
-  const resetSpots = () => { setCustomSpots(new Map()); saveCustomSpots(plate.id, new Map()); };
+  const resetSpots = () => { setCustomSpots(new Map()); saveCustomSpots(plate, new Map()); };
   // Only the spots whose plan still holds (customSpots.ts spotHolds): a spot dragged before the
   // project took a second district does not pin its agent in the first. Stale ones are kept, unused.
   // Nor does a spot dropped on open ground while the agent's project had no district keep it away
@@ -674,7 +670,7 @@ function WorldSceneOn({
             if (!at || tops.length === 0) return null;
             return (
               <div key={`rewards-${z.projectId}`} data-zone-rewards={z.projectId} className="absolute -translate-x-1/2 flex items-center gap-[3px]"
-                style={{ left: `${at.x * 100}%`, top: `${(at.y + 0.008) * 100}%`, zIndex: BANNER_Z }}>
+                style={{ left: `${at.x * 100}%`, top: `${(at.y + 0.008) * 100}%`, zIndex: depthAt(at.y) }}>
                 {tops.map(({ f, i }) => <RewardMedal key={f.id} family={f.id} tier={i} threshold={f.tiers[i].threshold} earned label={f.tiers[i].label} size={20} />)}
               </div>
             );
@@ -761,7 +757,7 @@ function WorldSceneOn({
             );
           })}
           {ghosts.map((g) => (
-            <DepartingFigure key={g.key} ghost={g} avatarHeight={avatarHeight} onGone={() => setGhosts((all) => all.filter((x) => x.key !== g.key))} />
+            <DepartingFigure key={g.key} plateId={plate.id} ghost={g} avatarHeight={avatarHeight} onGone={() => setGhosts((all) => all.filter((x) => x.key !== g.key))} />
           ))}
           {shown.map((m) => {
             const { home, custom, meet, rest } = standFor(m);
@@ -772,6 +768,7 @@ function WorldSceneOn({
             return (
               <CrewFigure
                 key={m.key}
+                plateId={plate.id}
                 member={m}
                 spot={custom ?? meet ?? home}
                 restSpot={rest}
@@ -1008,7 +1005,7 @@ function Signpost({ district, name, colour, at, height, caption, annex, children
     <div data-zone-label={annex ? undefined : district} data-zone-annex={annex ? district : undefined} data-caption={caption || undefined} data-sign-mode={art.mode} title={name}
       className={`absolute pointer-events-none select-none ${hang ? 'flex items-start' : 'grid justify-items-center'}`}
       style={{
-        left: `${(at.x + (hang ? SIGN_ROW.hang.mast : 0)) * 100}%`, top: `${at.y * 100}%`, zIndex: BANNER_Z,
+        left: `${(at.x + (hang ? SIGN_ROW.hang.mast : 0)) * 100}%`, top: `${at.y * 100}%`, zIndex: depthAt(at.y),
         // hang: the mast's foot is the anchor, the board grows to the right. center: the post is.
         transform: hang ? `translate(${-(art.post.w / 2) * k}px, -100%)` : 'translate(-50%, -100%)',
       }}>
@@ -1225,7 +1222,17 @@ function ShuttleCraft({ st, online }: { st: WorldStructure; online: boolean }) {
 interface Ghost { key: string; name: string; character: string; from: Spot; to: Spot; pad: string }
 
 /** How long a walk between two spots takes, in seconds. */
-const walkSeconds = (from: Spot, to: Spot) => Math.min(7, Math.max(0.7, Math.hypot(to.x - from.x, to.y - from.y) * WALK_SECONDS_PER_PLATE));
+const walkSeconds = (from: Spot, to: Spot) => Math.hypot(to.x - from.x, to.y - from.y) * WALK_SECONDS_PER_PLATE;
+
+/** A walk along the ways of the map (ground.ts): each leg with its time. The whole of it takes 0.7 to 12 seconds. */
+interface Leg { to: Spot; seconds: number; facing: 1 | -1 }
+function legsOf(plateId: string, from: Spot, to: Spot): Leg[] {
+  let at = from;
+  const legs = routeBetween(plateId, from, to).map((p) => { const leg: Leg = { to: { x: p.x, y: p.y }, seconds: walkSeconds(at, p), facing: p.x < at.x ? -1 : 1 }; at = p; return leg; }).filter((l) => l.seconds > 0.01);
+  const total = legs.reduce((s, l) => s + l.seconds, 0) || 1;
+  const k = Math.min(12, Math.max(0.7, total)) / total;
+  return legs.map((l) => ({ ...l, seconds: l.seconds * k }));
+}
 
 /** Name plates on the map: Night Glass, small, never in the way of a click. */
 const PLATE_CLASS = 'absolute -translate-x-1/2 mt-0.5 px-1.5 py-px rounded-md border border-white/[0.14] bg-[rgba(10,16,32,0.82)] font-mono text-[10px] leading-4 text-gray-300 whitespace-nowrap pointer-events-none select-none';
@@ -1236,14 +1243,23 @@ const PLATE_CLASS = 'absolute -translate-x-1/2 mt-0.5 px-1.5 py-px rounded-md bo
  * is gone. Not a crew member any more: no panel, no clicks. Reduced-motion users see it go
  * at once.
  */
-function DepartingFigure({ ghost, avatarHeight, onGone }: { ghost: Ghost; avatarHeight: number; onGone: () => void }) {
+function DepartingFigure({ plateId, ghost, avatarHeight, onGone }: { plateId: string; ghost: Ghost; avatarHeight: number; onGone: () => void }) {
   const [pos, setPos] = useState<Spot>(ghost.from);
-  const seconds = walkSeconds(ghost.from, ghost.to);
+  const [leg, setLeg] = useState<Leg>(() => legsOf(plateId, ghost.from, ghost.to)[0] ?? { to: ghost.to, seconds: 0.7, facing: 1 });
+  const seconds = leg.seconds;
   useEffect(() => {
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { onGone(); return; }
-    const frame = requestAnimationFrame(() => setPos(ghost.to));
-    const done = setTimeout(onGone, seconds * 1000 + 150);
-    return () => { cancelAnimationFrame(frame); clearTimeout(done); };
+    const legs = legsOf(plateId, ghost.from, ghost.to);
+    let frame = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const step = (i: number) => {
+      if (i >= legs.length) { onGone(); return; }
+      setLeg(legs[i]);
+      frame = requestAnimationFrame(() => setPos(legs[i].to));
+      timer = setTimeout(() => { setPos(legs[i].to); step(i + 1); }, legs[i].seconds * 1000 + (i === legs.length - 1 ? 150 : 0));
+    };
+    step(0);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
     // Runs once: a ghost has one journey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1255,12 +1271,12 @@ function DepartingFigure({ ghost, avatarHeight, onGone }: { ghost: Ghost; avatar
         left: `${pos.x * 100}%`,
         top: `${pos.y * 100}%`,
         transform: 'translate(-50%, -100%)',
-        zIndex: FIGURE_Z + Math.round(pos.y * 1000),
+        zIndex: depthAt(pos.y) + 1,
         transition: `left ${seconds}s linear, top ${seconds}s linear`,
       }}
     >
       <span className="px-1.5 py-px rounded-md border border-white/[0.14] bg-[rgba(10,16,32,0.82)] font-mono text-[10px] leading-4 text-gray-400 whitespace-nowrap">{ghost.name} · leaving</span>
-      <Avatar character={ghost.character} height={avatarHeight} anim="walk" facing={ghost.to.x < ghost.from.x ? -1 : 1} />
+      <Avatar character={ghost.character} height={avatarHeight} anim="walk" facing={leg.facing} />
     </div>
   );
 }
@@ -1277,7 +1293,9 @@ function DepartingFigure({ ghost, avatarHeight, onGone }: { ghost: Ghost; avatar
  * dropped (remembered per browser). A press without movement is a click and opens the card;
  * a double-click sends it back to its site.
  */
-function CrewFigure({ member, spot, restSpot, site, siteId, meeting, moved, character, compact, startAt, avatarHeight, selected, progress, finished, finishedAsReport, onOpenAnswer, queue, burn, onDecide, onSelect, onMove }: {
+function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, moved, character, compact, startAt, avatarHeight, selected, progress, finished, finishedAsReport, onOpenAnswer, queue, burn, onDecide, onSelect, onMove }: {
+  /** The map it walks on (ground.ts). */
+  plateId: string;
   member: CrewMember;
   /** Where the figure belongs right now: its site, or wherever it was dropped. */
   spot: Spot;
@@ -1347,12 +1365,20 @@ function CrewFigure({ member, spot, restSpot, site, siteId, meeting, moved, char
       setWalk(null);
       return;
     }
-    const seconds = Math.min(7, Math.max(0.7, distance * WALK_SECONDS_PER_PLATE));
-    setWalk({ seconds, facing: dx < 0 ? -1 : 1 });
-    // One frame later, so the browser has painted the starting position to transition FROM.
-    const frame = requestAnimationFrame(arrive);
-    const done = setTimeout(() => { arrive(); setWalk(null); }, seconds * 1000 + 120);
-    return () => { cancelAnimationFrame(frame); clearTimeout(done); };
+    // Leg by leg along the map's ways. One frame after each turn, so the browser has painted where it
+    // stands to transition FROM.
+    const legs = legsOf(plateId, from, target);
+    let frame = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const step = (i: number) => {
+      if (i >= legs.length) { arrive(); setWalk(null); return; }
+      const { to, seconds, facing } = legs[i];
+      setWalk({ seconds, facing });
+      frame = requestAnimationFrame(() => { posRef.current = to; setPos(to); });
+      timer = setTimeout(() => { posRef.current = to; setPos(to); step(i + 1); }, seconds * 1000 + (i === legs.length - 1 ? 120 : 0));
+    };
+    step(0);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [target.x, target.y]);
 
   const stageRect = (el: Element) => el.closest('[data-world-stage]')?.getBoundingClientRect() ?? null;
@@ -1423,7 +1449,7 @@ function CrewFigure({ member, spot, restSpot, site, siteId, meeting, moved, char
         left: `${pos.x * 100}%`,
         top: `${pos.y * 100}%`,
         transform: 'translate(-50%, -100%)',
-        zIndex: dragging ? FIGURE_DRAG_Z : FIGURE_Z + Math.round(pos.y * 1000) + (finished.length > 0 ? 1000 : 0),
+        zIndex: dragging ? FIGURE_DRAG_Z : depthAt(pos.y) + 1,
         transition: walk && !dragging ? `left ${walk.seconds}s linear, top ${walk.seconds}s linear` : undefined,
       }}
     >

@@ -11,6 +11,7 @@
  * A design made outside NeonCore is loaded as an HTML file into any of them: a page of the whole
  * app, a page of the design system, the architecture page, or one feature's screen.
  */
+import { EmptyScene } from './EmptyScene';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { api } from '../lib/api';
 import type { Agent, DesignAssets, DesignFeature, DesignLoadTarget, DesignPage, DesignRepo, DesignRepoResult, Goal, MockupSummary, Project } from '../types';
@@ -310,7 +311,7 @@ export function DesignStage({ project, agents, repos, features, version, onChang
             </div>
             <LoadedPages pages={pagesOf('app')} title="The whole app, loaded" onRemove={removePage} />
             {!list && <p className="text-[13px] text-gray-500">Reading the screens…</p>}
-            {list && shown.length === 0 && <p className="text-[13px] text-gray-500">No screen is drawn yet. Open a feature below to have a cartridge draw it.</p>}
+            {list && shown.length === 0 && <EmptyScene scene="drawing"><p className="text-[13px] text-gray-500">No screen is drawn yet. Open a feature below to have a cartridge draw it.</p></EmptyScene>}
             {shown.length > 0 && (
               <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
                 {shown.map((f) => (

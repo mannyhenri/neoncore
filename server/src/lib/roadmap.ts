@@ -37,7 +37,8 @@ import { projectPromise, promiseChain } from './promise.js';
 import { buildProjectSpec, epicQaOf, type EpicQa, type SpecFeature } from './project-spec.js';
 import { epicClock, fillOutcomeEstimates, stampOutcome, type EpicClock } from './epic-clock.js';
 import { firstTimeOf, firstTimeShare, type FirstTime, type FirstTimeShare } from './first-time.js';
-import { epicScore, readingOf, type EpicScore, type DeliveryReading } from './delivery-score.js';
+import { epicScore, readingOf, withUntied, type EpicScore, type DeliveryReading } from './delivery-score.js';
+import { featuresSpend } from './goal-cost.js';
 import { epicQaBlock, epicQaRunSummary, cleanQaCommand, type EpicQaRunSummary } from './qa/epic-qa-store.js';
 
 export class RoadmapError extends Error {
@@ -67,6 +68,8 @@ for (const [table, column, type] of [
   ['goals', 'depends_on', "TEXT NOT NULL DEFAULT '[]'"],
   // The gate that closes an epic (a phase's exit criterion) — written from a planning document (lib/plan-scope.ts).
   ['epics', 'done_when', "TEXT NOT NULL DEFAULT ''"],
+  // Which finding or part of the goal the epic answers — written by a plan made under a goal (lib/project-import.ts).
+  ['epics', 'answers', "TEXT NOT NULL DEFAULT ''"],
   // EPIC QA: when the epic's work passed QA as a whole ('' = not yet). Its done features sit in the Board's QA column until then.
   ['epics', 'qa_passed_at', "TEXT NOT NULL DEFAULT ''"],
   // An epic's own date, and the epics it waits on.
@@ -135,6 +138,10 @@ export interface ChartEpic {
   firstTimeShare: FirstTimeShare;
   /** Its delivery score (lib/delivery-score.ts): its days over its first-time share. null when it is not accepted or has no feature. */
   score: EpicScore | null;
+  /** Which finding or part of the goal it answers ('' = none said). */
+  answers: string;
+  /** What its features spent (lib/goal-cost.ts featuresSpend): every token and the USD of them. Beside the score, never in it; null when it is not accepted. */
+  spend: { tokens: number; costUsd: number } | null;
   /** Its QA run for the current finish (lib/qa/epic-acceptance.ts) — null when it has not run since it finished. */
   qaRun: EpicQaRunSummary | null;
   /** The epic's own QA command ('' = the project's default applies). */
@@ -319,8 +326,10 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
       onTime: isDelivered && !!targetDate && !!deliveredAt && deliveredAt.slice(0, 10) <= targetDate,
       late: !isDelivered && !!targetDate && targetDate < today,
       id: e.id as string, name: e.name as string, outcome: (e.outcome as string) || '', doneWhen: (e.done_when as string) || '', icon: (e.icon as string) || '',
+      answers: (e.answers as string) || '',
       qa, qaPassedAt: String(e.qa_passed_at || ''),
       clock, firstTimeShare: share, score: epicScore({ clock, firstTimeShare: share }),
+      spend: clock.acceptedAt ? featuresSpend(mine.map((f) => f.id)) : null,
       qaRun: epicQaRunSummary(e.id as string), qaCommand: String(e.qa_command || ''),
       position: (e.position as number) || 0,
       serves: !!serving.epics[e.id as string],
@@ -344,7 +353,7 @@ export function chartOf(projectId: string, now: number = Date.now()): RoadmapCha
     goal: goalOutcomeOf(projectId),
     mvp: serving.mvp,
     epics, unassigned,
-    deliveryScore: readingOf(projectId, epics, undefined, now),
+    deliveryScore: withUntied(projectId, readingOf(projectId, epics, undefined, now)),
     // A month of room before the first date and two after the last, so nothing sits on the edge.
     range: { from: monthStart(addMonths(dates[0], -1)), to: monthEnd(addMonths(dates[dates.length - 1], 2)) },
     today, totals,

@@ -480,6 +480,8 @@ export interface Goal {
 }
 
 export interface Project {
+  /** The goal above projects it serves (lib/objectives.ts): '' when none. */
+  objectiveId?: string;
   /** When it was archived ('' = in use): off the map and the lists until restored. */
   archivedAt?: string;
   /** The command that proves each epic as a whole (lib/qa/epic-acceptance.ts); an epic may override it. */

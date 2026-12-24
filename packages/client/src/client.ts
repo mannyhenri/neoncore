@@ -942,7 +942,7 @@ export function createClient(config: ClientConfig = {}) {
   getObjective: (id: string) => request<import('./types').ObjectivePage>(`/objectives/${id}`),
   createObjective: (fields: Partial<import('./types').ObjectiveSheet>) =>
     request<{ objective: import('./types').Objective }>('/objectives', { method: 'POST', body: JSON.stringify(fields) }),
-  updateObjective: (id: string, fields: Partial<import('./types').ObjectiveSheet> & { status?: import('./types').ObjectiveStatus; measureCommand?: string }) =>
+  updateObjective: (id: string, fields: Partial<import('./types').ObjectiveSheet> & { status?: import('./types').ObjectiveStatus; measureCommand?: string; measureSource?: import('./types').ObjectiveMeasureSource }) =>
     request<{ objective: import('./types').Objective }>(`/objectives/${id}`, { method: 'PUT', body: JSON.stringify(fields) }),
   deleteObjective: (id: string) => request<{ ok: boolean }>(`/objectives/${id}`, { method: 'DELETE' }),
   /** Attach an existing project: every epic ('all'), or only the epics chosen. */

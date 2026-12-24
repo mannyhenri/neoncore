@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Agent } from '../../types';
 import { qaApi as defaultApi, type QaApi } from '../../lib/qaApi';
 import { useSocket } from '../../hooks/useSocket';
+import { useTell } from '../../world/bridge/signals';
+import { inspectorAnim } from '../../world/bridge/deckState';
 import { QaArt, type QaArtName } from './art';
 import type { QaFinding, QaJourneys, QaRepair, QaRun, QaTarget, QaTest } from './types';
 import { TestsTab } from './TestsTab';
@@ -99,6 +101,8 @@ export function QaPage({ agents = [], api = defaultApi, origin }: { agents?: Age
     onQaFindingAdded: useCallback((d: { targetId?: string }) => { if (mine(d)) void loadFindings(); }, [loadFindings, tid]),
     onQaRepairAdded: useCallback((d: { targetId?: string }) => { if (mine(d)) void loadRepairs(); }, [loadRepairs, tid]),
   });
+
+  useTell('qa', inspectorAnim(runs ?? [], repairs?.filter((r) => r.status === 'pending').length ?? 0));
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(null);

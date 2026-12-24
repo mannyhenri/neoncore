@@ -1,3 +1,4 @@
+import { spotsKey } from '../customSpots';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within, act, waitFor } from '@testing-library/react';
 import type { Agent, PermissionRequest } from '../../types';
@@ -712,9 +713,11 @@ describe('WorldScene', () => {
       expect(ghost()!.dataset.departing).toBe('beta.local:late');
       expect([ghost()!.style.left, ghost()!.style.top], 'starts where the agent stood').toEqual(at);
       expect(ships()).toEqual(['pad-north']);
-      act(() => { vi.advanceTimersByTime(50); });
-      expect([ghost()!.style.left, ghost()!.style.top], 'heads for the dock').toEqual([pct(door('pad-north').x), pct(door('pad-north').y)]);
-      step(20000);
+      // It takes the road there, leg by leg, and the last place it is seen is the dock.
+      let last: string[] = [];
+      for (let t = 0; t < 20000 && ghost(); t += 100) { last = [ghost()!.style.left, ghost()!.style.top]; act(() => { vi.advanceTimersByTime(100); }); }
+      expect(last, 'ends at the dock').toEqual([pct(door('pad-north').x), pct(door('pad-north').y)]);
+      step(8000);
       expect(ghost()).toBeNull();
       expect(ships()).toEqual([]);
       expect(document.querySelectorAll('.world-member')).toHaveLength(1);
@@ -825,7 +828,8 @@ describe('WorldScene', () => {
     expect(document.querySelectorAll('[data-reward], [data-medal]')).toHaveLength(0);
   });
 
-  it('LAYERS: a project banner is above every character, and every character is above all the scenery — wherever they stand', () => {
+  it('DEPTH: signs, props and agents are drawn in one order — whoever stands lower on the map is in front', () => {
+    // The owner, 24 Dec 2026: "the project sign post is over the agent". It used to be over every agent, always.
     extras.projects = [atlas, { ...atlas, id: 'p2', name: 'Other', cartridges: ['/code/x'], primaryRepo: '/code/x', featureCount: 2, featuresDone: 1 }];
     extras.goals = [{ id: 'g', projectId: 'p1', status: 'active', origin: '', updatedAt: '2026-11-19T10:00:00Z', createdAt: new Date(Date.now() - 50 * DAY).toISOString(), targetDate: new Date(Date.now() + 5 * DAY).toISOString(), pilot: { phase: 'running' } }];
     // A crowd, so characters stand at the very top and the very bottom of the map; one finished, one needing you.
@@ -841,16 +845,19 @@ describe('WorldScene', () => {
     expect(banners.length).toBe(2);
     expect(characters.length).toBe(crowd.length);
     expect(scenery.length).toBeGreaterThanOrEqual(8);   // the big buildings are in the terrain itself, under everything
-    const lowestCharacter = Math.min(...characters.map(z));
-    const highestCharacter = Math.max(...characters.map(z));
-    expect(Math.max(...scenery.map(z)), 'something in the scenery is drawn over a character').toBeLessThan(lowestCharacter);
-    // Above a character at rest, one being hovered (index.css) and one being dragged.
+    const feet = (el: Element) => parseFloat((el as HTMLElement).style.top);
+    const standing = [...banners, ...[...document.querySelectorAll('[data-deadline], [data-pennant]')], ...characters];
+    const wrong: string[] = [];
+    for (const c of characters) for (const other of standing) {
+      if (other === c || Math.abs(feet(c) - feet(other)) < 0.15) continue;
+      if ((feet(c) > feet(other)) !== (z(c) > z(other))) wrong.push(`${(c as HTMLElement).dataset.site} and ${other.className.toString().slice(0, 30)}`);
+    }
+    expect(wrong).toEqual([]);
+    // What you point at or drag is above everything that stands.
     const css = readFileSync(resolve(PUBLIC, '../src/index.css'), 'utf8');
     const hover = Number(/\.world-member:hover[^{]*\{\s*z-index:\s*(\d+)/.exec(css)![1]);
-    for (const b of banners) expect(z(b), 'a character is drawn over a project banner').toBeGreaterThan(Math.max(highestCharacter, hover, FIGURE_DRAG_Z));
-    // Among themselves, characters still sort by where they stand: nearer the bottom, nearer the front.
-    const byY = characters.map((c) => ({ y: parseFloat((c as HTMLElement).style.top), z: z(c), bubble: c.querySelector('[data-finished-bubble]') !== null })).filter((c) => !c.bubble).sort((a, b) => a.y - b.y);
-    for (let i = 1; i < byY.length; i++) expect(byY[i].z).toBeGreaterThanOrEqual(byY[i - 1].z);
+    expect(hover).toBeGreaterThan(Math.max(...[...standing, ...scenery].map(z)));
+    expect(FIGURE_DRAG_Z).toBeGreaterThan(hover);
   });
 
   it('dragging is yours to keep: the spot you drop an agent on is where it works from then on — idle or not', () => {
@@ -873,6 +880,7 @@ describe('WorldScene', () => {
       const go = (status: 'working' | 'waiting' | 'idle') => { view.rerender(scene([agent({ id: 'mover', status })])); settle(); };
       const home = at();
       drag(500, 420);
+      settle();   // dropped off the road, it steps onto the nearest floor and stays there
       const mine = at();
       expect(mine).not.toEqual(home);
       // Through every status and back, twice: it never leaves the spot I put it on.
@@ -884,7 +892,7 @@ describe('WorldScene', () => {
         }
       }
       // The spot is still remembered — it was never thrown away.
-      expect(Object.keys(JSON.parse(localStorage.getItem('neoncore.world.spots.base') ?? '{}'))).toEqual(['m1:mover']);
+      expect(Object.keys(JSON.parse(localStorage.getItem(spotsKey(OUTPOST)) ?? '{}'))).toEqual(['m1:mover']);
       // Dragged WHILE idle: that is its spot too, and it works from there afterwards.
       go('idle');
       drag(700, 200);
@@ -901,9 +909,9 @@ describe('WorldScene', () => {
       settle();
       expect(at()).toEqual(home);
       view.unmount();
-      localStorage.setItem('neoncore.world.spots.base', JSON.stringify({ 'm1:mover': { x: 0.5, y: 0.5 } }));
+      localStorage.setItem(spotsKey(OUTPOST), JSON.stringify({ 'm1:mover': { x: 0.8, y: 0.85 } }));
       render(scene([agent({ id: 'mover', status: 'working' })]));
-      expect(at()).toEqual([pct(0.5), pct(0.5)]);
+      expect(at()).toEqual([pct(0.8), pct(0.85)]);
     } finally {
       rect.mockRestore(); w.mockRestore(); vi.useRealTimers(); localStorage.clear();
     }

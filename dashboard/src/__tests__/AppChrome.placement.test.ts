@@ -1,3 +1,5 @@
+import { DECK_VIEWS, STAND, deckProps } from '../world/bridge/Decks';
+import { DECK_ART } from '../world/bridge/art';
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -156,6 +158,15 @@ describe('dashboard chrome placement', () => {
     }
     // A 1000px-high window: he is about 760px tall there, and wide windows give him the room.
     expect(css).toMatch(/--figure-h: min\(calc\(100vh - 236px\)/);
+  });
+
+  it('every room says where on its floor the figure stands, and the panels keep at least four fifths of the window', () => {
+    // The owner, 24 Dec 2026: "a bit too squished right now", "the characters … should land properly in the background scene".
+    const css = readFileSync(resolve(HERE, '../index.css'), 'utf8');
+    const missing = DECK_VIEWS.filter((v) => deckProps(v).style && !STAND[v]).concat(DECK_VIEWS.filter((v) => DECK_ART.backdrops[v] && !STAND[v]));
+    expect(missing).toEqual([]);
+    expect(css).toMatch(/\.deck-post \{ position: fixed;[^}]*bottom: calc\(var\(--stand-floor\) \* var\(--room-h\)/);
+    for (const m of css.matchAll(/--post-w: clamp\(\d+px, ([\d.]+)vw/g)) expect(Number(m[1])).toBeLessThanOrEqual(17);
   });
 
   it('the project picker is above the working surface, in the same column', () => {

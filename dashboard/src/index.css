@@ -365,14 +365,29 @@ select.glass-input optgroup {
 .bridge .deck-work { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
 .bridge .deck-work .bridge-gauges { margin-top: 0; }
 .bridge .deck-post { display: flex; justify-content: center; }
+/* THE ROOM. The figure has a narrow column at the left edge, so the panels get the rest of the window.
+   His boots are on the floor of the picture: the picture is slid sideways until the spot he stands on
+   (Decks.tsx STAND) is under the middle of his column, and he is raised by that spot's height in it. */
 @media (min-width: 1024px) {
-  .bridge .deck-stage { --post-w: clamp(210px, 19vw, 400px); --figure-h: min(calc(100vh - 236px), calc(var(--post-w) * 2.75)); grid-template-columns: var(--post-w) minmax(0, 1fr); align-items: start; }
-  .bridge .deck-post { position: sticky; top: 84px; height: calc(100vh - 146px); align-items: flex-end; pointer-events: none; z-index: 1; }
-  .bridge .deck-post > * { pointer-events: auto; }
-  /* The engineer is a broad man with a long wrench: a head shorter than the captain, so both fit the column. */
-  .bridge .deck-post-wide { --figure-h: min(calc(100vh - 300px), calc(var(--post-w) * 2.1)); }
-  /* The reactor is as wide as it is tall: it fills the column's width. */
-  .bridge .deck-post-core { --figure-h: min(calc(100vh - 380px), calc(var(--post-w) * 1.15)); }
+  .bridge-room {
+    --post-w: clamp(170px, 14.4vw, 330px);
+    --room-h: max(100vh, 68vw);
+    --stand-at: calc(84px + var(--post-w) / 2);
+    padding: 20px 14px 20px 8px !important;
+    background-size: 100% 100%, auto var(--room-h);
+    background-position: 0 0, calc(var(--stand-at) - var(--stand-x) * var(--room-h) * 1.7872) bottom;
+    background-repeat: no-repeat;
+  }
+  .bridge .deck-stage { --figure-h: min(calc(100vh - 236px), calc(var(--post-w) * 2.95)); grid-template-columns: var(--post-w) minmax(0, 1fr); gap: 8px; align-items: start; }
+  .bridge .deck-work { grid-column: 2; }
+  .bridge .deck-post { position: fixed; width: var(--post-w); height: var(--figure-h); bottom: calc(var(--stand-floor) * var(--room-h) - var(--figure-h) * 0.01); align-items: flex-start; pointer-events: none; z-index: 1; }
+  /* The figure's cell is wider than his column: it never takes a click meant for the panel beside him. */
+  .bridge .deck-post .bridge-captain > :not([data-figure-height]):not(.core-heat) { pointer-events: auto; }
+  /* The two with something long in hand stand a little to the left, so it stays off the panel's controls. */
+  .bridge .deck-post [data-deck-state] > [data-reach] { transform: translateX(-16px); }
+  .bridge .deck-post .bridge-rate { max-width: calc(var(--post-w) - 24px); font-size: 14px; }
+  /* The reactor stands on its pedestal, its readings on the pedestal's front. */
+  .bridge .deck-post-core { --figure-h: min(calc(71vh - 120px), calc(var(--post-w) * 1.25)); }
 }
 
 /* THE ROADMAP'S ROUTE (world/roadmap/RouteView.tsx): the leg being flown runs towards its stop, the

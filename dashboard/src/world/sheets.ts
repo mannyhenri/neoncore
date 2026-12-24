@@ -79,3 +79,11 @@ export function assignCharacters(
   }
   return next;
 }
+
+/** Who has been given which character since the page opened: the map and the list show the same face for an agent. */
+const cast = new Map<string, string>();
+export function castCrew(keys: readonly string[]): Map<string, string> {
+  const now = assignCharacters(cast, keys, CHARACTERS);
+  for (const [key, character] of now) cast.set(key, character);
+  return now;
+}

@@ -28,7 +28,8 @@ import { execFile } from 'child_process';
 import db from '../db.js';
 import { AUTH_CURL_HEADER, getServerBaseUrl } from './server-url.js';
 import { dispatchRequest, type RequestSender } from './dispatch-request.js';
-import { chartOf, type ChartFeature } from './roadmap.js';
+import { chartOf, type ChartEpic, type ChartFeature } from './roadmap.js';
+import { readingOf, storedBaseline, BASELINE_EPICS } from './delivery-score.js';
 import { featureCostUsd } from './goal-cost.js';
 import { startBriefing, type Briefing } from './briefing.js';
 import { PROMISE_LABEL, PROMISE_ASK, PROMISE_RULE, MAX_PROMISE_CHARS, promiseRejection } from './promise.js';
@@ -89,9 +90,17 @@ export interface Objective {
   recommendations: Recommendation[];
   /** A shell command whose last printed number is the measure ('' = typed by hand). */
   measureCommand: string;
+  /** Where the number comes from: typed, the command, or the delivery score of its projects (syncDeliveryGoal). */
+  measureSource: MeasureSource;
   createdAt: string; updatedAt: string;
 }
-export interface CheckIn { id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command'; release: string; at: string }
+export const MEASURE_SOURCES = ['typed', 'command', 'delivery-score'] as const;
+export type MeasureSource = (typeof MEASURE_SOURCES)[number];
+export interface CheckIn {
+  id: string; objectiveId: string; value: number; note: string; source: 'typed' | 'command' | 'delivery-score'; release: string; at: string;
+  /** A check-in read from the delivery score: the names of the epics it was computed from, earliest accepted first. */
+  epics: string[];
+}
 
 export interface ObjectiveSheet {
   name: string; why: string; promise: string; measure: string; unit: string;
@@ -184,6 +193,11 @@ function fieldsFrom(input: Record<string, unknown>): Record<string, unknown> {
   if (input.owner !== undefined) f.owner = str(input.owner, 120);
   if (input.doc !== undefined) f.doc = str(input.doc, MAX_DOC_CHARS);
   if (input.measureCommand !== undefined) f.measure_command = str(input.measureCommand, 500);
+  if (input.measureSource !== undefined) {
+    const s = str(input.measureSource, 20);
+    if (!(MEASURE_SOURCES as readonly string[]).includes(s)) throw new ObjectiveError('the number is typed, read by a command, or read from the delivery score');
+    f.measure_source = s;
+  }
   if (input.status !== undefined) {
     const s = str(input.status, 20);
     if (!['active', 'reached', 'dropped'].includes(s)) throw new ObjectiveError('a goal is active, reached or dropped');
@@ -308,7 +322,7 @@ function progressPct(o: Objective): number | null {
 }
 
 /** The measure, read now. Reaching the target is only ever concluded here, from a number someone gave. */
-export function checkIn(objectiveId: string, input: { value?: unknown; note?: unknown; source?: unknown; at?: unknown }): Objective {
+export function checkIn(objectiveId: string, input: { value?: unknown; note?: unknown; source?: unknown; at?: unknown }, read?: { epics: string[]; ref: string }): Objective {
   const o = mustObjective(objectiveId);
   const value = num(input?.value);
   if (value === null) throw new ObjectiveError(`give the number ${o.measure ? `for "${o.measure}"` : 'the measure reads'} now`);
@@ -318,8 +332,10 @@ export function checkIn(objectiveId: string, input: { value?: unknown; note?: un
   const prev = all[all.length - 1]?.at;
   if (prev && at < prev) at = prev;
   const rel = lastRelease(o.id);
-  db.prepare('INSERT INTO objective_checkins (id, objective_id, value, note, source, release, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(randomUUID(), o.id, value, str(input?.note, 500), input?.source === 'command' ? 'command' : 'typed', rel && rel.at <= at ? rel.release : '', at);
+  // Only the delivery score's own read (syncDeliveryGoal) writes a 'delivery-score' check-in.
+  const source = read ? 'delivery-score' : input?.source === 'command' ? 'command' : 'typed';
+  db.prepare('INSERT INTO objective_checkins (id, objective_id, value, note, source, release, at, epics, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), o.id, value, str(input?.note, 500), source, rel && rel.at <= at ? rel.release : '', at, JSON.stringify(read?.epics ?? []), read?.ref ?? '');
   const status: ObjectiveStatus = o.status === 'dropped' ? 'dropped' : reached(o, value) ? 'reached' : 'active';
   saveObjective(o.id, { current_value: value, status });
   return mustObjective(o.id);
@@ -369,6 +385,98 @@ export async function measureAfterRelease(projectId: string, version: string): P
 }
 
 
+// ── the goal that reads its own number ────────────────────────────────────────
+//
+// A goal whose measure source is 'delivery-score' reads the delivery score of the projects that serve it
+// (lib/delivery-score.ts). When a project's baseline is fixed the goal starts at 100; each epic accepted
+// after it is checked in once: the median of the epics accepted in the 30 days ending on that acceptance,
+// as a whole percent of the baseline, naming those epics. With several projects the check-in is the
+// median of their percents. A reset of a baseline starts the goal over: start 100 again, the check-ins
+// before it kept and marked. Nothing here is guessed: no baseline, or "all sent back", writes nothing.
+
+export interface DeliveryGoalReading {
+  /** The names of the epics its start 100 came from, by project, in the order they were accepted. */
+  baselineEpics: string[];
+  /** '' when the number is read; else why not, in the delivery line's words. */
+  why: string;
+}
+const ofDay = (iso: string) => new Date(iso).toISOString().slice(0, 10);
+const medianOf = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
+/** Read the delivery score into one goal: its start, its check-ins, and what the page says about it. */
+export function syncDeliveryGoal(o: Objective): DeliveryGoalReading {
+  const reads = projectsOf(o.id).map((p) => {
+    const epics: ChartEpic[] = chartOf(p.id)?.epics ?? [];
+    return { projectId: p.id, name: p.name, epics, base: storedBaseline(p.id, epics) };
+  });
+  if (!reads.length) return { baselineEpics: [], why: 'no project serves this goal yet' };
+  const based = reads.filter((r) => r.base);
+  if (!based.length) {
+    const accepted = Math.max(...reads.map((r) => r.epics.filter((e) => e.score).length));
+    return { baselineEpics: [], why: `no baseline yet (${accepted} of ${BASELINE_EPICS})` };
+  }
+
+  // Started from these baselines. A project whose baseline was fixed again (a reset) starts the goal over.
+  const was = parse<Record<string, string>>(db.prepare('SELECT delivery_baselines FROM objectives WHERE id = ?').pluck().get(o.id), {});
+  const nowFixed = Object.fromEntries(based.map((r) => [r.projectId, r.base!.fixedAt]));
+  if (JSON.stringify(was) !== JSON.stringify(nowFixed)) {
+    const reset = based.find((r) => was[r.projectId] && was[r.projectId] !== r.base!.fixedAt);
+    db.transaction(() => {
+      if (reset) {
+        db.prepare(`UPDATE objective_checkins SET note = TRIM(note || ' · before the reset of ' || ?) WHERE objective_id = ? AND source = 'delivery-score' AND note NOT LIKE '%before the reset of%'`)
+          .run(ofDay(reset.base!.fixedAt), o.id);
+      }
+      db.prepare('UPDATE objectives SET start_value = 100, delivery_baselines = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(nowFixed), now(), o.id);
+    })();
+  }
+
+  // Every acceptance after a baseline's own epics, earliest first, checked in once.
+  const done = new Set((db.prepare(`SELECT ref FROM objective_checkins WHERE objective_id = ? AND ref <> ''`).pluck().all(o.id) as string[]));
+  const acceptances = based.flatMap((r) => {
+    const own = new Set(r.base!.epicIds);
+    const fixedBy = r.epics.filter((e) => own.has(e.id) && e.clock.acceptedAt).map((e) => e.clock.acceptedAt!).sort().pop() ?? '';
+    return r.epics.filter((e) => e.score && e.clock.acceptedAt && !own.has(e.id) && e.clock.acceptedAt > fixedBy)
+      .map((e) => ({ epicId: e.id, projectId: r.projectId, at: e.clock.acceptedAt! }));
+  }).sort((a, b) => a.at.localeCompare(b.at));
+
+  let why = '';
+  for (const a of acceptances) {
+    const readings = based.map((r) => ({ r, reading: readingOf(r.projectId, r.epics, { to: ofDay(a.at) }) }));
+    const own = readings.find((x) => x.r.projectId === a.projectId)!.reading;
+    why = own.median?.allSentBack ? 'all sent back' : '';
+    const counted = readings.filter((x) => x.reading.percent !== null);
+    const ref = `${a.epicId}@${a.at}`;
+    if (!counted.length || done.has(ref)) continue;
+    const epics = counted.flatMap((x) => x.reading.epics).sort((p, q) => p.acceptedAt.localeCompare(q.acceptedAt)).map((e) => e.name);
+    checkIn(o.id, { value: Math.round(medianOf(counted.map((x) => x.reading.percent!))), at: a.at }, { epics, ref });
+    done.add(ref);
+  }
+
+  const names = based.flatMap((r) => r.base!.epicIds.map((id) => r.epics.find((e) => e.id === id)?.name ?? '').filter(Boolean));
+  const waiting = reads.filter((r) => !r.base).map((r) => r.name);
+  if (!why && waiting.length) why = `${waiting.join(', ')}: no baseline yet, left out`;
+  return { baselineEpics: names, why };
+}
+/** Every goal that reads the delivery score, read now (the deck shows their number). */
+export function syncDeliveryGoals(): void {
+  for (const o of listObjectives()) {
+    if (o.measureSource !== 'delivery-score' || o.status === 'dropped') continue;
+    try { syncDeliveryGoal(o); } catch (err) { console.warn(`[objectives] reading the delivery score for "${o.name}":`, err instanceof Error ? err.message : err); }
+  }
+}
+
+/** Past the target date: the reading on that date (the last check-in on or before it) against the target. */
+function verdictOf(o: Objective, checkins: CheckIn[], today = new Date().toISOString().slice(0, 10)): string {
+  if (!o.targetDate || o.targetValue === null || today <= o.targetDate) return '';
+  const onTheDate = checkins.filter((c) => ofDay(c.at) <= o.targetDate).pop();
+  if (!onTheDate) return '';
+  return `${reached(o, onTheDate.value) ? 'reached' : 'not reached'}, ${fmt(onTheDate.value)} against ${fmt(o.targetValue)}`;
+}
+
 // ── the deck and the page ─────────────────────────────────────────────────────
 
 function dateOf(o: Objective, today = new Date().toISOString().slice(0, 10)): { targetDate: string; daysLeft: number | null; late: boolean } {
@@ -387,6 +495,7 @@ export interface DeckCard extends Objective {
 }
 /** Every goal, with its measure and whether it is moving. */
 export function objectiveDeck(): DeckCard[] {
+  syncDeliveryGoals();
   const needs = objectiveNeedsYou();
   return listObjectives().map((o) => {
     const checkins = checkinsOf(o.id);
@@ -422,15 +531,24 @@ export interface ObjectivePage {
   projects: PageProject[];
   totals: { features: number; planned: number; underWay: number; delivered: number; late: number; costUsd: number };
   date: { targetDate: string; daysLeft: number | null; late: boolean };
-  measure: { name: string; unit: string; start: number | null; target: number | null; now: number | null; progressPct: number | null; moving: Moving; checkins: CheckIn[] };
+  measure: {
+    name: string; unit: string; start: number | null; target: number | null; now: number | null; progressPct: number | null; moving: Moving; checkins: CheckIn[];
+    /** A goal reading the delivery score: the epics its start 100 came from, and why there is no number when there is none. null otherwise. */
+    reading: DeliveryGoalReading | null;
+    /** '' until the target date has passed; then the reading on that date against the target. */
+    verdict: string;
+  };
   reports: ScoutReport[];
   briefing: ObjectiveBriefing | null;
   needs: ObjectiveNeed[];
 }
 /** Everything done for a goal, in one place, read from the records. */
 export function objectivePage(id: string): ObjectivePage | null {
-  const o = getObjective(id);
-  if (!o) return null;
+  const first = getObjective(id);
+  if (!first) return null;
+  // The number is read before it is shown: the roadmaps first, then any acceptance not checked in yet.
+  const reading = first.measureSource === 'delivery-score' ? syncDeliveryGoal(first) : null;
+  const o = getObjective(id)!;
   const totals = { features: 0, planned: 0, underWay: 0, delivered: 0, late: 0, costUsd: 0 };
   const projects: PageProject[] = projectsOf(o.id).map((p) => {
     const serving = servingOf(p.id);
@@ -451,7 +569,10 @@ export function objectivePage(id: string): ObjectivePage | null {
   const checkins = checkinsOf(o.id);
   return {
     objective: o, projects, totals, date: dateOf(o),
-    measure: { name: o.measure, unit: o.unit, start: o.startValue, target: o.targetValue, now: o.currentValue, progressPct: progressPct(o), moving: movingOf(o, checkins), checkins },
+    measure: {
+      name: o.measure, unit: o.unit, start: o.startValue, target: o.targetValue, now: o.currentValue, progressPct: progressPct(o), moving: movingOf(o, checkins), checkins,
+      reading, verdict: verdictOf(o, checkins),
+    },
     reports: scoutsOf({ objectiveId: o.id }),
     briefing: latestObjectiveBriefing(o.id),
     needs: objectiveNeedsYou().filter((n) => n.objectiveId === o.id),

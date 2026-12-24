@@ -5,6 +5,7 @@ import { effectiveAgentStatus, statusBucket, STATUS_PRIORITY } from '../lib/agen
 import { useLiveWork } from '../hooks/useLiveWork';
 import { cartridgeProgress } from '../lib/cartridgeProgress';
 import { CartridgeCard } from './CartridgeCard';
+import { castCrew } from '../world/sheets';
 import { VirtualCartridgeCard } from './VirtualCartridgeCard';
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,9 @@ export function CartridgeGrid({
   // preference; `status` is liveness. Both must be clear for a card to be on screen — but a
   // dismissed agent may well still be 'working', which is why these are two separate checks.
   const dismissed = agents.filter((a) => a.dismissedAt);
+  // Each card wears the face its agent has on the map (world/sheets.ts).
+  const crewKeys = [...new Set(agents.filter((a) => !a.dismissedAt).map((a) => `${a.machine}:${a.repoName}`))].join('|');
+  const cast = useMemo(() => castCrew(crewKeys ? crewKeys.split('|') : []), [crewKeys]);
   let visible = agents.filter(
     (a) => agentStatuses.get(a.id) !== 'offline' && !a.dismissedAt,
   );
@@ -266,6 +270,7 @@ export function CartridgeGrid({
                 // different agent. Keying on agent.id would remount the whole card on that
                 // flip and wipe whatever the user was typing in CommandInput.
                 key={`${agent.machine}:${agent.repoName}`}
+                character={cast.get(`${agent.machine}:${agent.repoName}`)}
                 agent={agent}
                 siblingAgents={siblingIds.map((id) => agents.find((a) => a.id === id)!).filter(Boolean)}
                 allAgents={agents}

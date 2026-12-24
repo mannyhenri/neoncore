@@ -1,6 +1,7 @@
+import { onGround } from '../ground';
 import { describe, it, expect } from 'vitest';
 import { CHARACTERS, assignCharacters } from '../sheets';
-import { clampSpot, loadCustomSpots, saveCustomSpots } from '../customSpots';
+import { clampSpot, spotsKey, loadCustomSpots, saveCustomSpots } from '../customSpots';
 import { PLATES } from '../sites';
 
 /**
@@ -65,16 +66,17 @@ describe('moving an agent by hand', () => {
 
   it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: positions are remembered per plate, and bad stored data is ignored', ({ plate }) => {
     localStorage.clear();
-    expect(loadCustomSpots(plate.id).size).toBe(0);
-    saveCustomSpots(plate.id, new Map([['m:a', { x: 0.3, y: 0.5 }], ['m:b', { x: 5, y: 5, idle: true }]]));
-    const back = loadCustomSpots(plate.id);
-    expect(back.get('m:a')).toEqual({ x: 0.3, y: 0.5 });
+    const on = { x: plate.sites[0].x, y: plate.sites[0].y };
+    expect(loadCustomSpots(plate).size).toBe(0);
+    saveCustomSpots(plate, new Map<string, { x: number; y: number; idle?: boolean }>([['m:a', on], ['m:b', { x: 5, y: 5, idle: true }]]));
+    const back = loadCustomSpots(plate);
+    expect(back.get('m:a')).toEqual(on);
     // "Dropped while idle" survives a reload, with the position still clamped to the plate.
-    expect(back.get('m:b')).toEqual({ ...clampSpot({ x: 5, y: 5 }), idle: true });
-    expect(loadCustomSpots('some-other-plate').size).toBe(0);
-    localStorage.setItem(`neoncore.world.spots.${plate.id}`, '{not json');
-    expect(loadCustomSpots(plate.id).size).toBe(0);
-    saveCustomSpots(plate.id, new Map());
-    expect(loadCustomSpots(plate.id).size).toBe(0);
+    expect(back.get('m:b')).toEqual({ ...onGround(plate.id, clampSpot({ x: 5, y: 5 })), idle: true });
+    expect(loadCustomSpots(PLATES.find((p) => p.id !== plate.id)!).size).toBe(0);
+    localStorage.setItem(spotsKey(plate), '{not json');
+    expect(loadCustomSpots(plate).size).toBe(0);
+    saveCustomSpots(plate, new Map());
+    expect(loadCustomSpots(plate).size).toBe(0);
   });
 });

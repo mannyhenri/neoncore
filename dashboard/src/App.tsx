@@ -15,7 +15,7 @@ import { WorkflowPanel } from './components/WorkflowPanel';
 import { NotificationCenter } from './components/NotificationCenter';
 import { ProjectsProvider, ProjectPicker, ProjectsWorkspace } from './components/ProjectsPage';
 import { BridgeCaptain, BridgeGauges } from './world/bridge/Bridge';
-import { EngineerPost, FlowGauges, CorePost, TokenGauges, QuartermasterPost, TaskGauges, deckProps, isDeckView } from './world/bridge/Decks';
+import { EngineerPost, FlowGauges, CorePost, TokenGauges, QuartermasterPost, TaskGauges, RoomPost, deckProps, isDeckView, roomOf } from './world/bridge/Decks';
 import { isProjectsHash } from './lib/projectSelection';
 import { isGoalsHash } from './lib/goalsSelection';
 import { GoalsWorkspace } from './components/goals/GoalsWorkspace';
@@ -24,6 +24,7 @@ import { GuideModal } from './components/GuideModal';
 import { ServerPicker } from './components/ServerPicker';
 import { BurnRate } from './components/BurnRate';
 import { TokensPage } from './components/TokensPage';
+import { useSignal } from './world/bridge/signals';
 import { QaPage } from './components/qa/QaPage';
 import { TriagePage } from './components/triage/TriagePage';
 import { api } from './lib/api';
@@ -107,6 +108,7 @@ export default function App() {
   // SOUND (lib/sound): one cue per kind of thing that just happened, and the interface sounds.
   useSoundEvents({ agents, pendingPermissions, stuckAlerts: stuckAlertsArray, workflowNotifications, tasks });
   // What waits on you, from state — the bell's events can be missed (server lib/needs-you.ts).
+  const stageRoom = useSignal('stage');
   const { items: needsYou, dismiss: dismissNeedsYou } = useNeedsYou(workflowNotifications[0]?.id);
 
   const [typeFilter, setTypeFilter] = useState<AgentType | 'all'>('all');
@@ -293,8 +295,8 @@ export default function App() {
       <ProjectsProvider active={activeView === 'projects'} agents={agents} servers={servers}>
       <div
         id="work-area"
-        className={`${sceneOpen ? '' : 'p-4 md:p-6'} grid grid-cols-1 gap-6 items-start ${isDeckView(activeView) ? deckProps(activeView).className : ''}`}
-        style={isDeckView(activeView) ? deckProps(activeView).style : undefined}
+        className={`${sceneOpen ? '' : 'p-4 md:p-6'} grid grid-cols-1 gap-6 items-start ${isDeckView(activeView) ? deckProps(roomOf(activeView, stageRoom)).className : ''}`}
+        style={isDeckView(activeView) ? deckProps(roomOf(activeView, stageRoom)).style : undefined}
       >
         <main className="space-y-5 min-w-0">
           {activeView === 'goals' ? (
@@ -321,13 +323,22 @@ export default function App() {
             </div>
           ) : activeView === 'logs' ? (
             /* Logs: every session's events, background terminal output and NeonCore's own console (server lib/log-stream.ts). */
-            <div className="bridge-panel bridge-console h-full"><LogsPage /></div>
+            <div className="deck-stage">
+              <aside className="deck-post"><RoomPost room="logs" /></aside>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><LogsPage /></div></div>
+            </div>
           ) : activeView === 'qa' ? (
             /* QA, on the bridge with the rest: tests a web app with no hand-written scripts (components/qa, docs/plans/qa-section.md). */
-            <div className="bridge-panel bridge-console"><QaPage agents={agents} /></div>
+            <div className="deck-stage">
+              <aside className="deck-post"><RoomPost room="qa" urgent={needsYou.some((n) => n.kind === 'qa-failed')} /></aside>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><QaPage agents={agents} /></div></div>
+            </div>
           ) : activeView === 'triage' ? (
             /* Triage: every new Jira bug checked, reproduced, fixed as a PR for review (components/triage, docs/plans/bug-triage.md). */
-            <TriagePage agents={agents} />
+            <div className="deck-stage">
+              <aside className="deck-post"><RoomPost room="triage" /></aside>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><TriagePage agents={agents} /></div></div>
+            </div>
           ) : activeView === 'tasks' ? (
             /* The cargo bay: the quartermaster beside the same task queue. */
             <div className="deck-stage">
@@ -338,7 +349,7 @@ export default function App() {
             /* V3: the workflow templates and runs, on their own screen. */
             /* The engine deck: the engineer beside the same workflow panel. */
             <div className="deck-stage">
-              <aside className="deck-post deck-post-wide"><EngineerPost /></aside>
+              <aside className="deck-post"><EngineerPost /></aside>
               <div className="deck-work"><div className="bridge-panel bridge-console"><WorkflowPanel agents={agents} /></div><FlowGauges /></div>
             </div>
           ) : (() => {
