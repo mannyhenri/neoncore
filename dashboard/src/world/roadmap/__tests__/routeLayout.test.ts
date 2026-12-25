@@ -35,7 +35,7 @@ describe('the route\'s layout', () => {
   /** Every plan from 0 to 20 epics, for every stage the first undelivered epic can be in, in three box sizes. */
   const plans = Array.from({ length: 21 }, (_, n) => n).flatMap((n) => Array.from({ length: n + 1 }, (_, doneCount) => ({ n, doneCount })))
     .flatMap(({ n, doneCount }) => (doneCount < n ? (['late', 'under-way', 'blocked', 'planned'] as EpicStage[]) : (['planned'] as EpicStage[])).map((cur) => ({ n, doneCount, cur })));
-  const boxes = [{ w: 700, h: 300 }, { w: 1300, h: 380 }, { w: 2400, h: 520 }];
+  const boxes = [{ w: 700, h: 300 }, { w: 1300, h: ROUTE.height }, { w: 2400, h: 520 }];
 
   it(`holds for all ${plans.length * boxes.length} plans × boxes: every epic a stop, in order, on the canvas, labels clear of each other, one leg into each`, () => {
     for (const { n, doneCount, cur } of plans) for (const { w, h } of boxes) {
@@ -53,6 +53,11 @@ describe('the route\'s layout', () => {
         expect(s.x + ROUTE.label / 2, tag).toBeLessThanOrEqual(r.width - ROUTE.right * 0.5);
         expect(s.y - ROUTE.node / 2, tag).toBeGreaterThan(0);
         expect(s.y + ROUTE.node / 2, tag).toBeLessThan(h);
+        // …and so is its whole plate, at its tallest, with room to spare — on the canvas the route is drawn on.
+        if (h >= ROUTE.height) {
+          const reach = ROUTE.node / 2 + ROUTE.gap + ROUTE.plate;
+          expect(s.side === 'above' ? s.y - reach : h - s.y - reach, `${tag}: plate`).toBeGreaterThanOrEqual(16);
+        }
       }
       // Neighbours are on opposite sides; two labels on the SAME side are at least a label apart.
       r.stops.forEach((s, i) => {

@@ -68,7 +68,7 @@ import tasksRouter from './routes/tasks.js';
 import pushRouter from './routes/push.js';
 import machinesRouter from './routes/machines.js';
 import peersRouter from './routes/peers.js';
-import { fleetAuth, ensureFleetToken, getAuthMode, writeTokenFile, TOKEN_FILE } from './lib/auth.js';
+import { fleetAuth, ensureFleetToken, getAuthMode, writeTokenFile, keepTokenFile, TOKEN_FILE } from './lib/auth.js';
 import { findZombies } from './lib/zombie-reaper.js';
 import { findDeadInboxes, markUnreachable } from './lib/dead-inbox.js';
 import { startStuckDetector } from './stuck-detector.js';
@@ -501,6 +501,7 @@ server.listen(PORT, '0.0.0.0', () => {
   // launchd, not by this process, so an env var set for `npm start` never reaches them —
   // and without this every machine is a manual copy step that fails silently at 401.
   const published = writeTokenFile(token);
+  keepTokenFile(token);
   const lines = [
     'NeonCore Server',
     '',

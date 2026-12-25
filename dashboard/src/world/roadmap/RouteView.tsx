@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { RoadmapChart as Chart, RoadmapEpic, RoadmapFeature, RoadmapFeatureState } from '../../types';
-import { ROUTE, STAGE_COLOUR, STAGE_LABEL, currentStop, epicStage, routeLayout } from './routeLayout';
+import { ROUTE, STAGE_COLOUR, STAGE_LABEL, STAGE_SHORT, currentStop, epicStage, routeLayout } from './routeLayout';
 import { EpicCards } from './EpicCards';
 
 const LEG_STYLE = {
@@ -19,7 +19,7 @@ const LEG_STYLE = {
   flying: { stroke: '#3FB4FF', width: 3, dash: '10 8', opacity: 1 },
   ahead: { stroke: '#9FB2D2', width: 2, dash: '4 9', opacity: 0.5 },
 } as const;
-const CANVAS_H = 380;
+const CANVAS_H = ROUTE.height;
 const short = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const FEATURE_WORD: Record<RoadmapFeatureState, string> = { delivered: 'Delivered', 'under-way': 'Under way', planned: 'Planned', late: 'Late' };
 
@@ -139,21 +139,24 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
             const frac = e.progress.total > 0 ? e.progress.done / e.progress.total : 0;
             const R = ROUTE.node / 2 - 3;
             const glyph = iconOf(e, i);
-            const note = notesOf(e)[0];
+            // Delivered: the day it was. Otherwise what its date or the epics it waits on say.
+            const note = e.deliveredAt ? short(e.deliveredAt) : notesOf(e)[0]?.text.replace(/^Late · /, '') ?? '';
             const label = (
-              <span data-route-label className="block text-center rounded-[8px] bg-[rgba(5,9,20,0.72)] px-1.5 py-1" style={{ width: ROUTE.label }}>
-                <span className="block text-[10px] font-bold tracking-[0.14em] uppercase" style={{ color: c }}>Epic {i + 1} · {STAGE_LABEL[stage]}</span>
-                <span className="block text-[12px] font-semibold text-gray-100 leading-tight line-clamp-2">{e.name}</span>
-                <span className="block text-[11px] text-gray-400 tabular-nums truncate">{e.progress.done}/{e.progress.total}{note ? ` · ${note.text.replace(/^★ Commendation · /, '★ ').replace(/^Delivered .*$/, 'done')}` : ''}</span>
+              <span data-route-label className="block text-center rounded-[8px] bg-[rgba(5,9,20,0.78)] px-2 py-1 overflow-hidden" style={{ width: ROUTE.label, maxHeight: ROUTE.plate }}>
+                <span className="block text-[10px] leading-[14px] font-bold tracking-[0.1em] uppercase truncate" style={{ color: c }}>Epic {i + 1} · {STAGE_SHORT[stage]}</span>
+                {/* no `block` here: it would undo the clamp, and a long name would push the plate off the canvas */}
+                <span data-route-name className="text-[12px] leading-[15px] font-semibold text-gray-100 line-clamp-2">{e.name}</span>
+                <span className="block text-[11px] leading-[15px] text-gray-300 tabular-nums truncate">{e.progress.done}/{e.progress.total}{note ? ` · ${note}` : ''}</span>
               </span>
             );
             return (
               <button key={e.id} data-route-stop={e.id} data-stage={stage} data-current={i === at || undefined} data-selected={on || undefined} aria-pressed={on}
                 aria-label={`Epic ${i + 1}, ${e.name}: ${STAGE_LABEL[stage].toLowerCase()}, ${e.progress.done} of ${e.progress.total} features delivered${chart.goal && e.serves === false ? ', no goal' : chart.goal && e.serves ? `, serves the goal ${chart.goal.name}` : ''}`}
+                title={e.name}
                 onClick={() => pick(e.id)}
                 className="absolute -translate-x-1/2 flex flex-col items-center outline-none group"
                 style={s.side === 'above' ? { left: s.x, bottom: CANVAS_H - s.y - ROUTE.node / 2 } : { left: s.x, top: s.y - ROUTE.node / 2 }}>
-                {s.side === 'above' && <span className="mb-1.5">{label}</span>}
+                {s.side === 'above' && <span style={{ marginBottom: ROUTE.gap }}>{label}</span>}
                 <span className={`relative block rounded-full transition-transform group-hover:scale-105 group-focus-visible:scale-105 ${stage === 'under-way' ? 'route-pulse' : ''}`}
                   style={{ width: ROUTE.node, height: ROUTE.node, background: 'radial-gradient(circle at 35% 30%, #1B2B4D, #070D1C 70%)', boxShadow: `0 0 ${on ? 22 : stage === 'planned' ? 0 : 12}px ${c}${on ? '' : '99'}, inset 0 0 0 ${on ? 3 : 2}px ${on ? '#FFFFFF' : `${c}66`}` }}>
                   {/* the ring fills as the epic's features are delivered */}
@@ -166,7 +169,7 @@ export function RouteView({ chart, busy, selectedFeature, iconOf, notesOf, node,
                   {stage === 'commended' && <span aria-hidden="true" className="absolute -right-1 -top-1.5 text-[16px] text-[#F5C542] drop-shadow-[0_0_6px_rgba(245,197,66,0.9)]">★</span>}
                   {stage === 'late' && <span aria-hidden="true" className="absolute -right-1 -top-1.5 text-[14px] text-[#FF8A3D]">⚠</span>}
                 </span>
-                {s.side === 'below' && <span className="mt-1.5">{label}</span>}
+                {s.side === 'below' && <span style={{ marginTop: ROUTE.gap }}>{label}</span>}
               </button>
             );
           })}

@@ -53,6 +53,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the roadmap\'s route view', () => {
+  it('every stop\'s plate has a fixed most: one line of stage, two of name, one of progress — a long name is cut, not grown', async () => {
+    await mount();
+    const plates = all('[data-route-stop] [data-route-label]');
+    expect(plates).toHaveLength(EPICS.length);
+    for (const p of plates) {
+      expect(p.style.maxHeight).toBe('68px');
+      const [stage, name, meta] = [...p.children] as HTMLElement[];
+      expect(name.classList.contains('line-clamp-2') && !name.classList.contains('block'), 'a clamp with `block` clamps nothing').toBe(true);
+      for (const line of [stage, meta]) expect(line.classList.contains('truncate')).toBe(true);
+    }
+    expect(plates.map((p) => p.textContent)).toEqual(['Epic 1 · On timeSetup2/2 · Nov 18', 'Epic 2 · DeliveredTransport1/1 · Nov 19', expect.stringContaining('1/3 · Due Dec 24'), expect.any(String), expect.stringContaining('Waits on Epic 3'), 'Epic 6 · PlannedPolish0/0']);
+  });
+
   it('the roadmap opens on the route: every epic a stop, in plan order, in its stage — and the ship, the legs and the destination', async () => {
     await mount();
     expect(q('[data-route-view]')).not.toBeNull();

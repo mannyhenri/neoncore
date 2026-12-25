@@ -88,6 +88,11 @@ export const TOKEN_FILE = path.join(os.homedir(), '.neoncore', 'token');
  */
 export function writeTokenFile(token: string): boolean {
   if (!token) return false;
+  // A PREVIEW for testers (lib/tester/previews.ts: NEONCORE_PREVIEW=1) is a copy of an app — when that
+  // app is NeonCore itself it is a whole server with a token of its own. It shares this machine's home,
+  // and writing ~/.neoncore/token replaced the live server's token under every agent: all of them were
+  // refused (401) until it was put back. A preview never publishes one.
+  if (process.env.NEONCORE_PREVIEW === '1') return false;
   try {
     fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
     fs.writeFileSync(TOKEN_FILE, `${token}\n`, { mode: 0o600 });
@@ -263,4 +268,20 @@ export function fleetAuth() {
 
     return next();
   };
+}
+
+/**
+ * Keep ~/.neoncore/token holding THIS server's token. Anything else that writes it (a copy of NeonCore
+ * started from an older checkout, a second server) would lock every local agent out; once a minute the
+ * live server puts its own back. Never in a preview, never in tests.
+ */
+export function keepTokenFile(token: string, everyMs = 60_000): void {
+  if (!token || process.env.NEONCORE_PREVIEW === '1' || process.env.NODE_ENV === 'test') return;
+  const t = setInterval(() => {
+    let onDisk = '';
+    try { onDisk = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch { /* missing: written below */ }
+    if (onDisk === token) return;
+    if (writeTokenFile(token)) console.warn(`[auth] ${TOKEN_FILE} did not hold this server's token — put it back`);
+  }, everyMs);
+  t.unref?.();
 }

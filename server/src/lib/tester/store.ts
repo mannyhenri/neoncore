@@ -131,6 +131,12 @@ function qaStartOf(projectId: string): { command: string; dir: string; path: str
 /** Turn testing on for a project (idempotent): a key, and the QA target's origins as a start. */
 export function enableTesting(projectId: string): TesterProject {
   if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) throw new TesterError('project not found', 404);
+  // Epics finished while the project sent nothing to testers were recorded as delivered with that note
+  // (epic-delivery.ts): turning testing on sends them now, like any finished epic — a tester can then
+  // test them and sign them off. Nothing a tester already has is sent again.
+  try {
+    db.prepare(`DELETE FROM tester_epic_deliveries WHERE project_id = ? AND status = 'delivered' AND note = 'the project sends nothing to testers'`).run(projectId);
+  } catch { /* no epic was ever held */ }
   const have = getTesterProject(projectId);
   if (have && !have.revokedAt) return have;
   const t = nowIso();

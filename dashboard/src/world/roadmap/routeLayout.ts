@@ -10,6 +10,8 @@ export type EpicStage = 'commended' | 'delivered' | 'late' | 'under-way' | 'bloc
 export const STAGE_LABEL: Record<EpicStage, string> = {
   commended: 'Delivered on time', delivered: 'Delivered', late: 'Late', 'under-way': 'Under way', blocked: 'Waiting', planned: 'Planned',
 };
+/** The same, as short as a stop's plate needs it: one line beside "Epic 12". */
+export const STAGE_SHORT: Record<EpicStage, string> = { ...STAGE_LABEL, commended: 'On time' };
 export const STAGE_COLOUR: Record<EpicStage, string> = {
   commended: '#F5C542', delivered: '#34D36B', late: '#FF8A3D', 'under-way': '#3FB4FF', blocked: '#E8B84A', planned: '#9FB2D2',
 };
@@ -42,7 +44,11 @@ export interface RouteLayout {
   ship: RoutePoint;
 }
 
-export const ROUTE = { left: 96, right: 210, minStep: 112, node: 68, label: 124 } as const;
+/**
+ * Sizes in pixels. `height` is the canvas RouteView draws on. A stop's plate is `label` wide and never taller than
+ * `plate` (stage, a name of two lines, progress), `gap` from its node: the canvas has room for all of it, above and below.
+ */
+export const ROUTE = { left: 96, right: 210, minStep: 112, node: 68, label: 172, plate: 68, gap: 6, height: 440 } as const;
 
 /**
  * Lay the route out in a box at least `width` wide: the stops evenly spaced, alternately above and
