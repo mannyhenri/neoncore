@@ -138,8 +138,9 @@ test('every seeded template that gets the check: it audits work steps, never a c
       }
     }
   }
-  // 7 since Epic: Confer Across Repos was merged into Confer (which still gets the check).
-  assert.ok(gated >= 7, `only ${gated} templates got the check — the set is too small to mean anything`);
+  // 7 since Epic: Confer Across Repos was merged into Confer (which still gets the check); 2 since
+  // the epic loops and CE Phase 5 and 6 were retired (Workflows that fit the map, TEMPLATE_ANSWERS).
+  assert.ok(gated >= 2, `only ${gated} templates got the check — the set is too small to mean anything`);
   assert.deepEqual(wrong, []);
 });
 
@@ -154,7 +155,7 @@ test('content templates are launched without the check; every template that chan
     db.prepare("UPDATE workflows SET status = 'cancelled' WHERE id = ?").run(res.json.workflow.id);
     assert.ok(!stepsOf(res.json.workflow.id).some((s) => s.name === 'Work Standard Check'), `${name} was launched with the check`);
   }
-  for (const name of ['Epic: Task by Task', 'CE: Phase 4 — Review', 'CE: Phase 5 — QA', 'Confer']) {
+  for (const name of ['CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'Confer']) {
     const tpl = db.prepare('SELECT standard_gate FROM workflows WHERE name = ? AND template_id IS NULL').get(name) as { standard_gate: string };
     assert.equal(tpl.standard_gate, 'auto', `${name} lost its check`);
   }

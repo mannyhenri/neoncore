@@ -213,6 +213,9 @@ export function useAgents(onVirtualCartridgeUpdated?: (vc: VirtualCartridge) => 
     onAgentRegistered: (agent, origin) => patchAgent(origin, agent, 'upsert'),
     onAgentUpdated: (agent, origin) => patchAgent(origin, agent, 'update'),
     onAgentSessionsUpdated: ({ agentId, sessions }, origin) => {
+      // A terminal opened or closed: its own agent (a seat) comes or goes with the next list.
+      const server = serversRef.current.find((s) => s.url === origin);
+      if (server) refreshServer(server);
       setAgentsByServer((prev) => {
         const list = prev[origin] ?? [];
         if (!list.some((a) => a.id === agentId)) return prev;

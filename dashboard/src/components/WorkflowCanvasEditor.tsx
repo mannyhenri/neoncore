@@ -1,4 +1,5 @@
 import { SELECTABLE_ENGINES, ENGINE_NAME } from '@neoncore/client';
+import { agentLabel as terminalLabel } from '../lib/terminalAgents';
 import {
   useState,
   useEffect,
@@ -708,8 +709,8 @@ function CanvasInner({ workflowId, agents, onClose, onSaved }: Props) {
     [onlineAgents, agentHost],
   );
   const agentLabel = useCallback(
-    (a: { repoName?: string; name: string; agentType?: string; machine?: string }, withType = true) => {
-      const base = `${a.repoName || a.name}${withType && a.agentType ? ` \u00b7 ${a.agentType}` : ''}`;
+    (a: { repoName?: string; name: string; agentType?: string; machine?: string; parentAgentId?: string; seatLabel?: string }, withType = true) => {
+      const base = `${terminalLabel(a)}${withType && a.agentType ? ` \u00b7 ${a.agentType}` : ''}`;
       const host = agentHost(a);
       return multiMachine && host ? `${base} \u00b7 ${host}` : base;
     },

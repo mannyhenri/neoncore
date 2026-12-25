@@ -117,6 +117,21 @@ export function plannerCandidates(agents: Agent[], preferRepos: string[] = []): 
       || String(y.lastSeen ?? '').localeCompare(String(x.lastSeen ?? '')));
 }
 
+/**
+ * ONLY THE PROJECT'S OWN CARTRIDGES (server: lib/project-agents.ts refuses any other). An agent is
+ * the project's when its repo is one of `repos`, or a NeonCore worktree of one (`<repo>-feature-…`).
+ * With no repos known, nothing is offered: the server would refuse every choice.
+ */
+export function projectCandidates(agents: Agent[], repos: readonly string[]): Agent[] {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const mine = repos.map(norm).filter(Boolean);
+  const own = (a: Agent) => {
+    const r = norm(a.repoPath || '');
+    return !!r && mine.some((m) => r === m || r.startsWith(`${m}-feature-`));
+  };
+  return plannerCandidates(agents.filter(own), [...repos]);
+}
+
 /** The engine a repo should default to: a live one first, Claude among equals. */
 export function defaultEngine(repo: PilotCandidateRepo): string {
   const live = repo.engines.filter((e) => e.status !== 'offline');

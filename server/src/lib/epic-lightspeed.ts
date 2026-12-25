@@ -19,6 +19,7 @@
  *
  * The pilots are the normal ones, so the records rewards and ranks are counted from are the usual.
  */
+import { assertAgentServesProject, agentServesProject } from './project-agents.js';
 import db from '../db.js';
 import { chartOf, RoadmapError } from './roadmap.js';
 import { intakeForFeature, epicBriefDocument } from './epic-run.js';
@@ -226,6 +227,11 @@ export function advanceLightspeed(epicId: string): string | null {
   const e = epicRow(epicId);
   const ls = lightspeedOf(epicId);
   if (!e || !e.running || !ls) return null;
+  // Its planner must still be one of the project's own (lib/project-agents.ts) — no exceptions.
+  if (cartridgeExists(e.run_agent) && !agentServesProject(e.run_agent, e.project_id)) {
+    note(epicId, "Stopped: the planner cartridge is not one of this project's — start Lightspeed again with one of its own", false);
+    return null;
+  }
 
   const wait = criteriaWait(epicId, ls.importId);
   if (wait) { note(epicId, wait.text, wait.stop ? false : undefined); return null; }
@@ -265,6 +271,8 @@ export function startLightspeed(epicId: string, agentId: string, send: RequestSe
   if (!e) throw new RoadmapError('epic not found', 404);
   if (!agentId) throw new RoadmapError('pick the cartridge that plans each feature');
   if (!cartridgeExists(agentId)) throw new RoadmapError('that cartridge no longer exists');
+  // Only the project's own cartridges run it — no exceptions (lib/project-agents.ts).
+  assertAgentServesProject(agentId, e.project_id);
   const count = (db.prepare('SELECT COUNT(*) AS n FROM goals WHERE epic_id = ?').get(epicId) as { n: number }).n;
   if (!count) throw new RoadmapError('this epic has no features yet — break it into features first');
 

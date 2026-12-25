@@ -82,7 +82,7 @@ export function useCardSpread(root: RefObject<HTMLElement | null>) {
       if (el.querySelector('.world-member:hover, .world-member:focus-within')) return;
       const s = el.getBoundingClientRect();
       const boxes = (what: string) => [...el.querySelectorAll(what)].map((x) => { const b = x.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
-      const around: Around = { stage: { x: s.left, y: s.top, w: s.width, h: s.height }, hud: boxes('[data-scene-hud] > *, [data-world-nav], [data-feature-hud]'), signs: boxes('[data-sign-board]') };
+      const around: Around = { stage: { x: s.left, y: s.top, w: s.width, h: s.height }, hud: boxes('[data-scene-hud] > *, [data-world-nav], [data-feature-hud]'), signs: boxes('[data-sign-board], [data-zone-rewards]') };
       for (const [id, shift] of spreadCards(cards, figures, around)) set(els.get(id)!, shift);
     };
     const t = setInterval(pass, EVERY_MS);

@@ -78,7 +78,7 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
 
   return (
     <section data-epic-cards className="mt-3">
-      {chart.listRun && <div className="mb-2.5"><ListRunSwitch projectId={chart.project.id} run={chart.listRun} onChanged={onQaChanged} /></div>}
+      {chart.listRun && <div className="mb-2.5"><ListRunSwitch projectId={chart.project.id} run={chart.listRun} projectRepos={chart.projectRepos} onChanged={onQaChanged} /></div>}
       <div className="flex items-center justify-between gap-3 mb-2.5">
         <p data-epic-cards-summary className="font-display text-[12px] font-bold tracking-[0.16em] uppercase text-gray-400">
           The route · {chart.epics.length} {chart.epics.length === 1 ? 'epic' : 'epics'} · {done} of {total} features done
@@ -181,7 +181,7 @@ export function EpicCards({ chart, stages, selected, onSelect, selectedFeature, 
                     </div>
                   </div>
                 </div>
-                <div className="mt-3" onClick={(ev) => ev.stopPropagation()}><EpicRunControls epic={e} onChanged={onQaChanged} listRunning={!!chart.listRun?.running} /></div>
+                <div className="mt-3" onClick={(ev) => ev.stopPropagation()}><EpicRunControls epic={e} onChanged={onQaChanged} listRunning={!!chart.listRun?.running} projectRepos={chart.projectRepos ?? []} /></div>
                 <div className="mt-3 flex items-center justify-end gap-1.5 flex-wrap" onClick={(ev) => ev.stopPropagation()}>
                   {e.nextUp && <button data-epic-start={e.id} onClick={() => onStart(e.nextUp!)} className="mr-auto h-9 px-3 rounded-[9px] text-[12px] font-semibold text-neon-200 hover:text-white">Start next ▸</button>}
                   <button data-epic-left aria-label={`Move ${e.name} earlier`} disabled={busy || i === 0} onClick={() => move(i, -1)} className="w-10 h-9 rounded-[9px] border border-white/[0.14] text-gray-200 disabled:opacity-30">←</button>

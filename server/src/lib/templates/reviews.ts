@@ -1,74 +1,8 @@
-/** Standard workflow templates: Product Strategy, Architecture Review, Super QA, Bug Investigation. Seeded on every boot by ./index.ts. */
+/** Standard workflow templates: Architecture Review, Super QA, Bug Investigation. Seeded on every boot by ./index.ts. */
 import { randomUUID } from 'crypto';
 import type { SeedKit } from './kit.js';
 
 export function seedReviews({ now, stableId, insertWorkflow, step, cc, gate }: SeedKit): void {
-  // ── 10. Product Strategy Session ─────────────────────────────────────────
-  {
-    const wfId = stableId('Product Strategy Session');
-    const s1 = randomUUID(), s2 = randomUUID(), s4 = randomUUID(), s5 = randomUUID(), s6 = randomUUID(), s7 = randomUUID(), s8 = randomUUID(), s9 = randomUUID();
-    insertWorkflow.run(wfId, 'Product Strategy Session',
-      'Set the workflow description to the product/feature being reviewed. Premise challenge → alternatives → dual-voice analysis (CEO vs PM) → 10-dimension scorecard → action plan with a 3-year picture → capture learnings.', now);
-
-    // Each question is asked ONCE: "why now" and the riskiest assumption in Context & Premise,
-    // the smallest version in Alternatives. "Dream State" re-asked all three and is folded into
-    // the Action Plan's 3-year picture.
-    step(wfId, s1, 'Context & Premise',
-      'Understand what is being built and challenge the core premise. Surface hidden assumptions before the team gets attached.',
-      300, 80, 'claude-code',
-      {
-        ...cc('researcher'), workflowContext: true,
-        prompt: 'The product or feature to review is described above. Understand it, then challenge its premise.\n\n**1 — UNDERSTAND.** Read the description (and the local codebase, if relevant). Identify what is being built or changed, who the target user is and what problem they have, and what success looks like to them.\n\n**2 — CHALLENGE.**\n1. Why does this need solving NOW? What changes if we wait 6 months?\n2. Is the proposed solution the most direct path to the user\'s underlying need, or a proxy?\n3. Which assumptions about user behavior are baked in? Are they validated?\n4. What is the riskiest assumption — the one that would invalidate the whole approach?\n5. Could something 10x simpler that already exists solve it?\n\n**OUTPUT**\n```\n## Subject\n[1-2 sentences: what this is]\n\n## Core Premise\n[The fundamental bet]\n\n## Premise Challenges\n| Assumption | Why It Could Be Wrong | Risk Level |\n|------------|----------------------|------------|\n[3-5 rows]\n\n## Riskiest Assumption\n[The one that, if wrong, kills the idea — and why]\n```',
-      }, []);
-
-    step(wfId, s2, 'Alternatives Analysis',
-      'Explore all competing approaches — including doing nothing, buying vs building, and radically different framings.',
-      300, 255, 'claude-code',
-      {
-        ...cc('architect'),
-        prompt: 'Using the context and premise above, map the solution space with genuinely different approaches, not variations of one idea:\n\n1. **Do Nothing** — can users work around it? What does inaction cost?\n2. **Buy / Integrate** — does an existing product, library or API solve 80% of it? At what cost, and what do we lose?\n3. **Narrow Scope** — the smallest possible version that still delivers meaningful value. What are we overbuilding?\n4. **Reframe** — ask "what is the user\'s deeper need?" instead of "how do we build X?". What different solution appears?\n5. **The Original Proposal** — with the same rigor as the others.\n\n**OUTPUT**\n```\n## Solution Alternatives\n\n| Alternative | Core Idea | Biggest Advantage | Biggest Risk | Effort |\n|-------------|-----------|-------------------|--------------|--------|\n[one row per alternative]\n\n## Head-to-Head\n[The 2 most interesting alternatives and their key trade-off, in 2-3 sentences]\n\n## Recommendation\n[Which looks strongest and why — be direct]\n```',
-      }, [s1]);
-
-    step(wfId, s4, 'Dual Voice Analysis',
-      'CEO lens vs PM lens — two distinct perspectives debate the product in a structured dialogue.',
-      300, 430, 'claude-code',
-      {
-        ...cc('planner'),
-        prompt: 'Run a debate between two opinionated voices on the recommended approach. Premise, risk and scope are settled above — do not re-argue them.\n\n**CEO** — business model, market size, competitive moat, defensibility, burn, investor narrative.\n**PM** — pain intensity, behavior change required, retention loops, what users asked for vs need, shipping velocity.\n\nEach voice responds to the other.\n\n**Topics:**\n1. What does success look like in 6 months?\n2. Where should the moat come from — and is it real?\n\n**OUTPUT**\n```\n## Dual Voice Analysis\n\n### 1. [topic]\n**CEO:** [position]\n**PM:** [pushback]\n**CEO:** [rebuttal]\n**PM:** [synthesis or escalation]\n\n[repeat per topic]\n\n### Resolution\n[Where they agree, where they still disagree, and the open question only data can answer.]\n```',
-      }, [s2]);
-
-    step(wfId, s5, 'Strategy Review',
-      '10-dimension scorecard: market fit, technical feasibility, UX, competition, risk, timing, monetization, team, metrics, and moat.',
-      300, 605, 'claude-code',
-      {
-        ...cc('reviewer'),
-        prompt: 'Score the product strategy on 10 dimensions in ONE table, using the analysis above. Be direct — weaknesses as clearly as strengths.\n\nDimensions: Market Fit, Technical Feasibility, User Experience, Competitive Position, Risk Profile, Timing, Monetization, Team Readiness, Success Metrics, Moat & Defensibility.\n\n```\n## Product Strategy Review: [Name]\n\n| Dimension | Score (1-10) | Assessment (1-2 sentences) | Key action |\n|-----------|--------------|----------------------------|------------|\n[one row per dimension]\n\n## Overall Score: [average]/10\n## Verdict: [GO / GO WITH CHANGES / NO-GO]\n## Top 3 Priorities Before Moving Forward:\n1. [Highest-leverage action]\n2. [Second priority]\n3. [Third priority]\n```',
-      }, [s4]);
-
-    step(wfId, s6, 'Action Plan',
-      'Concrete next steps with clear owners, deadlines, and success criteria. Requires human review before accepting.',
-      300, 780, 'claude-code',
-      {
-        ...cc('planner'),
-        prompt: 'Compile an opinionated action plan from the analysis above. Pick the best path and commit to it.\n\n```\n## Action Plan: [Name]\n\n### Strategic Decision\n[GO / NO-GO / CHANGE, and one paragraph on why]\n\n### 3-Year Picture\n[If this succeeds: the user\'s day and the product, in present tense, 3-5 sentences]\n\n### Immediate Actions (next 2 weeks)\n| Priority | Action | Owner | Done When |\n|----------|--------|-------|----------|\n\n### Phase 1 (first 6 weeks)\n| Week | Milestone | Success Criteria |\n|------|-----------|------------------|\n\n### Key Decisions Still Open\n| Decision | Who Decides | Deadline | Impact If Wrong |\n|----------|-------------|----------|-----------------|\n\n### What We Are NOT Building\n[Out of scope]\n\n### North Star Metric\n[The one number that says in 6 months whether this worked]\n```',
-      }, [s5], false);
-
-    step(wfId, s7, 'Capture Learnings',
-      'Save the key strategy insights to project learnings for future workflow context.',
-      300, 955, 'connector',
-      { connectorType: 'capture-learnings', includeDepOutput: true }, [s6]);
-
-    step(wfId, s8, 'Save to Project',
-      'Write the full strategy session output as a Markdown file in the linked project repo.',
-      300, 1130, 'connector',
-      { connectorType: 'save-to-project' }, [s7]);
-
-    step(wfId, s9, 'Notify',
-      'System notification: Product Strategy Session complete.',
-      300, 1305, 'connector',
-      { connectorType: 'system-notify', title: 'Product Strategy Session — Done', message: '{{workflowName}} complete. Review the action plan in NeonCore.' }, [s8]);
-  }
-
   // ── 11. Engineering Architecture Review ──────────────────────────────────
   {
     const wfId = stableId('Engineering Architecture Review');

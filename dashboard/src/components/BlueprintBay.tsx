@@ -6,6 +6,7 @@
  *   Approve       → it goes to the build agents with the feature's files; QA puts the built page beside it
  *   Build without → the feature does not wait (a small feature never does)
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import type { Agent, MockupComparison, MockupSummary } from '../types';
@@ -103,7 +104,7 @@ export function BlueprintBay({ goalId, agents, projectRepos = [] }: { goalId: st
           <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Cartridge that draws the blueprint"
             className="glass-input rounded-[10px] px-2 py-1.5 text-[13px] text-gray-300 max-w-[240px]">
             {candidates.length === 0 && <option value="">No cartridge online</option>}
-            {candidates.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}</option>)}
+            {candidates.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}</option>)}
           </select>
         )}
         {(!m || m.status === 'failed' || m.status === 'skipped') && (

@@ -27,7 +27,7 @@ import { PLATE, THEME, MAPS, MAP_KEY, resolveMap, word } from './theme';
 import type { WorldMap } from './theme';
 import { MapSwitch, isOpen } from './MapSwitch';
 import type { MapProgress } from '../types';
-import { planZones, planCamps, planAnnexes, planSectors, sectorByRepo, buildingFor, POD_PREFIX, zoneFor, placeByZone, normRepo, OPEN_POOL } from './zones';
+import { repoOwners, planZones, planCamps, planAnnexes, planSectors, sectorByRepo, buildingFor, POD_PREFIX, zoneFor, placeByZone, normRepo, OPEN_POOL } from './zones';
 import { pipelineSignal, benchSeats, featuresToDo, freightFor, freightTitle, nextWorkSwitch, settledDeliveries, workCycleAt } from './props';
 import type { PoolSlots } from './zones';
 import { padsFor, padOf } from './fleet';
@@ -45,8 +45,10 @@ import { useRewards, useNewMaps } from './useRewards';
 import { NewMapPanel } from './NewMapPanel';
 import { RewardMedal } from '../components/rewards/RewardMedal';
 import { topTier } from '../components/rewards/ProjectRewards';
+import type { RewardFamily } from '../types';
 import { Avatar } from './Avatar';
-import { animationFor } from './anim';
+import { animationFor, waving, untilNextWave, WORK_LOOK } from './anim';
+import { messageHandoffs, runHandoffs, runningIn, dueErrands, ERRAND_TALK_MS, type Handoff } from './errands';
 import { castCrew } from './sheets';
 import { onGround, routeBetween } from './ground';
 import { clampSpot, loadCustomSpots, saveCustomSpots, spotHolds, spotStranded } from './customSpots';
@@ -64,6 +66,9 @@ import type { AmbientStrip as AmbientArt } from './ambient.generated';
 // without its own is simply still.
 const MOVING_PROPS: typeof AMBIENT_PROPS = THEME === 'scifi' ? AMBIENT_PROPS : {};
 import { PLATES } from './sites';
+import { FLIGHT_MS, flightAt } from './flight';
+import type { ClipName, FlightPhase } from './flight';
+import { FLIGHT_SHEETS } from './shuttle.generated';
 import { useCardSpread } from './cards';
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, scaleFor, clampCamera, homeCamera, zoomAt, panBy } from './camera';
 import type { Camera } from './camera';
@@ -116,6 +121,10 @@ const WALK_CELLS_PER_SECOND = 0.89;
 const WALK_MAX_SECONDS = 30;
 /** How long a figure wipes its brow after a finished task before it stands idle or waves, in milliseconds. */
 const FINISH_MS = 2000;
+/** How long a project's agents cheer a delivered feature: one turn of the filmed cheer, in milliseconds. */
+const CHEER_MS = 4000;
+/** An agent keeps at one kind of work at least this long, so it does not jump up and down with every tool call. */
+const WORK_LOOK_MS = 6000;
 /** A signpost's height, in figure heights. */
 const SIGN_HEIGHT = 1.32;
 const SIGN_ART = SIGNPOST[THEME] ?? SIGNPOST.scifi;
@@ -124,9 +133,15 @@ const SIGN_ART = SIGNPOST[THEME] ?? SIGNPOST.scifi;
  * hang: the mast stands left of the spot and the board hangs over it. center: the post IS the spot.
  */
 const SIGN_ROW = {
-  hang: { mast: -0.03, marker: -0.008, gauge: 0.01, pennant: 0.026 },
+  hang: { mast: -0.03, marker: -0.012, gauge: 0.003, pennant: 0.018 },
   center: { mast: 0, marker: -0.026, gauge: 0.024, pennant: 0.04 },
 } as const;
+/** How many medals a project's sign carries before it says "+n". */
+const MEDALS_ON_SIGN = 6;
+/** How wide the statue, a cart and a crate are, as fractions of the plate. Where they stand is checked with these (sites.test.ts). */
+export const STATUE_W = 0.0268;
+export const CART_W = 0.0312;
+const CRATE_W = 0.022;
 /** Above this many figures the panels shrink to a name; the rest shows on hover, selection or alert. */
 const COMPACT_ABOVE = 8;
 /**
@@ -285,7 +300,9 @@ function WorldSceneOn({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const repoSector = useMemo(() => sectorByRepo(sectors), [sectors]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const zones = useMemo(() => planZones(sectorProjects, plate), [projectsSig, plate, sector]);
+  const owners = useMemo(() => repoOwners(extras.projects ?? []), [projectsSig]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const zones = useMemo(() => planZones(sectorProjects, plate, owners), [projectsSig, plate, sector]);
   // FEATURES (FeaturePlates.tsx; listed in the HUD, FeatureHud.tsx): an agent in a feature's worktree works at its REAL repo's
   // building — the worktree folder belongs to no project, and would otherwise land on open ground.
   const features = extras.features ?? [];
@@ -304,6 +321,8 @@ function WorldSceneOn({
   // DELIVERY → a flare over the pod each time a project has one more feature delivered than it
   // had. What was already delivered when the scene opened is not news.
   const doneSig = (extras.projects ?? []).map((p) => `${p.id}=${p.featuresDone ?? 0}`).join('|');
+  /** Projects whose agents are cheering right now. */
+  const [cheering, setCheering] = useState<ReadonlySet<string>>(new Set());
   const doneSeenRef = useRef<Map<string, number> | null>(null);
   const [bursts, setBursts] = useState<{ key: string; district: string }[]>([]);
   useEffect(() => {
@@ -312,12 +331,18 @@ function WorldSceneOn({
     const before = doneSeenRef.current;
     doneSeenRef.current = now;
     if (!before) return;
+    // …and that project's agents cheer.
+    const proud = [...now].filter(([id, done]) => before.has(id) && done > before.get(id)!).map(([id]) => id);
+    if (proud.length > 0) {
+      setCheering((c) => new Set([...c, ...proud]));
+      later(() => setCheering((c) => new Set([...c].filter((id) => !proud.includes(id)))), CHEER_MS);
+    }
     const fresh = zones.filter((z) => before.has(z.projectId) && (now.get(z.projectId) ?? 0) > before.get(z.projectId)!);
     if (fresh.length > 0) setBursts((b) => [...b, ...fresh.map((z) => ({ key: `${z.projectId}-${now.get(z.projectId)}-${Date.now()}`, district: z.districts[0] }))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doneSig, ready]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const camps = useMemo(() => planCamps(sectorProjects, zones), [projectsSig, zones]);
+  const camps = useMemo(() => planCamps(sectorProjects, zones, owners), [projectsSig, zones]);
   /** The sector a crew member works in: its project's. undefined for one whose repo no project owns — it is on the open land of every sector. */
   const sectorOf = (m: CrewMember): number | undefined => m.agentIds
     .map((id) => repoSector.get(normRepo(realRepo(agents.find((a) => a.id === id)?.repoPath ?? ''))))
@@ -590,6 +615,29 @@ function WorldSceneOn({
     lastSeenRef.current.set(m.key, { key: m.key, name: m.name, character: cast.get(m.key) ?? '', from: { x: stands.x, y: stands.y }, to: doorFor(m.agent.machine), pad: padFor(m.agent.machine) });
     return { home, custom, meet, rest, stands };
   };
+  // A HANDOFF (errands.ts): one agent gives another its work or a message → it walks over and tells it.
+  const [errands, setErrands] = useState<ReadonlyMap<string, Errand>>(new Map());
+  const endErrand = (key: string) => setErrands((all) => { if (!all.has(key)) return all; const next = new Map(all); next.delete(key); return next; });
+  const messagesSeenRef = useRef<Set<string> | null>(null);
+  const runsSeenRef = useRef<Map<string, string[]> | null>(null);
+  const errandLastRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    if (!ready) return;
+    const now = Date.now();
+    const first = messagesSeenRef.current === null;
+    const said = messageHandoffs(Object.values(activitiesByAgent).flat(), crew, agents, messagesSeenRef.current ??= new Set(), now);
+    const passed = runsSeenRef.current ? runHandoffs(runsSeenRef.current, runs, crew) : [];
+    runsSeenRef.current = runningIn(runs);
+    if (first || (said.length === 0 && passed.length === 0)) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const here = new Map(shown.map((m) => [m.key, m]));
+    const free = [...passed, ...said].filter((h) => here.has(h.to) && here.get(h.from)?.attention === null && !meetSpots.has(h.from));
+    const go = dueErrands(free, new Set(errands.keys()), errandLastRef.current, now);
+    if (go.length === 0) return;
+    const stands = new Map(shown.map((m) => [m.key, standFor(m).stands]));
+    setErrands((all) => new Map([...[...all].filter(([k]) => here.has(k)), ...go.map((h) => [h.from, besideOf(plate, stands, h)] as const)]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activitiesByAgent, runs, ready]);
   useCardSpread(rootRef);
   const avatarHeight = Math.max(36, (stage?.height ?? 560) * AVATAR_SCALE * plate.figureScale);
 
@@ -667,20 +715,7 @@ function WorldSceneOn({
             const at = plate.props[d]?.sign;
             if (!at) return null;
             return (
-              <Signpost key={`${z.projectId}-${d}`} district={d} name={z.name} colour={z.color || ENGINE_COLOURS.claude.suit} at={at} height={avatarHeight * SIGN_HEIGHT} caption />
-            );
-          })}
-          {/* REWARDS: the highest medal the project has earned in each family, under its signpost.
-              Each medal says the project's name and what it is for (hover). */}
-          {zones.map((z) => {
-            const at = plate.props[z.districts[0]]?.sign;
-            const tops = (rewards.get(z.projectId)?.families ?? []).map((f) => ({ f, i: topTier(f) })).filter((x) => x.i >= 0);
-            if (!at || tops.length === 0) return null;
-            return (
-              <div key={`rewards-${z.projectId}`} data-zone-rewards={z.projectId} className="absolute -translate-x-1/2 flex items-center gap-[3px]"
-                style={{ left: `${at.x * 100}%`, top: `${(at.y + 0.008) * 100}%`, zIndex: depthAt(at.y) }}>
-                {tops.map(({ f, i }) => <RewardMedal key={f.id} family={f.id} tier={i} threshold={f.tiers[i].threshold} earned label={f.tiers[i].label} size={20} />)}
-              </div>
+              <Signpost key={`${z.projectId}-${d}`} district={d} name={z.name} colour={z.color || ENGINE_COLOURS.claude.suit} at={at} height={avatarHeight * SIGN_HEIGHT} caption medals={{ project: z.projectId, tops: (rewards.get(z.projectId)?.families ?? []).map((f) => ({ f, i: topTier(f) })).filter((x) => x.i >= 0) }} />
             );
           })}
           {/* A project's SECOND pod (zones.ts POD_CAPACITY) carries its name too. */}
@@ -712,7 +747,7 @@ function WorldSceneOn({
             const pennant = pennantFrame(z.features.done, z.features.total);
             const signal = pipelineSignal(extras.goals ?? [], z.projectId);
             const side = SIGN_ART.mode === 'hang' ? SIGN_ROW.hang : SIGN_ROW.center;
-            const prop = (dx: number, w = '1.7%') => ({ left: `${(at.x + dx) * 100}%`, top: `${at.y * 100}%`, width: w, transform: 'translate(-50%, -100%)', zIndex: Math.round(at.y * 1000) });
+            const prop = (dx: number, w = '1.65%') => ({ left: `${(at.x + dx) * 100}%`, top: `${at.y * 100}%`, width: w, transform: 'translate(-50%, -100%)', zIndex: Math.round(at.y * 1000) });
             return (
               <Fragment key={`m-${z.projectId}`}>
                 {signal && (
@@ -720,7 +755,7 @@ function WorldSceneOn({
                     onClick={() => { window.location.hash = projectHash(z.projectId, signal.features[0].id); }}
                     aria-label={`${z.name}: ${signal.tone === 'yellow' ? 'a feature is waiting on you' : 'features are moving'} — ${signal.features.map((f) => `${f.name}: ${f.label}`).join('; ')}. Open ${signal.features[0].name}.`}
                     title={signal.features.map((f) => `${f.needsYou ? '● ' : ''}${f.name} — ${f.label}`).join('\n')}
-                    className={`absolute p-0 bg-transparent border-0 cursor-pointer ${signal.tone === 'yellow' ? 'world-alert' : ''}`} style={prop(side.marker, '1.6%')}>
+                    className={`absolute p-0 bg-transparent border-0 cursor-pointer ${signal.tone === 'yellow' ? 'world-alert' : ''}`} style={prop(side.marker, '1.55%')}>
                     <img src={KIT[signal.tone === 'yellow' ? 'marker-yellow' : 'marker-green'].src} alt="" draggable={false} className="block w-full max-w-none select-none" />
                   </button>
                 )}
@@ -743,10 +778,10 @@ function WorldSceneOn({
               <Fragment key={`p-${z.projectId}`}>
                 {settled > 0 && (
                   <img data-statue={z.districts[0]} src={KIT.statue.src} alt={`${z.name}: ${settled} feature${settled === 1 ? '' : 's'} delivered`} title={`${z.name}: ${settled} feature${settled === 1 ? '' : 's'} delivered`}
-                    draggable={false} className="absolute select-none max-w-none" style={place(spots.statue, 0.03)} />
+                    draggable={false} className="world-prop absolute select-none max-w-none" style={place(spots.statue, STATUE_W)} />
                 )}
                 <img data-freight={z.districts[0]} data-freight-kind={freight} src={KIT[freight].src} alt={`${z.name}: ${freightTitle(toDo, z.features.total)}`} title={`${z.name}: ${freightTitle(toDo, z.features.total)}`}
-                  draggable={false} className="absolute select-none max-w-none" style={place(spots.freight, freight.startsWith('cart') ? 0.034 : 0.024)} />
+                  draggable={false} className="world-prop absolute select-none max-w-none" style={place(spots.freight, freight.startsWith('cart') ? CART_W : CRATE_W)} />
               </Fragment>
             );
           })}
@@ -784,6 +819,9 @@ function WorldSceneOn({
                 site={custom ? null : (meet ? plate.meet : plate.sites).find((s) => s.id === (meet ?? home).siteId) ?? null}
                 siteId={(meet ?? home).siteId}
                 meeting={meet !== null}
+                cheering={cheering.size > 0 && m.agentIds.some((id) => cheering.has(owners.get(normRepo(realRepo(agents.find((a) => a.id === id)?.repoPath ?? ''))) ?? ''))}
+                errand={errands.get(m.key) ?? null}
+                onErrandDone={() => endErrand(m.key)}
                 moved={custom !== null}
                 character={cast.get(m.key) ?? ''}
                 compact={shown.length > COMPACT_ABOVE}
@@ -1000,11 +1038,15 @@ function readSector(): number {
 }
 function writeSector(i: number): void { try { window.localStorage.setItem(SECTOR_KEY, String(i)); } catch { /* not remembered */ } }
 
-function Signpost({ district, name, colour, at, height, caption, annex, children }: {
+function Signpost({ district, name, colour, at, height, caption, annex, medals, children }: {
   district: string; name: string; colour: string; at: { x: number; y: number }; height: number; caption: boolean;
   /** The project's second pod: the same name, none of the home pod's counts. */
   annex?: boolean; children?: ReactNode;
+  /** REWARDS: the highest medal the project has earned in each family, pinned along the top of its board (on the ground they
+   *  hung over the edge of the yard). Each says what it is for when pointed at; the best MEDALS_ON_SIGN, then how many more. */
+  medals?: { project: string; tops: { f: RewardFamily; i: number }[] };
 }) {
+  const medalSize = Math.max(14, Math.round((SIGN_ART.boardH * height / SIGN_ART.post.h) * 0.62));
   const art = SIGN_ART;
   const k = height / art.post.h;
   const boardH = art.boardH * k;
@@ -1018,13 +1060,24 @@ function Signpost({ district, name, colour, at, height, caption, annex, children
         transform: hang ? `translate(${-(art.post.w / 2) * k}px, -100%)` : 'translate(-50%, -100%)',
       }}>
       <img data-sign-post src={art.post.src} alt="" draggable={false} className="max-w-none select-none shrink-0" style={{ height, width: 'auto', gridArea: '1 / 1', imageRendering: 'pixelated' }} />
-      <div data-sign-board className="flex items-stretch shrink-0" style={{ height: boardH, marginTop: art.boardY * k, marginLeft: hang ? -(art.post.w - art.attach) * k : undefined, gridArea: '1 / 1', alignSelf: 'start', imageRendering: 'pixelated' }}>
+      <div data-sign-board className="relative flex items-stretch shrink-0" style={{ height: boardH, marginTop: art.boardY * k, marginLeft: hang ? -(art.post.w - art.attach) * k : undefined, gridArea: '1 / 1', alignSelf: 'start', imageRendering: 'pixelated' }}>
         <img src={art.left.src} alt="" draggable={false} className="h-full w-auto max-w-none select-none" />
         <span data-sign-name className="flex items-center whitespace-nowrap font-display font-bold uppercase tracking-[0.06em]"
           style={{ backgroundImage: `url(${art.mid.src})`, backgroundSize: '100% 100%', color: art.ink, fontSize: Math.max(8, boardH * 0.44), padding: `0 ${boardH * 0.12}px`, borderBottom: `2px solid ${colour}`, boxSizing: 'border-box' }}>
           {name}
         </span>
         <img src={art.right.src} alt="" draggable={false} className="h-full w-auto max-w-none select-none" />
+        {medals && medals.tops.length > 0 && (
+          <div data-zone-rewards={medals.project} className="absolute flex items-end gap-[2px] pointer-events-auto" style={{ left: boardH * 0.4, bottom: boardH - medalSize * 0.24 }}>
+            {[...medals.tops].sort((a, b) => b.i - a.i).slice(0, MEDALS_ON_SIGN).map(({ f, i }) => (
+              <RewardMedal key={f.id} family={f.id} tier={i} threshold={f.tiers[i].threshold} earned label={f.tiers[i].label} size={medalSize} />
+            ))}
+            {medals.tops.length > MEDALS_ON_SIGN && (
+              <span data-more-medals title={medals.tops.map(({ f, i }) => f.tiers[i].label).join('\n')} className="rounded-full border border-white/[0.2] bg-[rgba(10,16,32,0.9)] px-1 font-mono font-bold leading-none text-gray-100"
+                style={{ fontSize: Math.max(9, medalSize * 0.5), paddingBlock: medalSize * 0.18 }}>+{medals.tops.length - MEDALS_ON_SIGN}</span>
+            )}
+          </div>
+        )}
       </div>
       {children}
     </div>
@@ -1072,6 +1125,16 @@ function Burst({ style, onDone }: { style: React.CSSProperties; onDone: () => vo
  * the first frame, which is the still art.
  */
 function AmbientStrip({ id, art, style, structure }: { id: string; art: AmbientArt; style: React.CSSProperties; structure?: boolean }) {
+  // The map's own water and lights are animated pictures (build_maps.py), see-through wherever nothing moves:
+  // for someone who asked for less motion the painted map under them is the still.
+  if (art.src.endsWith('.webp')) {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
+    return (
+      <div data-ambient={id} aria-hidden="true" className="absolute overflow-hidden select-none pointer-events-none" style={style}>
+        <img src={art.src} alt="" draggable={false} className="block w-full h-full max-w-none" />
+      </div>
+    );
+  }
   return (
     <div
       data-ambient={id}
@@ -1125,30 +1188,8 @@ function cardPlace(
 
 // ── The shuttle ────────────────────────────────────────────────────────────────────────
 
-/** How far the shuttle hovers above its pad, and where it flies off to, as fractions of the plate. */
-const HOVER = 0.045;
-const AWAY = { x: 0.16, y: -0.42 };
-
-interface FlightStep { frame: 0 | 1 | 2 | 3; at: 'pad' | 'hover' | 'away'; ms: number; dust?: 0 | 1 | 2 | 3 }
-
-/** Engines light, it lifts with the legs folding, then climbs away. */
-const TAKE_OFF: readonly FlightStep[] = [
-  { frame: 1, at: 'pad', ms: 650, dust: 0 },
-  { frame: 2, at: 'hover', ms: 750, dust: 1 },
-  { frame: 3, at: 'hover', ms: 350, dust: 2 },
-  { frame: 3, at: 'away', ms: 2600, dust: 3 },
-];
-/** The reverse: it comes in, hovers, lowers its legs, settles and cuts the engines. */
-const LANDING: readonly FlightStep[] = [
-  { frame: 3, at: 'away', ms: 60 },
-  { frame: 3, at: 'hover', ms: 2600 },
-  { frame: 2, at: 'hover', ms: 350, dust: 0 },
-  { frame: 2, at: 'pad', ms: 750, dust: 1 },
-  { frame: 1, at: 'pad', ms: 550, dust: 2 },
-];
-
-/** From first sight of the shuttle to engines off — when the new agent may step out. */
-const LAND_MS = LANDING.reduce((sum, st) => sum + st.ms, 0) + 90;
+/** From first sight of the shuttle to engines off — when the new agent may step out. How it flies: flight.ts. */
+const LAND_MS = FLIGHT_MS.landing + 90;
 /** How long the shuttle stays down after its agent has stepped out (or reached it), in milliseconds. */
 const STEP_OUT_MS = 2600;
 /** After this long, whoever is on the map counts as "already here" — even if that is nobody. */
@@ -1164,62 +1205,82 @@ const OPENING_MS = 4000;
  * CHANGE flies. Reduced-motion users get the end state straight away.
  */
 function ShuttleCraft({ st, online }: { st: WorldStructure; online: boolean }) {
-  const [phase, setPhase] = useState<'landed' | 'absent' | 'landing' | 'leaving'>(online ? 'landed' : 'absent');
-  const [step, setStep] = useState(0);
+  const [phase, setPhase] = useState<'landed' | 'absent' | FlightPhase>(online ? 'landed' : 'absent');
   const [seen, setSeen] = useState(online);
-  if (seen !== online) {
-    setSeen(online);
-    setPhase(online ? 'landing' : 'leaving');
-    setStep(0);
-  }
-  const plan = phase === 'landing' ? LANDING : phase === 'leaving' ? TAKE_OFF : null;
-
+  if (seen !== online) { setSeen(online); setPhase(online ? 'landing' : 'leaving'); }
+  // The films are fetched before the first flight needs them, once the map itself is up.
   useEffect(() => {
-    if (!plan) return;
-    const done = () => setPhase(phase === 'landing' ? 'landed' : 'absent');
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { done(); return; }
-    if (step >= plan.length) { done(); return; }
-    const t = setTimeout(() => setStep((n) => n + 1), plan[step].ms);
+    const t = setTimeout(() => { for (const sheet of Object.values(FLIGHT_SHEETS)) new Image().src = sheet.src; }, 1500);
     return () => clearTimeout(t);
-  }, [plan, phase, step]);
-
+  }, []);
   if (phase === 'absent') return null;
-  const now: FlightStep = plan ? plan[Math.min(step, plan.length - 1)] : { frame: 0, at: 'pad', ms: 0 };
-  const x = st.x + (now.at === 'away' ? AWAY.x : 0);
-  const y = st.y + (now.at === 'away' ? AWAY.y : now.at === 'hover' ? -HOVER : 0);
-  const sprite = `shuttle-${now.frame}` as KitName;
+  if (phase !== 'landed') return <ShuttleFlight key={phase} st={st} phase={phase} onDone={() => setPhase(phase === 'landing' ? 'landed' : 'absent')} />;
+  return (
+    <img
+      data-structure={st.id} data-shuttle={st.on} data-shuttle-phase="landed" data-frame={0}
+      src={KIT['shuttle-0'].src} alt="" draggable={false}
+      className="absolute select-none pointer-events-none max-w-none"
+      style={{ left: `${st.x * 100}%`, top: `${st.y * 100}%`, width: `${st.w * 100}%`, transform: 'translate(-50%, -100%)', zIndex: Math.round(st.y * 1000) }}
+    />
+  );
+}
 
+/** One landing or take-off, drawn straight onto the page frame by frame (flight.ts says where and how), without re-rendering the map. */
+function ShuttleFlight({ st, phase, onDone }: { st: WorldStructure; phase: FlightPhase; onDone: () => void }) {
+  const ship = useRef<HTMLDivElement>(null);
+  const shadow = useRef<HTMLDivElement>(null);
+  const dust = useRef<HTMLDivElement>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { done.current(); return; }
+    const start = performance.now();
+    let frame = 0;
+    const show = (el: HTMLElement, name: ClipName, at: number) => {
+      const s = FLIGHT_SHEETS[name]; const i = Math.min(s.frames - 1, Math.floor(at * s.frames));
+      el.style.backgroundPosition = `${((i % s.cols) / (s.cols - 1)) * 100}% ${(Math.floor(i / s.cols) / (s.rows - 1)) * 100}%`;
+    };
+    const tick = () => {
+      const t = performance.now() - start;
+      const el = ship.current; const stage = el?.parentElement;
+      if (!el || !stage) return;
+      if (t >= FLIGHT_MS[phase]) { done.current(); return; }
+      const p = flightAt(phase, t); const W = stage.clientWidth; const H = stage.clientHeight;
+      el.dataset.frame = String(p.stage);
+      el.style.transform = `translate3d(${(p.x * W).toFixed(2)}px, ${((p.y - p.up) * H).toFixed(2)}px, 0) rotate(${p.tilt.toFixed(3)}deg) scale(${p.scale.toFixed(4)})`;
+      el.style.zIndex = String(p.up > 0.004 ? 7000 : Math.round(st.y * 1000));
+      for (const c of el.querySelectorAll<HTMLElement>('[data-clip]')) {
+        const on = c.dataset.clip === p.clip;
+        c.style.visibility = on ? 'visible' : 'hidden';
+        if (on) show(c, p.clip, p.at);
+      }
+      if (shadow.current) {
+        shadow.current.style.transform = `translate(-50%, -72%) translate3d(${(p.x * W).toFixed(2)}px, ${(p.y * H).toFixed(2)}px, 0) scale(${(1 - p.up * 1.6).toFixed(3)})`;
+        shadow.current.style.opacity = (0.75 - p.up * 3.2).toFixed(3);
+      }
+      if (dust.current) { dust.current.style.opacity = String(p.dust?.opacity ?? 0); if (p.dust) show(dust.current, 'dust', p.dust.at); }
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [phase, st.y]);
+  const at = { left: `${st.x * 100}%`, top: `${st.y * 100}%` };
+  const sheet = (name: ClipName): React.CSSProperties => {
+    const s = FLIGHT_SHEETS[name];
+    return { width: `${s.w * 100}%`, aspectRatio: String(s.ratio), backgroundImage: `url(${s.src})`, backgroundSize: `${s.cols * 100}% ${s.rows * 100}%`, transform: `translate(-50%, ${s.foot * 100}%)` };
+  };
+  const depth = Math.round(st.y * 1000);
   return (
     <>
-      {now.dust !== undefined && (
-        <img
-          data-shuttle-dust={now.dust}
-          src={KIT[`dust-${now.dust}` as KitName].src}
-          alt=""
-          draggable={false}
-          className="absolute select-none pointer-events-none max-w-none"
-          style={{ left: `${st.x * 100}%`, top: `${(st.y + 0.012) * 100}%`, width: `${st.w * 105}%`, transform: 'translate(-50%, -100%)', zIndex: Math.round(st.y * 1000) + 1 }}
-        />
-      )}
-      <img
-        data-structure={st.id}
-        data-shuttle={st.on}
-        data-shuttle-phase={phase}
-        data-frame={now.frame}
-        src={KIT[sprite].src}
-        alt=""
-        draggable={false}
-        className="absolute select-none pointer-events-none max-w-none"
-        style={{
-          left: `${x * 100}%`,
-          top: `${y * 100}%`,
-          width: `${st.w * 100}%`,
-          opacity: now.at === 'away' ? 0 : 1,
-          transform: 'translate(-50%, -100%)',
-          zIndex: now.at === 'pad' ? Math.round(st.y * 1000) : 7000,
-          transition: plan ? `left ${now.ms}ms ease-in-out, top ${now.ms}ms ease-in-out, opacity ${now.ms}ms ease-in` : undefined,
-        }}
-      />
+      <div ref={shadow} data-shuttle-shadow aria-hidden="true" className="absolute pointer-events-none"
+        style={{ ...at, width: `${st.w * 92}%`, aspectRatio: '2.5', borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(2,4,10,0.85), rgba(2,4,10,0.5) 55%, rgba(2,4,10,0) 100%)', opacity: 0, zIndex: 1 }} />
+      <div className="absolute pointer-events-none" style={{ ...at, width: `${st.w * 105}%`, height: 0, transform: 'translateX(-50%)', zIndex: depth + 1 }}>
+        <div ref={dust} data-shuttle-dust aria-hidden="true" className="absolute left-1/2 bottom-0" style={{ ...sheet('dust'), opacity: 0 }} />
+      </div>
+      <div ref={ship} data-structure={st.id} data-shuttle={st.on} data-shuttle-phase={phase} data-frame={phase === 'landing' ? 3 : 1}
+        className="absolute pointer-events-none select-none" style={{ ...at, width: `${st.w * 100}%`, height: 0, marginLeft: `${-st.w * 50}%`, transformOrigin: '50% 0', willChange: 'transform', zIndex: 7000 }}>
+        {(['cruise', 'lift', 'turn', 'away'] as const).map((c) => <div key={c} data-clip={c} className="absolute left-1/2 bottom-0" style={{ ...sheet(c), visibility: 'hidden' }} />)}
+      </div>
     </>
   );
 }
@@ -1244,6 +1305,23 @@ function legsOf(plateId: string, from: Spot, to: Spot): Leg[] {
   const total = legs.reduce((s, l) => s + l.seconds, 0) || 1;
   const k = Math.min(WALK_MAX_SECONDS, Math.max(0.7, total)) / total;
   return legs.map((l) => ({ ...l, seconds: l.seconds * k }));
+}
+
+/** Where a figure stands to talk to another: beside it, on the side it comes from — or the other one when there is no floor or somebody is there. */
+export interface Errand extends Spot { facing: 1 | -1 }
+export function besideOf(plate: Pick<WorldPlate, 'id' | 'width' | 'height' | 'figureScale'>, stands: ReadonlyMap<string, Spot>, { from, to }: Handoff): Errand {
+  const a = stands.get(from)!; const b = stands.get(to)!;
+  const cell = (AVATAR_SCALE * plate.figureScale * plate.height) / plate.width;   // one sprite cell, in fractions of the plate's width
+  const near = a.x < b.x ? -1 : 1;
+  const others = [...stands].filter(([k]) => k !== from && k !== to).map(([, s]) => s);
+  const px = (p: Spot, q: Spot) => Math.hypot((p.x - q.x) * plate.width, (p.y - q.y) * plate.height) / (cell * plate.width);
+  const best = [near, -near].map((side) => {
+    const want = { x: b.x + side * cell * 0.5, y: b.y };
+    const at = onGround(plate.id, want);
+    const crowd = Math.max(0, 0.35 - Math.min(Infinity, ...others.map((o) => px(at, o))));
+    return { at, cost: px(at, want) + crowd * 2 + Math.max(0, 0.35 - px(at, b)) * 4 + (side === near ? 0 : 0.05) };
+  }).sort((p, q) => p.cost - q.cost)[0].at;
+  return { x: best.x, y: best.y, facing: best.x < b.x ? 1 : -1 };
 }
 
 /** Name plates on the map: Night Glass, small, never in the way of a click. */
@@ -1305,7 +1383,7 @@ function DepartingFigure({ plateId, ghost, avatarHeight, onGone }: { plateId: st
  * dropped (remembered per browser). A press without movement is a click and opens the card;
  * a double-click sends it back to its site.
  */
-function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, moved, character, compact, startAt, avatarHeight, selected, progress, finished, finishedAsReport, onOpenAnswer, queue, burn, onDecide, onSelect, onMove }: {
+function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, cheering, errand, onErrandDone, moved, character, compact, startAt, avatarHeight, selected, progress, finished, finishedAsReport, onOpenAnswer, queue, burn, onDecide, onSelect, onMove }: {
   /** The map it walks on (ground.ts). */
   plateId: string;
   member: CrewMember;
@@ -1318,6 +1396,11 @@ function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, mo
   siteId: string;
   /** Standing at the commons table with the other participants of a confer. */
   meeting: boolean;
+  /** A feature of its project was just delivered. */
+  cheering: boolean;
+  /** Beside the agent it has something to tell; null when it has no such errand. */
+  errand: Errand | null;
+  onErrandDone: () => void;
   moved: boolean;
   character: string;
   compact: boolean;
@@ -1355,7 +1438,9 @@ function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, mo
   // WHERE IT BELONGS: an idle agent with nothing to ask sits on its bench; anyone else is at its
   // work site — or at the spot you dragged it to, which is its work spot from then on.
   const resting = member.status === 'idle' && member.attention === null && restSpot !== null && !finishing;
-  const target: Spot = resting ? restSpot : spot;
+  // …or beside another agent, with a message for it — unless it needs you: then it goes straight back.
+  const out = errand !== null && member.attention === null ? errand : null;
+  const target: Spot = out ?? (resting ? restSpot : spot);
 
   const [pos, setPos] = useState<Spot>(startAt ?? target);
   const [walk, setWalk] = useState<{ seconds: number; facing: 1 | -1 } | null>(
@@ -1430,10 +1515,22 @@ function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, mo
     else onSelect();
   };
 
+  const there = walk === null && !dragging && Math.hypot(pos.x - target.x, pos.y - target.y) < 0.002;
+  const telling = out !== null && there;
+  const errandDone = useRef(onErrandDone);
+  errandDone.current = onErrandDone;
+  const errandOff = errand !== null && (out === null || dragging);
+  useEffect(() => {
+    if (!telling && !errandOff) return;
+    const t = setTimeout(() => errandDone.current(), errandOff ? 0 : ERRAND_TALK_MS);
+    return () => clearTimeout(t);
+  }, [telling, errandOff]);
+
   const posture = resting ? 'stand' : site?.work ?? 'stand';
   // Seated once it has ARRIVED at its bench: on the way there it walks.
-  const seated = resting && walk === null && Math.hypot(pos.x - target.x, pos.y - target.y) < 0.002;
-  // WORKING: one of the four work cycles, changing at this agent's own pace (props.ts).
+  const seated = resting && out === null && there;
+  // WORKING: what it was last seen doing (doing.ts). When nothing recent says, one of the four work
+  // cycles, changing at this agent's own pace (props.ts).
   const [workCycle, setWorkCycle] = useState(() => workCycleAt(member.key, Date.now()));
   useEffect(() => {
     if (member.status !== 'working') return;
@@ -1442,9 +1539,30 @@ function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, mo
     turn();
     return () => clearTimeout(t);
   }, [member.status, member.key]);
-  const anim = animationFor(member, walk !== null, posture, { finishing, seated, workCycle });
+  const [doing, setDoing] = useState(member.doing);
+  const doingSince = useRef(0);
+  useEffect(() => {
+    if (member.doing === doing) return;
+    const t = setTimeout(() => { doingSince.current = Date.now(); setDoing(member.doing); }, Math.max(0, doingSince.current + WORK_LOOK_MS - Date.now()));
+    return () => clearTimeout(t);
+  }, [member.doing, doing]);
+  // NEEDS YOU: it waves, folds its arms for a while, waves again — more and more of the time the longer it waits.
+  const calls = member.attention === 'approval' || member.attention === 'question';
+  const [wave, setWave] = useState(true);
+  useEffect(() => {
+    if (!calls) return;
+    const since = Math.min(member.needsSince || Infinity, Date.now());   // as it was when it started to need you: a sign of life since then is not an answer
+    let t: ReturnType<typeof setTimeout>;
+    const turn = () => { const now = Date.now(); setWave(waving(now - since, now)); t = setTimeout(turn, untilNextWave(now)); };
+    turn();
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calls, member.key]);
+  const anim = animationFor(member, walk !== null, posture, {
+    finishing, seated, cheering, talking: telling || (meeting && there), waving: wave, workCycle: doing ? WORK_LOOK[doing] : workCycle,
+  });
   const crates = crateSpriteFor(queue.waiting);
-  const facing = walk?.facing ?? (resting ? 1 : site?.faces ?? 1);
+  const facing = walk?.facing ?? (out ? out.facing : resting ? 1 : site?.faces ?? 1);
 
   return (
     <div
@@ -1455,6 +1573,7 @@ function CrewFigure({ plateId, member, spot, restSpot, site, siteId, meeting, mo
       data-facing={facing}
       data-moved={moved || undefined}
       data-meeting={meeting || undefined}
+      data-errand={out ? (telling ? 'telling' : 'going') : undefined}
       data-resting={resting || undefined}
       data-seat={resting && restSpot && 'siteId' in restSpot ? (restSpot as Placement).siteId : undefined}
       style={{

@@ -1,3 +1,4 @@
+import { mapGroupKey, seatedCartridges, agentLabel } from '../lib/terminalAgents';
 import { useState, useMemo, useEffect } from 'react';
 import type { SendOutcome } from '../lib/deliveryNotice';
 import type { Agent, AgentMode, Activity, PermissionRequest, StuckAlert, VirtualCartridge, CommandAttachmentInput } from '../types';
@@ -90,10 +91,12 @@ export function CartridgeGrid({
   // dismissed agent may well still be 'working', which is why these are two separate checks.
   const dismissed = agents.filter((a) => a.dismissedAt);
   // Each card wears the face its agent has on the map (world/sheets.ts).
-  const crewKeys = [...new Set(agents.filter((a) => !a.dismissedAt).map((a) => `${a.machine}:${a.repoName}`))].join('|');
+  // A cartridge with its own agent per terminal shows as those terminals (lib/terminalAgents.ts).
+  const seated = seatedCartridges(agents);
+  const crewKeys = [...new Set(agents.filter((a) => !a.dismissedAt && !seated.has(a.id)).map(mapGroupKey))].join('|');
   const cast = useMemo(() => castCrew(crewKeys ? crewKeys.split('|') : []), [crewKeys]);
   let visible = agents.filter(
-    (a) => agentStatuses.get(a.id) !== 'offline' && !a.dismissedAt,
+    (a) => agentStatuses.get(a.id) !== 'offline' && !a.dismissedAt && !seated.has(a.id),
   );
 
   // Apply status filter
@@ -116,7 +119,7 @@ export function CartridgeGrid({
     // Group visible agents by machine:repoName
     const groups = new Map<string, Agent[]>();
     for (const a of sorted) {
-      const key = `${a.machine}:${a.repoName}`;
+      const key = mapGroupKey(a);
       const list = groups.get(key) || [];
       list.push(a);
       groups.set(key, list);
@@ -204,7 +207,7 @@ export function CartridgeGrid({
                   >
                     <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_CONFIG_DOT[live] ?? 'bg-gray-600'}`} />
                     <span className="text-[14px] text-gray-200 font-mono truncate flex-1">
-                      {a.repoName || a.name}
+                      {agentLabel(a)}
                     </span>
                     {live !== 'offline' && (
                       <span className="text-[11px] text-neon-300 font-semibold shrink-0">still {live}</span>
@@ -270,7 +273,7 @@ export function CartridgeGrid({
                 // different agent. Keying on agent.id would remount the whole card on that
                 // flip and wipe whatever the user was typing in CommandInput.
                 key={`${agent.machine}:${agent.repoName}`}
-                character={cast.get(`${agent.machine}:${agent.repoName}`)}
+                character={cast.get(mapGroupKey(agent))}
                 agent={agent}
                 siblingAgents={siblingIds.map((id) => agents.find((a) => a.id === id)!).filter(Boolean)}
                 allAgents={agents}
@@ -331,7 +334,7 @@ export function CartridgeGrid({
                       }`}
                     />
                     <span className="text-[14px] text-gray-200 font-mono truncate flex-1">
-                      {a.repoName || a.name}
+                      {agentLabel(a)}
                     </span>
                     <span className="text-[12px] text-gray-500 shrink-0">
                       {shortMachineName(a.machine)}

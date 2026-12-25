@@ -326,7 +326,7 @@ export function buildPipelinePrompt(pilot: GoalPilot, requestId: string): string
     '  repos when staffing. Choose it when the work spans repos and the split is the hard part. To work',
     '  a whole Jira epic, put `JIRA EPIC: <KEY>` on the first line of its `focus`: it looks the epic up',
     '  and the run does not finish until every task in it is done (or the person accepts what is left).',
-    '- Task-list workflows (Confer, Epic: Task by Task, Epic: Two Repos, CE Develop and Optimize) keep',
+    '- Task-list workflows (Confer) keep',
     '  a progress document at docs/progress/<ID>.md and do not end until every task is done.',
     '',
     'RULES',

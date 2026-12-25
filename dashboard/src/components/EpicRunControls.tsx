@@ -6,10 +6,11 @@
  *   "Lightspeed"          — the same run with the person asked once: the criteria of the whole epic up
  *                           front, then every feature without stopping (server: lib/epic-lightspeed.ts).
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import type { Agent, RoadmapEpic } from '../types';
-import { plannerCandidates } from '../lib/goalPilot';
+import { projectCandidates } from '../lib/goalPilot';
 
 /** One fetch for every epic card on the chart (refreshed after 30 s); a failure is an empty list. */
 let shared: { at: number; list: Promise<Agent[]> } | null = null;
@@ -22,13 +23,24 @@ function agentsOnce(): Promise<Agent[]> {
 
 const btn = 'h-9 px-3 rounded-[9px] border text-[12px] font-semibold whitespace-nowrap disabled:opacity-40';
 
-export function EpicRunControls({ epic, onChanged, listRunning = false }: { epic: RoadmapEpic; onChanged?: () => void; listRunning?: boolean }) {
+/** A feature's pipeline phase, in words, and the dot that marks it (Night Glass: emerald done, neon moving, amber waiting on you). */
+const PHASE_WORD: Record<string, string> = {
+  'not started': 'not started', scoping: 'scoping', clarifying: 'waiting for your answers', planning: 'planning',
+  proposed: 'plan waiting for you', staffing: 'staffing', running: 'building', paused: 'stopped', completed: 'built', cancelled: 'cancelled',
+};
+const PHASE_DOT: Record<string, string> = {
+  'not started': 'bg-gray-600', scoping: 'bg-neon-400', planning: 'bg-neon-400', staffing: 'bg-neon-400', running: 'bg-neon-400',
+  clarifying: 'bg-amber-300', proposed: 'bg-amber-300', paused: 'bg-amber-300', completed: 'bg-emerald-400', cancelled: 'bg-gray-500',
+};
+
+export function EpicRunControls({ epic, onChanged, listRunning = false, projectRepos = [] }: { epic: RoadmapEpic; onChanged?: () => void; listRunning?: boolean; projectRepos?: readonly string[] }) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentId, setAgentId] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => { let live = true; agentsOnce().then((a) => live && setAgents(a)); return () => { live = false; }; }, []);
-  const candidates = useMemo(() => plannerCandidates(agents, []), [agents]);
+  // Only the project's own cartridges run its epics — the server refuses any other (lib/project-agents.ts).
+  const candidates = useMemo(() => projectCandidates(agents, projectRepos), [agents, projectRepos]);
   useEffect(() => { if (!candidates.some((a) => a.id === agentId)) setAgentId(candidates[0]?.id ?? ''); }, [candidates, agentId]);
   const running = !!epic.run?.running;
   const left = epic.progress.total - epic.progress.done;
@@ -41,8 +53,8 @@ export function EpicRunControls({ epic, onChanged, listRunning = false }: { epic
     <div data-epic-run={epic.id} className="flex items-center gap-1.5 flex-wrap">
       <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label={`Cartridge for ${epic.name}`}
         className="glass-input h-9 rounded-[9px] px-2 text-[12px] text-gray-300 max-w-[180px]">
-        {candidates.length === 0 && <option value="">No cartridge online</option>}
-        {candidates.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name}</option>)}
+        {candidates.length === 0 && <option value="">No cartridge of this project online</option>}
+        {candidates.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>)}
       </select>
       <button data-epic-breakdown className={`${btn} border-[#7C6CFF]/60 bg-[#7C6CFF]/15 text-violet-100`} disabled={busy || !agentId}
         title="A cartridge proposes this epic's features with acceptance criteria; you review them before anything is added"
@@ -61,6 +73,18 @@ export function EpicRunControls({ epic, onChanged, listRunning = false }: { epic
           </>}
       {(running || epic.run?.note) && <span data-epic-run-note className={`text-[12px] ${running ? 'text-emerald-300' : 'text-gray-400'}`}>{epic.run?.note}</span>}
       {note && <span className="text-[12px] text-gray-300 basis-full text-right">{note}</span>}
+      {running && epic.runProgress && epic.runProgress.length > 0 && (
+        <ol data-epic-run-progress className="basis-full mt-1 space-y-1">
+          {epic.runProgress.map((f) => (
+            <li key={f.id} data-epic-run-feature={f.id} className="flex items-baseline gap-2 text-[12px]">
+              <span className={`shrink-0 w-2 h-2 rounded-full ${PHASE_DOT[f.phase] ?? 'bg-gray-500'}`} aria-hidden="true" />
+              <span className="text-gray-200 truncate">{f.name}</span>
+              <span className="text-gray-400 shrink-0">· {PHASE_WORD[f.phase] ?? f.phase}{f.stage ? ` — ${f.stage}` : ''}</span>
+              {f.attention && <span className="text-amber-200 truncate">{f.attention}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

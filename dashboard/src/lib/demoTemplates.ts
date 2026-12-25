@@ -36,12 +36,6 @@ export const DEMO_TEMPLATES: DemoTemplate[] = [
     stepNames: ["Reproduce & Root Cause","Impact Assessment","Fix Plan","Implement Fix","Verify Fix","Capture Learnings","Workflow Completion Report"],
   },
   {
-    id: "demo-tpl-3",
-    name: "CE Develop and Optimize",
-    description: "Works a task list one item at a time: build a correct runnable slice with TDD, optimize it against a fixed metric when needed, preserve correctness for every experiment, append durable evidence, and stop for discussion on bugs or unmet goals.",
-    stepNames: ["Load Work and Goals","Develop and Optimize Every Task","Verify Coverage and Evidence","Goal Achievement Gate","Notify","Workflow Completion Report"],
-  },
-  {
     id: "demo-tpl-4",
     name: "CE: Phase 2 — Plan",
     description: "Pressure-test the plan from 3 angles before any code is written. Load the feature scope → CEO review → Eng review → CE Plan research → merge to docs/[slug]/plan.md.",
@@ -58,18 +52,6 @@ export const DEMO_TEMPLATES: DemoTemplate[] = [
     name: "CE: Phase 4 — Review",
     description: "Specialist reviews (security, perf, architecture, quality, codex) → triage P1/P2/P3 → decision checkpoint → resolve P2s → open PR.",
     stepNames: ["Load Diff + Build Summary","Security Review","Performance Oracle","Architecture Review","Code Quality Review","Codex — Cross-Model Review","Triage — P1 / P2 / P3","Review Decision","Resolve P1s + P2s","Open PR","Phase 4 Complete","Workflow Completion Report"],
-  },
-  {
-    id: "demo-tpl-7",
-    name: "CE: Phase 5 — QA",
-    description: "Real-browser QA on staging. Walk every user flow, fix bugs with atomic commits, write regression tests. Enter [slug] and [staging URL] in launch context.",
-    stepNames: ["QA Browser Run","CE Three Questions","Investigate Uncertainties","QA Report","Phase 5 Complete","Workflow Completion Report"],
-  },
-  {
-    id: "demo-tpl-8",
-    name: "CE: Phase 6 — Ship",
-    description: "Document release → human merge approval → land & deploy → 10-min canary → decision checkpoint (all clear / rollback / hotfix).",
-    stepNames: ["Document Release","Merge Gate","Land & Deploy","Canary Watch","Canary Decision","Recovery Action","Phase 6 Complete","Workflow Completion Report"],
   },
   {
     id: "demo-tpl-9",
@@ -96,18 +78,6 @@ export const DEMO_TEMPLATES: DemoTemplate[] = [
     stepNames: ["Architecture Mapping","Bottleneck & Risk Analysis","Alternative Approaches","Architecture Recommendation","Implementation Roadmap","Capture Learnings","Save to Project","Notify","Workflow Completion Report"],
   },
   {
-    id: "demo-tpl-13",
-    name: "Epic: Task by Task",
-    description: "Loads an epic and works every task to the end: understand → failing tests → implement → verify → commit → next. One commit per task. Runs unattended — it never asks between tasks.",
-    stepNames: ["Load Epic","Work Every Task","Verify Coverage","Full Suite","Notify","Workflow Completion Report"],
-  },
-  {
-    id: "demo-tpl-14",
-    name: "Epic: Two Repos",
-    description: "One epic, two repos, working at the same time. Scope and partition once → each cartridge works only its own repo's tasks, committing as it goes → a join step that fails if either side is short. Assign a cartridge per side at launch (\"assign per step\").",
-    stepNames: ["Scope & Partition","Work Repo A","Work Repo B","Verify Both Repos","Full Suite","Notify","Workflow Completion Report"],
-  },
-  {
     id: "demo-tpl-15",
     name: "Fast Lane: Build to Green",
     description: "The default lane for a new feature: build until the locked acceptance tests pass → NeonCore runs the full suite. Up to 3 attempts, then it asks you. No gate step, no report step.",
@@ -130,24 +100,6 @@ export const DEMO_TEMPLATES: DemoTemplate[] = [
     name: "Feature: Plan & Build",
     description: "A medium feature: plan the change, then build it to its locked acceptance tests. NeonCore runs the tests after it and has the checklist reviewed.",
     stepNames: ["Plan the change","Build","Workflow Completion Report"],
-  },
-  {
-    id: "demo-tpl-19",
-    name: "Jira Tasks Validation",
-    description: "Enter the Jira epic name or key in the launch prompt — each task in the epic is checked against the codebase and moved to Done if it meets its requirements, back to To Do if not.",
-    stepNames: ["Fetch & Save Tasks","Validate & Save Results","Notify","Workflow Completion Report"],
-  },
-  {
-    id: "demo-tpl-20",
-    name: "Product Strategy Session",
-    description: "Set the workflow description to the product/feature being reviewed. Premise challenge → alternatives → dual-voice analysis (CEO vs PM) → 10-dimension scorecard → action plan with a 3-year picture → capture learnings.",
-    stepNames: ["Context & Premise","Alternatives Analysis","Dual Voice Analysis","Strategy Review","Action Plan","Capture Learnings","Save to Project","Notify","Workflow Completion Report"],
-  },
-  {
-    id: "demo-tpl-21",
-    name: "QA Testing Guide",
-    description: "Produces a REUSABLE testing guide for this product — every flow, its steps, its expected result and how it fails — not a report of one QA run. Writes docs/qa/testing-guide.md. Re-run it to refresh the guide as the product changes.",
-    stepNames: ["Map What Can Be Tested","Write the Steps for Each Flow","Edge Cases and Data Setup","Write the Guide","Check It Is Followable","Notify","Workflow Completion Report"],
   },
   {
     id: "demo-tpl-22",

@@ -77,6 +77,11 @@ export interface Agent {
    * `sessionId`). Optional: older servers do not send it.
    */
   sessions?: CartridgeSession[];
+  /** A terminal's own agent (a seat): the cartridge it belongs to ('' or absent = a cartridge itself), and its session. */
+  parentAgentId?: string;
+  seatSession?: string;
+  /** What a terminal's own agent is on: its last prompt, else its first ('' when none). */
+  seatLabel?: string;
   /**
    * Which model this cartridge runs, as the capability router keys on it. Reported by
    * the engine in its trouble-signal payload, NOT at registration — the relay registers
@@ -1709,6 +1714,8 @@ export interface DeliveryReading {
   untiedTokens?: number;
 }
 export interface RoadmapEpic {
+  /** While its run is on (Start epic, Lightspeed): each feature's place in its pipeline. */
+  runProgress?: { id: string; name: string; phase: string; stage: string; attention: string }[];
   /** Its delivery score: null when it is not accepted or has no feature. Absent on an older server. */
   score?: EpicDeliveryScore | null;
   /** Which finding or part of the goal it answers ('' or absent = none said). */
@@ -1771,6 +1778,8 @@ export interface ListRun {
 export interface RoadmapChart {
   /** Run the list on this project; absent from older servers. */
   listRun?: ListRun;
+  /** The repos whose cartridges may run this project's work (normalised); only they are offered. */
+  projectRepos?: string[];
   project: { id: string; name: string };
   vision: string;
   /** The outcome of the goal the project serves (its name and measure): shown with the vision. null or absent when it serves none. */

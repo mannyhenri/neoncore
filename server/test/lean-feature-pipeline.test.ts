@@ -35,7 +35,7 @@ const names = () => availableTemplates().map((t) => t.name);
 
 test('the registry names real templates — a rename cannot silently let a stage back in', () => {
   for (const n of [...Object.keys(NOT_PER_FEATURE), ...LARGE_ONLY]) assert.ok(names().includes(n), `"${n}" is not a template`);
-  for (const n of ['Super QA', 'CE: Phase 5 — QA', 'CE: Phase 7 — Compound', 'CE: Phase 6 — Ship']) assert.ok(NOT_PER_FEATURE[n], `${n} must not run per feature`);
+  for (const n of ['Super QA', 'CE: Phase 7 — Compound']) assert.ok(NOT_PER_FEATURE[n], `${n} must not run per feature`);
   assert.ok(LARGE_ONLY.includes('CE: Phase 4 — Review'));
 });
 

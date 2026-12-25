@@ -101,6 +101,11 @@ export interface Agent {
    * Optional: older servers, and events built outside the agents route, do not send it.
    */
   sessions?: import('./lib/cartridge-sessions.js').CartridgeSession[];
+  /** A terminal's own agent (lib/session-agents.ts): its cartridge ('' = a cartridge itself) and its session. */
+  parentAgentId?: string;
+  seatSession?: string;
+  /** What a terminal's own agent is on: its last prompt, else its first ('' when none). */
+  seatLabel?: string;
   /**
    * Which model this cartridge runs, as the capability router keys on it. Reported by
    * the engine in its trouble-signal payload, NOT at registration — the relay registers

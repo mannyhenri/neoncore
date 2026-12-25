@@ -16,6 +16,7 @@
  * from its focus, runs as a confer, and when it finishes the pipeline moves to the next stage.
  */
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';

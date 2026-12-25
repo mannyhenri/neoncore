@@ -1,5 +1,6 @@
 // FIRST import — everything below reaches db.ts.
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { countsOwed } from '../src/lib/coverage-loop.ts';
 import { loopCountRequirements } from '../src/lib/workflow-loop.ts';
 import { test, before, after } from 'node:test';

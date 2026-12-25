@@ -31,6 +31,7 @@ import { intakeForFeature, stopEpic, EPIC_RUN_INVOLVEMENT } from './epic-run.js'
 import { gateOf } from './qa/delivery-gate-store.js';
 import { entryForDoneFeature } from './project-changelog.js';
 import { docsChanged } from './project-docs.js';
+import { assertAgentServesProject, agentServesProject } from './project-agents.js';
 
 for (const [col, decl] of [
   ['list_running', 'INTEGER NOT NULL DEFAULT 0'], ['list_agent', "TEXT NOT NULL DEFAULT ''"],
@@ -149,6 +150,11 @@ export function advanceList(projectId: string): string | null {
     setNote(projectId, `Waiting: ${left.length} feature${left.length === 1 ? '' : 's'} left, none ready (waiting on another feature or epic)`);
     return null;
   }
+  if (cartridgeExists(r.list_agent) && !agentServesProject(r.list_agent, projectId)) {
+    setNote(projectId, "Stopped: the planner cartridge is not one of this project's — switch the list on again with one of its own");
+    setRunning(projectId, false);
+    return null;
+  }
   if (!cartridgeExists(r.list_agent)) {
     setNote(projectId, 'Stopped: the planner cartridge no longer exists — switch the list on again');
     setRunning(projectId, false);
@@ -168,6 +174,7 @@ export function startListRun(projectId: string, agentId: string): { started: str
   if (!rowOf(projectId)) throw new RoadmapError('project not found', 404);
   if (!agentId) throw new RoadmapError('pick the cartridge that plans each feature');
   if (!cartridgeExists(agentId)) throw new RoadmapError('that cartridge no longer exists');
+  assertAgentServesProject(agentId, projectId);
   const count = (db.prepare('SELECT COUNT(*) AS n FROM goals WHERE project_id = ?').get(projectId) as { n: number }).n;
   if (!count) throw new RoadmapError('this project has no features yet');
   for (const { id } of db.prepare('SELECT id FROM epics WHERE project_id = ? AND running = 1').all(projectId) as { id: string }[]) stopEpic(id);

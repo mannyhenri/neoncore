@@ -2,4 +2,4 @@
 // Ambient motion: frames made from the drawn art, played all the time.
 export interface AmbientStrip { src: string; frames: number; fps: number }
 /** In place of a structure's still sprite, by kit name. `w`,`h`: one frame, in the still sprite's own pixels (larger when the motion needs room). */
-export const AMBIENT_PROPS: Record<string, AmbientStrip & { w: number; h: number }> = { 'holo-table': { src: '/world/ambient/holo-table.png', frames: 8, fps: 6, w: 340, h: 284 }, 'water-station': { src: '/world/ambient/water-station.png', frames: 8, fps: 6, w: 340, h: 280 }, 'dish': { src: '/world/ambient/dish.png', frames: 8, fps: 4, w: 349, h: 382 } };
+export const AMBIENT_PROPS: Record<string, AmbientStrip & { w: number; h: number }> = { 'holo-table': { src: '/world/ambient/holo-table.png', frames: 20, fps: 12, w: 340, h: 284 }, 'water-station': { src: '/world/ambient/water-station.png', frames: 20, fps: 12, w: 340, h: 280 }, 'dish': { src: '/world/ambient/dish.png', frames: 20, fps: 8, w: 349, h: 382 } };

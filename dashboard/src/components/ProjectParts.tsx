@@ -7,6 +7,7 @@
  * project → features (a feature is a goal row filed under a project), and these pieces serve it
  * unchanged apart from their wording.
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ConferModePicker, type ConferMode, type ConferIsolation } from './ConferModePicker';
@@ -794,7 +795,7 @@ export function LaunchFromProjectModal({ project, onClose }: { project: Project;
         >
           <option value="">— Pick a cartridge —</option>
           {agents.map((a) => (
-            <option key={a.id} value={a.id}>{a.repoName || a.name} ({a.status})</option>
+            <option key={a.id} value={a.id}>{agentLabel(a)} ({a.status})</option>
           ))}
         </select>
 
@@ -1069,7 +1070,7 @@ export function HeartbeatsPanel({ project }: { project: Project }) {
             >
               <option value="">— Any available agent —</option>
               {agents.map((a) => (
-                <option key={a.id} value={a.id}>{a.repoName || a.name}</option>
+                <option key={a.id} value={a.id}>{agentLabel(a)}</option>
               ))}
             </select>
           </div>

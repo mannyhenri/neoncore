@@ -1,5 +1,6 @@
 // FIRST import — db.ts seeds on load, and this must not touch the real database.
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../src/db.ts';

@@ -3,19 +3,19 @@ import type { AmbientStrip } from './ambient.generated';
 /** What moves on each map all the time (water, lights), by plate id. `x`,`y`,`w`,`h` are fractions of the plate. */
 export const MAP_AMBIENT: Record<string, Record<string, AmbientStrip & { x: number; y: number; w: number; h: number }>> = {
   base: {
-    pond: { src: '/world/ambient/base-pond.png', frames: 8, fps: 6, x: 0.19196, y: 0.86170, w: 0.38393, h: 0.13830 },
-    light: { src: '/world/ambient/base-light.png', frames: 8, fps: 5, x: 0.22321, y: 0.14362, w: 0.13765, h: 0.14096 },
+    pond: { src: '/world/ambient/base-pond.webp', frames: 36, fps: 12, x: 0.17411, y: 0.86303, w: 0.34747, h: 0.13697 },
+    light: { src: '/world/ambient/base-light.webp', frames: 24, fps: 12, x: 0.22321, y: 0.14362, w: 0.13765, h: 0.14096 },
   },
   city: {
-    pond: { src: '/world/ambient/city-pond.png', frames: 8, fps: 6, x: 0.32887, y: 0.80053, w: 0.18750, h: 0.14628 },
-    light: { src: '/world/ambient/city-light.png', frames: 8, fps: 5, x: 0.64583, y: 0.36702, w: 0.04762, h: 0.06117 },
+    pond: { src: '/world/ambient/city-pond.webp', frames: 36, fps: 12, x: 0.34003, y: 0.80585, w: 0.14732, h: 0.12500 },
+    light: { src: '/world/ambient/city-light.webp', frames: 24, fps: 12, x: 0.64583, y: 0.36702, w: 0.04762, h: 0.06117 },
   },
   ruin: {
-    pond: { src: '/world/ambient/ruin-pond.png', frames: 8, fps: 6, x: 0.43452, y: 0.69681, w: 0.11905, h: 0.13564 },
-    light: { src: '/world/ambient/ruin-light.png', frames: 8, fps: 5, x: 0.84821, y: 0.02660, w: 0.06324, h: 0.15957 },
+    pond: { src: '/world/ambient/ruin-pond.webp', frames: 36, fps: 12, x: 0.43601, y: 0.73005, w: 0.11161, h: 0.09043 },
+    light: { src: '/world/ambient/ruin-light.webp', frames: 24, fps: 12, x: 0.84821, y: 0.02660, w: 0.06324, h: 0.15957 },
   },
   ice: {
-    pond: { src: '/world/ambient/ice-pond.png', frames: 8, fps: 6, x: 0.43601, y: 0.84840, w: 0.08036, h: 0.07447 },
-    light: { src: '/world/ambient/ice-light.png', frames: 8, fps: 5, x: 0.88988, y: 0.39362, w: 0.03125, h: 0.19149 },
+    pond: { src: '/world/ambient/ice-pond.webp', frames: 36, fps: 12, x: 0.43899, y: 0.87234, w: 0.06027, h: 0.04255 },
+    light: { src: '/world/ambient/ice-light.webp', frames: 24, fps: 12, x: 0.88988, y: 0.39362, w: 0.03125, h: 0.19149 },
   },
 };

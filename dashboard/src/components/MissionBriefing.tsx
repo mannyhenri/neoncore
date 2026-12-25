@@ -9,6 +9,7 @@
  *   4. Plan      — epics, then features with criteria (the "Plan from a document" machinery).
  *   5. Priority  — order the features and set the MVP cut line, then review and launch to the roadmap.
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
@@ -162,7 +163,7 @@ function AgentPicker({ agents, value, onChange }: { agents: Agent[]; value: stri
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Captain (cartridge)"
       className="glass-input rounded-[10px] px-2 py-1.5 text-[13px] text-gray-300 max-w-[260px]">
       {agents.length === 0 && <option value="">No cartridge online</option>}
-      {agents.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}{a.status === 'working' ? ' (busy — will queue)' : ''}</option>)}
+      {agents.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}{a.status === 'working' ? ' (busy — will queue)' : ''}</option>)}
     </select>
   );
 }

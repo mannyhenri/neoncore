@@ -20,7 +20,7 @@ const epic = (over: Partial<RoadmapEpic> = {}) => ({ id: 'e1', name: 'Get paid',
 describe('epic run controls', () => {
   it('breaks the epic into features and starts it with the picked cartridge', async () => {
     const changed = vi.fn();
-    render(<EpicRunControls epic={epic()} onChanged={changed} />);
+    render(<EpicRunControls projectRepos={["/r"]} epic={epic()} onChanged={changed} />);
     const breakdown = screen.getByText('✦ Break into features') as HTMLButtonElement;
     await waitFor(() => expect(breakdown.disabled).toBe(false));
     fireEvent.click(breakdown);
@@ -32,9 +32,17 @@ describe('epic run controls', () => {
   });
 
   it('a running epic shows its note and can be stopped', async () => {
-    render(<EpicRunControls epic={epic({ run: { running: true, note: 'Building Send invoice (1 of 2)' } })} />);
+    render(<EpicRunControls projectRepos={["/r"]} epic={epic({ run: { running: true, note: 'Building Send invoice (1 of 2)' } })} />);
     expect(screen.getByText('Building Send invoice (1 of 2)')).toBeTruthy();
     fireEvent.click(screen.getByText('■ Stop epic'));
     await waitFor(() => expect(api.stopEpic).toHaveBeenCalledWith('e1'));
+  });
+});
+
+describe('epic run controls · only the project\'s own cartridges', () => {
+  it("a cartridge of another repo is not offered: gridlight-manager's agent cannot run Neoncore's epic", async () => {
+    render(<EpicRunControls projectRepos={['/code/neoncore']} epic={epic()} />);
+    expect(await screen.findByText('No cartridge of this project online')).toBeTruthy();
+    expect((screen.getByText('▶ Start epic').closest('button') as HTMLButtonElement).disabled).toBe(true);
   });
 });

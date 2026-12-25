@@ -9,6 +9,7 @@
  * Confer's version of the same loop is in confer-epic-loop.test.ts.
  */
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../src/db.ts';

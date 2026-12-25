@@ -213,16 +213,15 @@ test('NO template step writes to a path on one person\'s machine', () => {
   assert.deepEqual(offenders, []);
 });
 
-test('Deep Research saves the epic INTO the repository, where the epic templates look', () => {
+test('Deep Research saves the epic INTO the repository, under docs/plans/', () => {
   const tpl = templateNamed('Deep Research')!;
   const save = stepsOf(tpl.id).find((s) => s.name === 'Save Epic');
   assert.ok(save, 'no Save Epic step');
   const prompt = String(cfg(save).prompt ?? '');
   assert.match(prompt, /git rev-parse --show-toplevel/, 'does not resolve the repository root');
   assert.match(prompt, /docs\/plans\/EPIC-\[slug\]\.md/, 'does not save under docs/plans/');
-  // …which is one of the places the epic templates resolve an epic from.
-  const epic = stepsOf(templateNamed('Epic: Task by Task')!.id).map((s) => String(cfg(s).prompt ?? '')).join('\n');
-  assert.ok(epic.includes('docs/plans/*.md'), 'Epic: Task by Task no longer looks in docs/plans/');
+  // (The epic templates that read it from there were retired — Workflows that fit the map; a plan
+  // from a document reads it now.)
 });
 
 test('EVERY continue-to-workflow step names a template that exists', () => {
@@ -296,6 +295,7 @@ test('EVERY task-list template is read by the engine for coverage and keeps a pr
     const all = steps.map((s) => String(cfg(s).prompt ?? '')).join('\n');
     if (!/PROGRESS:/.test(all) || !/docs\/progress\//.test(all)) wrong.push(`${name}: no progress document at docs/progress/`);
   }
-  assert.ok(found >= 4, `expected the task-list templates (Confer, the two epics, CE Develop and Optimize), found ${found}`);
+  // Confer alone since the epic loops were retired (Workflows that fit the map, TEMPLATE_ANSWERS).
+  assert.ok(found >= 1, `expected the task-list template (Confer), found ${found}`);
   assert.deepEqual(wrong, []);
 });

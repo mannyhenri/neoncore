@@ -13,7 +13,8 @@
  *
  * There is no fallback figure: an unknown character draws nothing.
  */
-import { ANIMATION_NAMES } from './anim';
+import { ANIMATION_NAMES, STAND_IN } from './anim';
+import { CREW_POSES } from './crewPoses.generated';
 import type { AnimationName } from './anim';
 import { PACK } from './theme';
 import type { CREW_ATLAS as BaseAtlas } from './crewAtlas.generated';
@@ -22,9 +23,12 @@ import type { CREW_ATLAS as BaseAtlas } from './crewAtlas.generated';
  *  character ids, cycles and cell size in every theme. */
 const CREW_ATLAS = PACK.crew as unknown as typeof BaseAtlas;
 
+export interface Strip { row: number; frames: number; /** How far down its cell (0–1) the figure starts. */ top: number }
 export interface CrewSheet {
   /** Served from dashboard/public, e.g. '/world/crew/mechanic.png'. */
   src: string;
+  /** Its second sheet (crewPoses.generated.ts): cycles the first one does not have, in cells of the same size. */
+  poses?: { src: string; rows: Partial<Record<AnimationName, Strip>> };
   /** Size of one cell in the image, in pixels. */
   frameW: number;
   frameH: number;
@@ -45,12 +49,28 @@ export const CREW_SHEETS: Record<string, CrewSheet> = Object.fromEntries(
       ANIMATION_NAMES.filter((name) => (CREW_ATLAS.rows as readonly string[]).includes(name))
         .map((name) => [name, { row: (CREW_ATLAS.rows as readonly string[]).indexOf(name), frames: CREW_ATLAS.frames, top: (tops as Record<string, number>)[name] }]),
     ) as CrewSheet['rows'];
-    return [id, { src, frameW: CREW_ATLAS.cell, frameH: CREW_ATLAS.cell, rows }];
+    const extra = CREW_POSES.characters[id];
+    const poses = extra && { src: extra.src, rows: Object.fromEntries(CREW_POSES.rows.map((name, row) => [name, { row, frames: CREW_POSES.frames, top: extra.tops[name] }])) };
+    return [id, { src, frameW: CREW_ATLAS.cell, frameH: CREW_ATLAS.cell, rows, poses }];
   }),
 );
 
 export function sheetFor(character: string): CrewSheet | null {
   return CREW_SHEETS[character] ?? null;
+}
+
+/** Where a character's cycle is drawn: on which sheet, in which row of how many. One it has not got is its stand-in, then `idle`. */
+export function stripFor(sheet: CrewSheet, anim: AnimationName): Strip & { src: string; cycle: AnimationName; rows: number; cols: number } {
+  for (const cycle of [anim, STAND_IN[anim], 'idle' as const]) {
+    if (!cycle) continue;
+    for (const from of [sheet, sheet.poses]) {
+      const strip = from?.rows[cycle];
+      if (!from || !strip) continue;
+      const all = Object.values(from.rows).filter((r) => r !== undefined);
+      return { ...strip, src: from.src, cycle, rows: Math.max(...all.map((r) => r.row)) + 1, cols: Math.max(...all.map((r) => r.frames)) };
+    }
+  }
+  return { ...sheet.rows.idle, src: sheet.src, cycle: 'idle', rows: 1, cols: 1 };
 }
 
 /**

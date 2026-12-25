@@ -28,6 +28,7 @@
  * have passed while Two Repos kept skipping.
  */
 import './helpers/isolated-db.js';
+import { seedRetiredTemplates } from './helpers/retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../src/db.js';
@@ -52,6 +53,7 @@ function pickingLoops(): { wf: string; step: string; prompt: string }[] {
 
 test('the seeded templates contain task-picking loops at all', () => {
   seedDefaultTemplates();
+  seedRetiredTemplates();   // the retired epic loops still exercise the engine (helpers/retired-templates.ts)
   const loops = pickingLoops();
   // Non-vacuity: if the discovery query breaks, every assertion below passes on an empty set,
   // which is the failure mode this whole file exists to prevent one level down.

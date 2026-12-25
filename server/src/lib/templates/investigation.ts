@@ -1,4 +1,4 @@
-/** Standard workflow templates: Bug Hunter, Feature Validation, Deep Research and Jira Tasks Validation. Seeded on every boot by ./index.ts. */
+/** Standard workflow templates: Bug Hunter, Feature Validation and Deep Research. Seeded on every boot by ./index.ts. */
 import { randomUUID } from 'crypto';
 import type { SeedKit } from './kit.js';
 
@@ -200,37 +200,4 @@ export function seedInvestigation({ now, stableId, insertWorkflow, step, cc, gat
       { connectorType: 'system-notify', title: 'Deep Research — Done', message: '{{workflowName}} finished. Your epic is ready in NeonCore.' }, [s6b]);
   }
 
-  // ── 8. Jira Tasks Validation ──────────────────────────────────────────────
-  {
-    const wfId = stableId('Jira Tasks Validation');
-    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID();
-    insertWorkflow.run(wfId, 'Jira Tasks Validation',
-      'Enter the Jira epic name or key in the launch prompt — each task in the epic is checked against the codebase and moved to Done if it meets its requirements, back to To Do if not.', now);
-
-    // Step 1: Fetch all tasks and save to file — output only path + count, not the full dump
-    step(wfId, s1, 'Fetch & Save Tasks',
-      'Query Jira for every task in the epic, save full details to a local MD file, and output only the file path and task count.',
-      300, 80, 'claude-code',
-      {
-        ...cc('researcher'), workflowContext: true,
-        prompt: 'The Jira epic to validate is specified above.\n\n**Write task details to a file, not to this conversation — the next step reads from disk. Process tasks one at a time.**\n\n1. DISCOVER JIRA CLI — Try `jira --version`, `jira-cli --version`, or look for jira scripts in package.json / Makefile. Identify the exact command syntax for this project.\n\n2. FIND PROJECT ROOT — Run `git rev-parse --show-toplevel` to get the absolute project root path.\n\n3. DERIVE SLUG — Convert the epic name to kebab-case (e.g. "Document Generation" → "document-generation").\n\n4. CREATE OUTPUT FILE — Create the directory and initialize the file with a header only:\n   Path: `{project-root}/.neoncore/jira-validation/{epic-slug}-tasks.md`\n   Header:\n   ```\n   # Jira Tasks — [Epic Name]\n   Fetched: [today\'s date]\n   ---\n   ```\n\n5. COLLECT ALL LEAF TASKS (recursive, any depth):\n   Start with the specified epic key. Use a queue/stack approach:\n   a. Fetch the direct children of the current item (use the Jira CLI to list child issues or search by parent/epic-link).\n   b. For each child: if it is itself an epic or has its own children (sub-epic), add it to the queue to recurse into — do NOT add it as a task.\n   c. If it is a leaf task (story, task, subtask, bug — no children of its own), add it to the task list.\n   d. Continue until the queue is empty. You now have all leaf-level tasks from the entire hierarchy.\n   Do not include parent epics in the task list — only leaf issues.\n   Order the final list by creation date.\n   Note the total count.\n\n6. ITERATE THROUGH EACH LEAF KEY — For every issue key, one at a time:\n   a. Fetch the full details for that single issue: title, current status, created date, description, acceptance criteria, technical notes.\n   b. IMMEDIATELY APPEND to the tasks file in this format:\n      ```\n      ## [ISSUE-KEY] — [Title]\n      **Status:** [current status] | **Created:** [date]\n      **Requirements:**\n      [full description and acceptance criteria]\n      ---\n      ```\n   c. Fetch one, write one, move on.\n\n7. OUTPUT ONLY these two lines when done:\n   ```\n   Tasks file: {absolute path to the saved file}\n   Total tasks: N\n   ```',
-      }, []);
-
-    // Step 2: Read tasks from file, validate each, append results to a second file incrementally
-    step(wfId, s2, 'Validate & Save Results',
-      'Read the saved tasks file, validate each task against the codebase one by one, append results to a results file as it goes, and move it to "Done" in Jira when it meets its requirements, to "To Do" when not.',
-      300, 310, 'claude-code',
-      {
-        ...cc('reviewer'),
-        prompt: 'The previous step saved the Jira tasks to a file; read them from disk, not from this conversation.\n\n1. READ THE TASKS FILE — the "Tasks file:" path in the previous step\'s output.\n\n2. READ THE EPIC SLUG — Derive it from the tasks filename (e.g. `document-generation-tasks.md` → slug is `document-generation`).\n\n3. PREPARE RESULTS FILE (MERGE MODE) — The results file path is:\n   `{same directory}/{epic-slug}-results.md`\n   Check if it already exists:\n   - **If it does NOT exist**: create it with this header:\n     ```\n     # Jira Validation Results — [Epic Name]\n     Validated: [today\'s date]\n     ---\n     ```\n   - **If it DOES exist**: read it and extract every ISSUE-KEY that already has a `VERDICT:` line. These tasks are already validated — skip them in this run. Then append a re-run separator:\n     ```\n     --- Re-run: [today\'s date] ---\n     ```\n   Do not delete or overwrite existing results — only append new ones.\n\n4. FOR EACH TASK in the tasks file (in order) that has NOT already been validated:\n\n   a. READ its requirements from the tasks file.\n\n   b. INVESTIGATE the codebase for the relevant implementation. Check:\n      - Is the feature/fix implemented?\n      - Do all details match the requirements exactly?\n      - Are edge cases and error states handled as specified?\n      - Are tests present if required?\n\n   c. DECIDE and ACT:\n      - **MEETS ALL REQUIREMENTS** → run the Jira CLI transition to move it to "Done"\n      - **DOES NOT FULLY MEET** → run the Jira CLI transition to move it to "To Do"\n\n   d. IMMEDIATELY APPEND this result to the results file (do not wait until all tasks are done):\n      ```\n      ## [ISSUE-KEY] — [Title]\n      VERDICT: ✅ Done | ❌ To Do\n      REASON: [1-2 sentences on what was found or what is specifically missing]\n      ---\n      ```\n\n5. After all tasks are processed, OUTPUT ONLY:\n   ```\n   Results file: {absolute path to results file}\n   ✅ Marked Done: N\n   ❌ Marked To Do: N\n   ⏭️ Skipped (already validated): N\n   ```\n\nDo not output individual task verdicts to the conversation — they are saved in the results file.',
-      }, [s1]);
-
-    // Step 3: Notify, carrying the validate step's tally ({{result}} is its output). No summary
-    // step of its own: the engine's Workflow Completion Report ends every run.
-    step(wfId, s3, 'Notify',
-      'System notification: Jira Tasks Validation workflow complete, with the task tally.',
-      300, 540, 'connector',
-      { connectorType: 'system-notify', title: 'Jira Validation — Done', message: '{{workflowName}} finished.\n{{result}}' },
-      [s2]);
-  }
 }

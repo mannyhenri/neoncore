@@ -524,13 +524,24 @@ function conferPeerPin(agentId: string, otherAgentId: string): SessionRow | unde
   const rows = db.prepare(
     "SELECT participant_ids, participant_sessions FROM confer_sessions WHERE status = 'running' ORDER BY created_at DESC",
   ).all() as Array<{ participant_ids: string; participant_sessions: string }>;
+  // A participant may be ONE TERMINAL of a cartridge (a seat, lib/session-agents.ts: id
+  // `<cartridge>~<session>`): a confer of terminal 1 with a Codex pins terminal 1, so a peer writing
+  // to the cartridge as a whole means that terminal. Either side may be a seat.
+  const seatSession = (id: string, cartridge: string): string | undefined =>
+    id.startsWith(`${cartridge}~`) ? id.slice(cartridge.length + 1) : undefined;
+  const isOrSeatOf = (id: string, cartridge: string) => id === cartridge || !!seatSession(id, cartridge);
   for (const c of rows) {
     try {
       const ids = JSON.parse(c.participant_ids || '[]') as string[];
-      if (!ids.includes(agentId) || !ids.includes(otherAgentId)) continue;
+      if (!ids.some((id) => isOrSeatOf(id, agentId)) || !ids.some((id) => isOrSeatOf(id, otherAgentId))) continue;
       const key = (JSON.parse(c.participant_sessions || '{}') as Record<string, string>)[agentId];
       const row = key ? rowById(key) : undefined;
       if (row && !row.ended_at) return row;
+      const seats = ids.map((id) => seatSession(id, agentId)).filter((s): s is string => !!s);
+      if (seats.length === 1) {
+        const seat = rowById(seats[0]);
+        if (seat && !seat.ended_at) return seat;
+      }
     } catch { /* skip a malformed row */ }
   }
   return undefined;

@@ -17,10 +17,7 @@ import type { FeatureSize } from './acceptance-contract.js';
 /** Never a stage of a single feature — with why, said to the planner when it tries. */
 export const NOT_PER_FEATURE: Record<string, string> = {
   'Super QA': 'QA runs on the EPIC once most of its features are built, not per feature',
-  'CE: Phase 5 — QA': 'QA runs on the EPIC once most of its features are built, not per feature',
-  'QA Testing Guide': 'QA runs on the EPIC once most of its features are built, not per feature',
   'CE: Phase 7 — Compound': 'writing up learnings is not part of delivering the feature',
-  'CE: Phase 6 — Ship': 'NeonCore opens the PR, merges it and cleans up when the feature is marked done',
 };
 
 /**
@@ -28,7 +25,7 @@ export const NOT_PER_FEATURE: Record<string, string> = {
  * CEO and engineering plan reviews (CE: Phase 2 — Plan runs /plan-ceo-review and /plan-eng-review;
  * a small or medium feature's build plans in one step — lib/feature-tiers.ts).
  */
-export const LARGE_ONLY: readonly string[] = ['CE: Phase 4 — Review', 'Engineering Architecture Review', 'CE: Phase 2 — Plan', 'Product Strategy Session'];
+export const LARGE_ONLY: readonly string[] = ['CE: Phase 4 — Review', 'Engineering Architecture Review', 'CE: Phase 2 — Plan'];
 
 /** Steps every feature stage leaves out, whatever its template: NeonCore does them itself. */
 export const FEATURE_AUTO_SKIPS: readonly string[] = ['Open PR'];

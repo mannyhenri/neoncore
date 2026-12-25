@@ -36,8 +36,9 @@ function templateIds(): Map<string, string> {
 
 test('the registry is non-empty and matches what actually got seeded', () => {
   // A vacuous name list would make every assertion below pass trivially.
-  assert.ok(STANDARD_TEMPLATE_NAMES.length >= 20,
-    `expected the 20 standard templates, found ${STANDARD_TEMPLATE_NAMES.length}`);
+  // 16 since Workflows that fit the map retired eight (TEMPLATE_ANSWERS).
+  assert.ok(STANDARD_TEMPLATE_NAMES.length >= 16,
+    `expected the 16 standard templates, found ${STANDARD_TEMPLATE_NAMES.length}`);
   const seeded = templateIds();
   const missing = STANDARD_TEMPLATE_NAMES.filter((n) => !seeded.has(n));
   assert.deepEqual(missing, [], `these standard templates were never seeded: ${missing.join(', ')}`);

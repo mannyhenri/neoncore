@@ -22,6 +22,7 @@ import {
 } from '../lib/roadmap.js';
 import { startEpic, stopEpic, breakDownEpic, startEpicRunSweep } from '../lib/epic-run.js';
 import { startListRun, stopListRun, listRunOf, listRunning, startListRunSweep } from '../lib/list-run.js';
+import { projectRepoSet } from '../lib/project-agents.js';
 import { startLightspeed } from '../lib/epic-lightspeed.js';
 import { setProjectPromise } from '../lib/promise.js';
 import { deliveryReading, resetBaseline, deliveryCsv, type Period } from '../lib/delivery-score.js';
@@ -36,7 +37,20 @@ function fail(res: Response, err: unknown): void {
 function chart(res: Response, projectId: string): void {
   const c = chartOf(projectId);
   if (!c) { res.status(404).json({ error: 'Project not found' }); return; }
-  res.json({ ...c, listRun: listRunOf(projectId) });
+  // projectRepos: the repos whose cartridges may run this project's work (lib/project-agents.ts).
+  // A running epic (Start epic, Lightspeed) carries each feature's place in its pipeline, so the card
+  // shows how far the run has got — not only which feature it is on.
+  const epics = c.epics.map((e) => (e.run?.running ? { ...e, runProgress: e.features.map((f) => featureProgress(f.id, f.name)) } : e));
+  res.json({ ...c, epics, listRun: listRunOf(projectId), projectRepos: [...projectRepoSet(projectId)] });
+}
+/** Where a feature of a running epic stands: its pilot's phase and current stage, and what it waits on. */
+function featureProgress(goalId: string, name: string): { id: string; name: string; phase: string; stage: string; attention: string } {
+  const p = db.prepare('SELECT id, phase, attention FROM goal_pilots WHERE goal_id = ? ORDER BY created_at DESC LIMIT 1').get(goalId) as
+    { id: string; phase: string; attention: string } | undefined;
+  if (!p) return { id: goalId, name, phase: 'not started', stage: '', attention: '' };
+  const st = db.prepare("SELECT title, status FROM goal_pilot_stages WHERE pilot_id = ? AND status NOT IN ('pending', 'completed', 'skipped', 'cancelled') ORDER BY position LIMIT 1").get(p.id) as
+    { title: string; status: string } | undefined;
+  return { id: goalId, name, phase: p.phase, stage: st ? `${st.title} (${st.status})` : '', attention: p.attention || '' };
 }
 const projectOfEpic = (epicId: string) =>
   (db.prepare('SELECT project_id FROM epics WHERE id = ?').get(epicId) as { project_id?: string } | undefined)?.project_id ?? '';

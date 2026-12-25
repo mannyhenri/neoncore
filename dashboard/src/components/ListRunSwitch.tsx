@@ -8,15 +8,17 @@
  *
  * Given `run` (the Roadmap already has the chart), it shows that; without it, it reads the chart itself.
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import type { Agent, ListRun } from '../types';
-import { plannerCandidates } from '../lib/goalPilot';
+import { projectCandidates } from '../lib/goalPilot';
 
 const btn = 'h-9 px-3 rounded-[9px] border text-[12px] font-semibold whitespace-nowrap disabled:opacity-40';
 
-export function ListRunSwitch({ projectId, run: given, onChanged }: { projectId: string; run?: ListRun | null; onChanged?: () => void }) {
+export function ListRunSwitch({ projectId, run: given, projectRepos: givenRepos, onChanged }: { projectId: string; run?: ListRun | null; projectRepos?: readonly string[]; onChanged?: () => void }) {
   const [fetched, setFetched] = useState<ListRun | null>(null);
+  const [fetchedRepos, setFetchedRepos] = useState<readonly string[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentId, setAgentId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,12 +26,14 @@ export function ListRunSwitch({ projectId, run: given, onChanged }: { projectId:
   const run = given ?? fetched;
 
   const load = useCallback(() => {
-    if (given !== undefined) return;
-    api.getRoadmap(projectId).then((c) => setFetched(c.listRun ?? null)).catch(() => setFetched(null));
-  }, [projectId, given]);
+    if (given !== undefined && givenRepos !== undefined) return;
+    api.getRoadmap(projectId).then((c) => { setFetched(c.listRun ?? null); setFetchedRepos(c.projectRepos ?? []); }).catch(() => setFetched(null));
+  }, [projectId, given, givenRepos]);
+  const repos = givenRepos ?? fetchedRepos;
   useEffect(() => { load(); }, [load]);
   useEffect(() => { let live = true; Promise.resolve().then(() => api.getAgents()).then((a) => live && setAgents(a)).catch(() => {}); return () => { live = false; }; }, []);
-  const candidates = useMemo(() => plannerCandidates(agents, []), [agents]);
+  // Only the project's own cartridges — the server refuses any other (lib/project-agents.ts).
+  const candidates = useMemo(() => projectCandidates(agents, repos), [agents, repos]);
   useEffect(() => {
     const keep = run?.agentId && candidates.some((a) => a.id === run.agentId) ? run.agentId : '';
     if (!candidates.some((a) => a.id === agentId)) setAgentId(keep || candidates[0]?.id || '');
@@ -50,8 +54,8 @@ export function ListRunSwitch({ projectId, run: given, onChanged }: { projectId:
       {!on && (
         <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Cartridge that plans each feature"
           className="glass-input h-9 rounded-[9px] px-2 text-[12px] text-gray-300 max-w-[200px]">
-          {candidates.length === 0 && <option value="">No cartridge online</option>}
-          {candidates.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name}</option>)}
+          {candidates.length === 0 && <option value="">No cartridge of this project online</option>}
+          {candidates.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>)}
         </select>
       )}
       {on

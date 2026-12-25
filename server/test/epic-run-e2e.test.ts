@@ -1,5 +1,6 @@
 // FIRST import — everything below reaches db.ts.
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../src/db.ts';

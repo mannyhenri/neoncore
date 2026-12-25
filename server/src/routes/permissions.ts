@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { seatForEngineSession } from '../lib/session-agents.js';
 import path from 'path';
 import { Router } from 'express';
 import { v4 as uuid } from 'uuid';
@@ -128,6 +129,12 @@ router.post('/request', (req, res) => {
       return res.json({ decision: 'allowed', trustMode: true });
     }
   }
+
+  // EVERY TERMINAL IS ITS OWN AGENT (lib/session-agents.ts): a terminal with its own agent files its
+  // question and its approvals under that agent, so the map shows them on the terminal that asked —
+  // the cartridge itself is drawn as its terminals and would hold them out of sight.
+  const seatId = typeof sessionId === 'string' ? seatForEngineSession(resolvedAgentId, sessionId) : null;
+  if (seatId) resolvedAgentId = seatId;
 
   if (nativeQuestion && questionCallId) {
     const duplicate = db.prepare(`SELECT id, status FROM permissions WHERE agent_id = ?

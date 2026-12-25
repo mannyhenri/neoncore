@@ -12,6 +12,7 @@
  * SET-BASED: every marker of every step must survive, unless RETIRED below says why it went.
  */
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

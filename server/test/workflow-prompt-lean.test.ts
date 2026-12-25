@@ -11,6 +11,7 @@
  * SET-BASED: iterates the seeded registry, so a new template is checked the day it is added.
  */
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import db, { STANDARD_TEMPLATE_NAMES } from '../src/db.ts';

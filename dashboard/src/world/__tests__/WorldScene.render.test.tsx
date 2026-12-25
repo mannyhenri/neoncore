@@ -139,7 +139,7 @@ describe('WorldScene', () => {
       screen.getByRole('button', { name: new RegExp(`^Crew member ${repo}\\b`) }).closest('.world-member')!.getAttribute('data-anim');
     // The working agent plays one of the four work cycles — the one its own clock is on (props.ts).
     expect(WORK_CYCLES as readonly string[]).toContain(animOf('repo-working'));
-    expect(animOf('repo-waiting')).toBe('alert');
+    expect(animOf('repo-waiting')).toBe('wait');    // nothing to ask: arms folded
     expect(animOf('repo-idle')).toBe('alert');      // idle, but it has an approval pending
   });
 
@@ -157,7 +157,7 @@ describe('WorldScene', () => {
       rerender(<WorldScene agents={[...first, agent({ id: 'late', status: 'idle' })]} activitiesByAgent={{}} pendingPermissions={[]} stuckAlerts={[]} {...handlers} />);
       // It comes by shuttle: not on the map until the shuttle is down, then it walks out.
       expect(screen.queryByRole('button', { name: /^Crew member late\b/ })).toBeNull();
-      for (let t = 0; t < 4600; t += 100) act(() => { vi.advanceTimersByTime(100); });
+      for (let t = 0; t < 5700; t += 100) act(() => { vi.advanceTimersByTime(100); });
       expect(avatar('late').getAttribute('data-anim')).toBe('walk');
       expect(avatar('early').getAttribute('data-anim')).toBe('idle');   // and nobody else moves
 
@@ -206,12 +206,12 @@ describe('WorldScene', () => {
       const home = { left: figure().style.left, top: figure().style.top };
 
       fireEvent.pointerDown(handle(), { clientX: 500, clientY: 250, pointerId: 1, button: 0 });
-      fireEvent.pointerMove(handle(), { clientX: 700, clientY: 150, pointerId: 1 });
-      fireEvent.pointerUp(handle(), { clientX: 700, clientY: 150, pointerId: 1 });
+      fireEvent.pointerMove(handle(), { clientX: 700, clientY: 125, pointerId: 1 });
+      fireEvent.pointerUp(handle(), { clientX: 700, clientY: 125, pointerId: 1 });
       const moved = { left: figure().style.left, top: figure().style.top };
       expect(moved).not.toEqual(home);
       expect(parseFloat(moved.left) - parseFloat(home.left)).toBeCloseTo(20, 0);   // 200px of 1000
-      expect(parseFloat(moved.top) - parseFloat(home.top)).toBeCloseTo(-20, 0);    // 100px of 500, up
+      expect(parseFloat(moved.top) - parseFloat(home.top)).toBeCloseTo(-25, 0);    // 125px of 500, up
       expect(screen.queryByTestId('card'), 'a drag must not open the cartridge card').toBeNull();
 
       // Remembered: a fresh scene puts it where it was dropped.
@@ -451,18 +451,22 @@ describe('WorldScene', () => {
       expect(WORK_CYCLES as readonly string[]).toContain(anim());
       expect(where()).toBe(site);
 
-      // Work that ends in a question: the same brow-wipe, then it waves.
+      // Work that ends in waiting: the same brow-wipe, then it folds its arms.
       rerender(scene('waiting'));
       expect(anim()).toBe('rest');
       act(() => { vi.advanceTimersByTime(2100); });
-      expect(anim()).toBe('alert');
+      expect(anim()).toBe('wait');
       expect(where()).toBe(site);
 
       // Needing you: an idle agent with an approval stays at its site and waves.
       rerender(<WorldScene agents={at('idle')} activitiesByAgent={{}} pendingPermissions={[{ id: 'pz', agentId: 'mover', toolName: 'Bash', toolInput: '', description: 'x', status: 'pending', createdAt: iso(), decidedAt: null, response: '' }]} stuckAlerts={[]} {...handlers} />);
-      act(() => { vi.advanceTimersByTime(20_000); });
+      act(() => { vi.advanceTimersByTime(3000); });
       expect(anim()).toBe('alert');
       expect(where()).toBe(site);
+      // It goes on waving, with its arms folded in between.
+      const seen = new Set<string>();
+      for (let i = 0; i < 30; i++) { act(() => { vi.advanceTimersByTime(1000); }); seen.add(anim()!); }
+      expect([...seen].sort()).toEqual(['alert', 'wait']);
     } finally {
       vi.useRealTimers();
     }
@@ -492,7 +496,7 @@ describe('WorldScene', () => {
       expect(ship()!.dataset.shuttle).toBe('pad-north');
       expect(crewOnMap()).toBe(0);
       const frames: string[] = [];
-      step(4200, () => { if (frames[frames.length - 1] !== ship()!.dataset.frame) frames.push(ship()!.dataset.frame!); expect(crewOnMap(), 'nobody steps out of a shuttle still in the air').toBe(0); });
+      step(5300, () => { if (frames[frames.length - 1] !== ship()!.dataset.frame) frames.push(ship()!.dataset.frame!); expect(crewOnMap(), 'nobody steps out of a shuttle still in the air').toBe(0); });
       expect(frames, 'airborne, legs down, engines cutting').toEqual(['3', '2', '1']);
       step(400);
       // Down: the agent appears at the pad's door and walks to its site.
@@ -521,6 +525,16 @@ describe('WorldScene', () => {
     expect(want).toEqual(expect.arrayContaining(['pond', 'light', 'holo-table']));
     expect(strips.map((e) => e.dataset.ambient).sort()).toEqual(want);
     for (const el of strips) {
+      const onGround = AMBIENT_GROUND[el.dataset.ambient!];
+      if (onGround) {
+        // Water and lights: one animated picture each, looping for ever, laid over the painted map.
+        expect(el.querySelector('img')!.getAttribute('src')).toBe(onGround.src);
+        const film = readFileSync(resolve(PUBLIC, `.${onGround.src}`)); const anim = film.indexOf('ANIM');
+        expect(film.readUInt16LE(anim + 12), `${onGround.src} loops`).toBe(0);
+        expect(film.toString('latin1').split('ANMF').length - 1).toBe(onGround.frames);
+        expect(el.className).toContain('pointer-events-none');
+        continue;
+      }
       const strip = el.querySelector<HTMLElement>('.world-strip')!;
       const art = AMBIENT_GROUND[el.dataset.ambient!] ?? AMBIENT_PROPS[OUTPOST.structures.find((st) => st.id === el.dataset.ambient)!.sprite];
       // A drawn strip, stepped frame by frame, looping for ever, and never in the way of a click.
@@ -667,6 +681,80 @@ describe('WorldScene', () => {
     }
   });
 
+  it('at the table they talk; an agent whose turn is over and whose tests still run watches a monitor; work to look at is held out', () => {
+    live.confers = [{ id: 'k', status: 'running', participantIds: ['a', 'b'] }];
+    const list = [agent({ id: 'a', status: 'working' }), agent({ id: 'b', status: 'idle' }), agent({ id: 'c', status: 'background' as Agent['status'], backgroundWork: { items: [{ id: 'x', kind: 'shell', label: 'npm test', since: iso() }], at: iso() } } as never)];
+    render(scene(list));
+    expect(['a', 'b', 'c'].map((n) => figure(n).dataset.anim)).toEqual(['talk', 'talk', 'watch']);
+  });
+
+  it('the work it is drawn at is the work it does, and it does not change its mind with every call', () => {
+    vi.useFakeTimers();
+    try {
+      const doing = (command: string) => ({ w: [{ id: command, agentId: 'w', toolName: 'Bash', toolInput: JSON.stringify({ command }), toolOutput: '', status: 'completed', timestamp: iso() }] }) as never;
+      const list = [agent({ id: 'w', status: 'working' })];
+      const at = (command: string) => <WorldScene agents={list} activitiesByAgent={doing(command)} pendingPermissions={[]} stuckAlerts={[]} {...handlers} />;
+      const { rerender } = render(at('grep -rn x src'));
+      expect(figure('w').dataset.anim).toBe('kneel');
+      rerender(at('sed -i s/a/b/ x.ts')); act(() => { vi.advanceTimersByTime(100); });
+      expect(figure('w').dataset.anim).toBe('repair');
+      rerender(at('npm test')); act(() => { vi.advanceTimersByTime(3000); });
+      expect(figure('w').dataset.anim, 'kept for a few seconds').toBe('repair');
+      act(() => { vi.advanceTimersByTime(3500); });
+      expect(figure('w').dataset.anim).toBe('tend');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a feature delivered: the agents of that project cheer once, and nobody else', () => {
+    vi.useFakeTimers();
+    try {
+      const other = { ...atlas, id: 'p2', name: 'Other', cartridges: ['/code/x'], primaryRepo: '/code/x', featuresDone: 0 };
+      const list = [agent({ id: 'gl-dev', repoPath: '/code/gl-dev', status: 'working' }), agent({ id: 'x', repoPath: '/code/x', status: 'working' })];
+      extras.projects = [{ ...atlas, featuresDone: 1 }, other];
+      const { rerender } = render(scene(list));
+      expect(figure('gl-dev').dataset.anim).not.toBe('cheer');
+      extras.projects = [{ ...atlas, featuresDone: 2 }, other];
+      rerender(scene(list));
+      expect(figure('gl-dev').dataset.anim).toBe('cheer');
+      expect(figure('x').dataset.anim).not.toBe('cheer');
+      act(() => { vi.advanceTimersByTime(4100); });
+      expect(figure('gl-dev').dataset.anim).not.toBe('cheer');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('one agent messages another: it walks over, says so beside it, and goes back — a message from before the map opened does nothing', () => {
+    vi.useFakeTimers();
+    try {
+      extras.projects = [atlas, { ...atlas, id: 'p2', name: 'Other', cartridges: ['/code/x'], primaryRepo: '/code/x' }];
+      const list = [agent({ id: 'gl-dev', repoPath: '/code/gl-dev', status: 'working' }), agent({ id: 'x', repoPath: '/code/x', status: 'working' })];
+      const say = (id: string) => ({ id, agentId: 'gl-dev', toolName: 'mcp__neoncore__neoncore_message_agent', toolInput: JSON.stringify({ targetAgentId: 'x', message: 'yours' }), toolOutput: '', status: 'completed', timestamp: iso() });
+      const at = (calls: unknown[]) => <WorldScene agents={list} activitiesByAgent={{ 'gl-dev': calls } as never} pendingPermissions={[]} stuckAlerts={[]} {...handlers} />;
+      const spot = (n: string) => ({ x: parseFloat(figure(n).style.left), y: parseFloat(figure(n).style.top) });
+      const old = say('m0');
+      const { rerender } = render(at([old]));
+      const home = spot('gl-dev');
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(figure('gl-dev').dataset.errand).toBeUndefined();
+      rerender(at([old, say('m1')]));
+      expect(figure('gl-dev').dataset.errand).toBe('going');
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(figure('gl-dev').dataset.anim).toBe('walk');
+      let t = 0; while (figure('gl-dev').dataset.errand !== 'telling' && t++ < 80) act(() => { vi.advanceTimersByTime(500); });
+      expect(figure('gl-dev').dataset.anim).toBe('talk');
+      const [a, b] = [spot('gl-dev'), spot('x')];
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(12);
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(1);
+      expect(figure('gl-dev').dataset.facing).toBe(a.x < b.x ? '1' : '-1');
+      act(() => { vi.advanceTimersByTime(4100); });
+      expect(figure('gl-dev').dataset.errand).toBeUndefined();
+      t = 0; while (figure('gl-dev').dataset.anim === 'walk' && t++ < 80) act(() => { vi.advanceTimersByTime(500); });
+      expect(spot('gl-dev')).toEqual(home);
+      // Another one straight after: the same two do not walk again yet.
+      rerender(at([old, say('m2')]));
+      expect(figure('gl-dev').dataset.errand).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('a confer among agents of ONE project leaves them in their pod; one across projects brings them to the table', () => {
     extras.projects = [atlas, { ...atlas, id: 'p2', name: 'Other', cartridges: ['/code/x'], primaryRepo: '/code/x' }];
     const list = [
@@ -698,7 +786,7 @@ describe('WorldScene', () => {
       rerender(scene([stay, agent({ id: 'late', status: 'working', machine: 'beta.local' })]));
       // One dock: a second machine's agents land on it too.
       expect(ships(), 'beta lands on the one dock').toEqual(['pad-north']);
-      step(4600);
+      step(5700);
       const late = figure('late');
       expect(late.dataset.anim).toBe('walk');
       step(32_000);
@@ -717,7 +805,7 @@ describe('WorldScene', () => {
       let last: string[] = [];
       for (let t = 0; t < 40_000 && ghost(); t += 100) { last = [ghost()!.style.left, ghost()!.style.top]; act(() => { vi.advanceTimersByTime(100); }); }
       expect(last, 'ends at the dock').toEqual([pct(door('pad-north').x), pct(door('pad-north').y)]);
-      step(8000);
+      step(12_000);
       expect(ghost()).toBeNull();
       expect(ships()).toEqual([]);
       expect(document.querySelectorAll('.world-member')).toHaveLength(1);

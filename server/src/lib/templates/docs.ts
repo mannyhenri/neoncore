@@ -1,40 +1,8 @@
-/** Standard workflow templates: QA Testing Guide and Release Documentation. Seeded on every boot by ./index.ts. */
+/** Standard workflow template: Release Documentation. Seeded on every boot by ./index.ts. */
 import { randomUUID } from 'crypto';
 import type { SeedKit } from './kit.js';
 
-export function seedDocs({ now, stableId, insertWorkflow, step, cc, gate }: SeedKit): void {
-  // ── 0d. QA Testing Guide ──────────────────────────────────────────────────
-  //
-  // The gap: Super QA and CE Phase 5 both produce a REPORT OF ONE RUN — findings, a health
-  // score, bugs found. Neither produces a GUIDE: the reusable document that tells the next
-  // person (or the next agent) how to test this thing. Searched all templates for user guides,
-  // test plans, runbooks — zero. So every QA run rediscovers the flows from scratch.
-  {
-    const wfId = stableId('QA Testing Guide');
-    const s1 = randomUUID(), s2 = randomUUID(), s3 = randomUUID(), s4 = randomUUID(),
-          s5 = randomUUID(), s6 = randomUUID();
-    insertWorkflow.run(wfId, 'QA Testing Guide',
-      'Produces a REUSABLE testing guide for this product — every flow, its steps, its expected result and how it fails — not a report of one QA run. Writes docs/qa/testing-guide.md. Re-run it to refresh the guide as the product changes.', now);
-
-    step(wfId, s1, 'Map What Can Be Tested', 'Enumerate every user-facing flow from the code, not from memory.', 300, 50, 'claude-code',
-      { ...cc('tester'), prompt: 'Enumerate EVERY testable user-facing flow in this product, derived from the CODE — routes, screens, commands, jobs — not from what you remember about it.\n\n1. Find the entry points: HTTP routes, UI screens/views, CLI commands, scheduled jobs, webhooks.\n2. For each, identify the user-visible flow it belongs to. A flow is something a person does end to end ("launch a workflow", "approve a permission"), not a function call.\n3. Group flows by area, and mark each CRITICAL / IMPORTANT / MINOR — critical means the product is broken without it.\n4. Note which flows have automated coverage already (find the tests) and which have none.\n\nSTATE THE COUNT: "N flows across M areas — X critical, Y already covered by automated tests."\n\nThis enumeration is the spine of the guide. A flow missed here is a flow nobody tests.' }, []);
-
-    step(wfId, s2, 'Write the Steps for Each Flow', 'Concrete, followable steps — no "verify it works".', 300, 225, 'claude-code',
-      { ...cc('tester'), prompt: 'For EVERY flow enumerated above — iterate the list, skip none — write the actual test procedure.\n\nEach flow gets:\n- **Preconditions** — what must be true first (logged in? data seeded? a cartridge running?). Name them concretely.\n- **Steps** — numbered, each a single action a person can perform without interpretation. "Click Run Workflow" not "start the workflow".\n- **Expected result** — what you should SEE. A specific string, state or screen, not "it works".\n- **How it fails** — the realistic failure modes and what each looks like. This is the part that turns a script into a guide: it tells the tester what they are looking at when it goes wrong.\n\nWrite it so someone who has never used this product can follow it. Where a step needs a value (a URL, an id, a file), say where to get that value.\n\nIf a flow cannot be tested manually, say so and say why — that is a finding, not an omission.' }, [s1]);
-
-    step(wfId, s3, 'Edge Cases and Data Setup', 'The cases that break in production, and how to create them.', 300, 400, 'claude-code',
-      { ...cc('tester'), prompt: 'A guide that only covers the happy path is a demo script. For each CRITICAL flow above, add the cases that actually break:\n\n- **Empty / first-run state** — nothing created yet. The most common broken screen in any product.\n- **Boundary** — one item, many items, maximum length, zero, negative.\n- **Failure injection** — the network is down, the dependency is offline, the file is missing, permission denied. Say HOW to create each condition in this product specifically.\n- **Concurrency** — two of something at once, where that is possible here.\n- **Interrupted** — the user closes the tab / the process dies mid-operation.\n\nThen write a **Test Data** section: exactly how to get the system into each state needed above — commands, fixtures, SQL, UI steps. A guide whose setup is "have some data" is a guide nobody can follow.' }, [s2]);
-
-    step(wfId, s4, 'Write the Guide', 'One document, on disk, for a human or an agent to follow.', 300, 575, 'claude-code',
-      { ...cc('planner'), prompt: 'Assemble everything above into ONE document and WRITE it to `docs/qa/testing-guide.md`. Read the existing file first if it is there and PRESERVE any hand-written notes, marking what you changed.\n\n```\n# QA Testing Guide — [Product]\n\nLast generated: [date] · [N] flows · [X] critical\n\n## How to use this guide\n[how to run a pass: full sweep vs critical-only, roughly how long each takes]\n\n## Environment and Test Data\n[how to get a working environment, and how to create each state the flows need]\n\n## Critical Flows\n### [Flow name]\n**Preconditions** · **Steps** (numbered) · **Expected** · **How it fails**\n\n## Important Flows\n## Minor Flows\n\n## Edge Cases by Flow\n\n## Known Gaps\n[flows with no automated coverage, and anything that cannot be tested manually and why]\n\n## Regression Checklist\n[the short list — the N things to check before any release. Critical flows only.]\n```\n\nEvery flow from step 1 appears, or is listed under Known Gaps with a reason. State the count at the end.' }, [s3]);
-
-    step(wfId, s5, 'Check It Is Followable', 'A guide nobody can follow is a document, not a guide.', 300, 750, 'quality-gate',
-      { ...gate('standard'), includeDepOutput: true, criteria: 'Read docs/qa/testing-guide.md as if you had never seen this product. PASS only if: every critical flow has numbered steps with a CONCRETE expected result (not "verify it works"); every precondition says how to reach it; the Test Data section is specific enough to act on; and the flow count in the document matches the count enumerated in step 1. Name the first flow that fails any of these and quote it.', maxRetries: 1 }, [s4]);
-
-    step(wfId, s6, 'Notify', 'The testing guide is written.', 300, 925, 'connector',
-      { connectorType: 'system-notify', title: 'QA Testing Guide — Ready', message: 'docs/qa/testing-guide.md has been written or refreshed.' }, [s5]);
-  }
-
+export function seedDocs({ now, stableId, insertWorkflow, step, cc }: SeedKit): void {
   // ── 0e. Release Documentation ─────────────────────────────────────────────
   //
   // The other gap: `Document Release` (CE Phase 6) updates INTERNAL docs — README, ARCHITECTURE,

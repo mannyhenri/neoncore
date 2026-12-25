@@ -18,7 +18,7 @@ from PIL import Image, ImageFilter
 import numpy as np
 
 
-FRAMES = 8
+FRAMES = 20
 
 def sample(img, xs, ys):
     """Bilinear sample of an HxWxC float image at float coordinates."""
@@ -51,7 +51,7 @@ def glow(name, kit, out, pick, bob):
         strip.paste(Image.fromarray(frame.astype(np.uint8), 'RGBA'), (k * w, 0))
     strip.save(os.path.join(out, f'{name}.png'), optimize=True)
     print(f'{name:16s}{FRAMES} frames of {w}x{h}, {lit.mean() * 100:.0f}% of it glows')
-    return f"'{name}': {{ src: '/world/ambient/{name}.png', frames: {FRAMES}, fps: 6, w: {w}, h: {h} }}"
+    return f"'{name}': {{ src: '/world/ambient/{name}.png', frames: {FRAMES}, fps: 12, w: {w}, h: {h} }}"
 
 
 def sway(name, kit, out, neck, degrees):
@@ -87,7 +87,7 @@ def sway(name, kit, out, neck, degrees):
         strip.paste(Image.fromarray(np.clip(frame, 0, 255).astype(np.uint8), 'RGBA'), (k * w, 0))
     strip.save(os.path.join(out, f'{name}.png'), optimize=True)
     print(f'{name:16s}{FRAMES} frames of {w}x{h}, sways {degrees} degrees about {neck:.0%} down')
-    return f"'{name}': {{ src: '/world/ambient/{name}.png', frames: {FRAMES}, fps: 4, w: {w}, h: {h} }}"
+    return f"'{name}': {{ src: '/world/ambient/{name}.png', frames: {FRAMES}, fps: 8, w: {w}, h: {h} }}"
 
 
 def cyan(r, g, b, a, u, v):

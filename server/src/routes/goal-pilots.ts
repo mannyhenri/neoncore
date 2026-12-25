@@ -9,6 +9,7 @@
  *     creates anything; its error messages are written for the planner, which receives them
  *     verbatim and may submit again.
  */
+import { agentServesProject, assertAgentServesProject } from '../lib/project-agents.js';
 import { Router, type Response } from 'express';
 import { resizePilot } from '../lib/feature-resize.js';
 import { mockupAfterScope } from '../lib/mockups.js';
@@ -252,6 +253,13 @@ router.post('/', (req, res) => {
   if (!intake.lane) intake.lane = defaultLane(intake.workType, intake.size);
   if (!plannerAgentId) return res.status(400).json({ error: 'pick the cartridge that does the planning' });
   if (!cartridgeExists(plannerAgentId)) return res.status(400).json({ error: 'that planner cartridge no longer exists' });
+  // Only the project's own cartridges plan its features — no exceptions (lib/project-agents.ts).
+  {
+    const pid = (gid0(goalId) || String(projectId || '')).trim();
+    if (pid && !agentServesProject(plannerAgentId, pid)) {
+      try { assertAgentServesProject(plannerAgentId, pid); } catch (err) { return res.status(400).json({ error: err instanceof Error ? err.message : String(err) }); }
+    }
+  }
 
   let gid = (goalId || '').trim();
   try {
@@ -490,3 +498,9 @@ router.delete('/:id', (req, res) => {
 });
 
 export default router;
+
+/** The project of a feature, when the request names one. */
+function gid0(goalId: unknown): string {
+  const id = String(goalId || '').trim();
+  return id ? ((db.prepare('SELECT project_id FROM goals WHERE id = ?').get(id) as { project_id?: string } | undefined)?.project_id ?? '') : '';
+}

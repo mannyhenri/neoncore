@@ -29,6 +29,7 @@ import { relaunchSessionNatively } from '../lib/native-relaunch.js';
 import { KNOWLEDGE_FILES } from '../lib/knowledge-files.js';
 import { openBackgroundTasks, hasOpenBackground } from '../lib/background-tasks.js';
 import { touchSession, endSessionRecord, liveSessions, listSessions, markPrimary } from '../lib/cartridge-sessions.js';
+import { syncSeats, seatReport, seatForEngineSession } from '../lib/session-agents.js';
 
 const router = Router();
 
@@ -162,6 +163,8 @@ router.post('/session-end', (req, res) => {
   const endProc = (req.body?.proc && typeof req.body.proc === 'object' ? req.body.proc : {}) as Record<string, unknown>;
   const endRelay = Number.isSafeInteger(endProc.relayPid) && (endProc.relayPid as number) > 0 ? `relay-${endProc.relayPid}` : undefined;
   if (sessionId || endRelay) endSessionRecord(resolved, { engineSessionId: sessionId ? String(sessionId) : undefined, relayId: endRelay }, String(reason || 'session-end'));
+  // Its own agent goes with it (lib/session-agents.ts) — and every seat, when one terminal is left.
+  try { syncSeats(resolved); } catch { /* the end is still recorded */ }
   const stillLive = liveSessions(resolved);
   if (stillLive.length > 0) {
     console.log(`[session-end] A session of agent ${resolved} ended (reason: ${reason || 'unspecified'}); ${stillLive.length} other session(s) still live`);
@@ -217,7 +220,7 @@ router.post('/register', (req, res) => {
     // An engine a tool started INSIDE a session (`claude -p`) is not a session of the cartridge.
     if (proc.nested === true) return;
     try {
-      touchSession(agentId, {
+      const row = touchSession(agentId, {
         engineSessionId: sessionId,
         relayId: typeof req.body.relayId === 'string' ? req.body.relayId
           : (Number.isSafeInteger(proc.relayPid) && (proc.relayPid as number) > 0 ? `relay-${proc.relayPid}` : undefined),
@@ -225,6 +228,18 @@ router.post('/register', (req, res) => {
         inboxPid: inboxPid ?? proc.inboxPid,
         inboxToken: inboxToken ?? proc.inboxToken,
       });
+      // EVERY TERMINAL IS ITS OWN AGENT (lib/session-agents.ts): the cartridge's seats follow its
+      // live terminals, and this terminal's seat takes what its hook reported.
+      // A seat added or gone shows on the dashboards' next agent list: a session change makes them refetch.
+      syncSeats(agentId);
+      const seat = row ? seatReport(agentId, row.id, {
+        status: typeof reqStatus === 'string' ? reqStatus : undefined, pendingQuestion, currentTask, branch,
+        model: typeof model === 'string' ? model : '',
+      }) : null;
+      if (seat) {
+        const seatRow = db.prepare('SELECT * FROM agents WHERE id = ?').get(seat) as Record<string, unknown> | undefined;
+        if (seatRow) getIO().emit('agent_updated', normalizeAgent(seatRow));
+      }
     } catch (err) {
       console.warn(`[register] session record failed for ${agentId}: ${err instanceof Error ? err.message : err}`);
     }
@@ -271,8 +286,9 @@ router.post('/register', (req, res) => {
   let existing: Record<string, unknown> | undefined;
   if (machine && repoPath) {
     const normalizedIncoming = normalizeRepoPath(repoPath);
+    // A terminal's own agent (a seat) is never "the agent of this repo".
     const candidates = db
-      .prepare('SELECT * FROM agents WHERE machine = ?')
+      .prepare("SELECT * FROM agents WHERE machine = ? AND parent_agent_id = ''")
       .all(machine) as Record<string, unknown>[];
 
     // Exact match: same normalized path + same agentType
@@ -289,7 +305,7 @@ router.post('/register', (req, res) => {
   // Fallback: find by sessionId (for backward compat)
   if (!existing && sessionId) {
     existing = db
-      .prepare('SELECT * FROM agents WHERE session_id = ?')
+      .prepare("SELECT * FROM agents WHERE session_id = ? AND parent_agent_id = ''")
       .get(sessionId) as Record<string, unknown> | undefined;
   }
 
@@ -425,6 +441,12 @@ router.post('/register', (req, res) => {
 
 // List all agents
 router.get('/', (_req, res) => {
+  // Seats follow the live terminals (lib/session-agents.ts): a terminal that ended since its last
+  // hook leaves the list here, not only at the cartridge's next report.
+  const withSessions = db.prepare(
+    "SELECT DISTINCT agent_id FROM cartridge_sessions WHERE ended_at IS NULL UNION SELECT DISTINCT parent_agent_id FROM agents WHERE parent_agent_id != ''",
+  ).all() as { agent_id: string }[];
+  for (const { agent_id } of withSessions) { try { syncSeats(agent_id); } catch { /* the list is still answered */ } }
   const agents = db.prepare('SELECT * FROM agents ORDER BY last_seen DESC').all() as Record<string, unknown>[];
   res.json(agents.map(normalizeAgent));
 });
@@ -481,7 +503,7 @@ router.post('/message', (req, res) => {
   let agent: Record<string, unknown> | undefined;
   if (machine && repoPath) {
     const normalizedIncoming = normalizeRepoPath(repoPath);
-    const candidates = db.prepare('SELECT * FROM agents WHERE machine = ?')
+    const candidates = db.prepare("SELECT * FROM agents WHERE machine = ? AND parent_agent_id = ''")
       .all(machine) as Record<string, unknown>[];
 
     if (agentType) {
@@ -497,7 +519,7 @@ router.post('/message', (req, res) => {
     }
   }
   if (!agent && sessionId) {
-    agent = db.prepare('SELECT * FROM agents WHERE session_id = ?')
+    agent = db.prepare("SELECT * FROM agents WHERE session_id = ? AND parent_agent_id = ''")
       .get(sessionId) as Record<string, unknown> | undefined;
   }
 
@@ -506,6 +528,13 @@ router.post('/message', (req, res) => {
   const now = new Date().toISOString();
   const fullMessage = (message || '').slice(0, 4000);
   const shortMessage = fullMessage.slice(0, 500);
+  // The terminal that spoke, when it has its own agent (lib/session-agents.ts): its seat says it too.
+  const seatId = typeof sessionId === 'string' ? seatForEngineSession(agent.id as string, sessionId) : null;
+  if (seatId) {
+    db.prepare("UPDATE agents SET last_message = ?, last_seen = ?, status = 'working' WHERE id = ?").run(shortMessage, now, seatId);
+    const seatRow = db.prepare('SELECT * FROM agents WHERE id = ?').get(seatId) as Record<string, unknown> | undefined;
+    if (seatRow) getIO().emit('agent_updated', normalizeAgent(seatRow));
+  }
   // Receiving a message from Claude is real activity — set working + last_seen.
   // The periodic timer in index.ts handles the working→idle transition after
   // the 2-minute grace period once all activity stops.
@@ -749,7 +778,7 @@ router.post('/plan-executed', (req, res) => {
 
   const normalizedIncoming = normalizeRepoPath(repoPath);
   const candidates = db
-    .prepare('SELECT * FROM agents WHERE machine = ?')
+    .prepare("SELECT * FROM agents WHERE machine = ? AND parent_agent_id = ''")
     .all(machine) as Record<string, unknown>[];
   const agent = candidates.find(
     (a) => normalizeRepoPath(a.repo_path as string) === normalizedIncoming
@@ -1121,7 +1150,36 @@ function normalizeAgent(row: Record<string, unknown>): Agent {
     background: row.id ? openBackgroundTasks(String(row.id)) : [],
     // Its live sessions — more than one when several terminals of this engine share the repo.
     sessions: row.id ? listSessions(String(row.id)) : [],
+    // A terminal's own agent (lib/session-agents.ts): the cartridge it belongs to, and its session.
+    parentAgentId: (row.parent_agent_id ?? '') as string,
+    seatSession: (row.seat_session ?? '') as string,
+    // What this terminal is on — its last prompt, else its first — so a picker can say which window it is.
+    seatLabel: row.seat_session ? seatLabelOf(String(row.parent_agent_id ?? ''), String(row.seat_session)) : '',
   };
+}
+
+/**
+ * Which window a terminal is, in words the person recognises: the confer it is in, else the last
+ * prompt a PERSON gave it. What NeonCore or a peer sent it ("[NeonCore …]", "[Message from …]", a
+ * pasted request) says nothing about which window it is, so it is never the label.
+ */
+function seatLabelOf(parentId: string, sessionId: string): string {
+  const listed = listSessions(parentId).find((x) => x.id === sessionId);
+  if (listed?.labelSource === 'confer') return listed.label;
+  // A confer of terminals names the terminal's own agent as its participant.
+  const seatId = `${parentId}~${sessionId}`;
+  const confer = db.prepare("SELECT task FROM confer_sessions WHERE status = 'running' AND participant_ids LIKE ? ORDER BY created_at DESC LIMIT 1")
+    .get(`%"${seatId}"%`) as { task?: string } | undefined;
+  if (confer?.task) {
+    const task = confer.task.replace(/^\[Output from previous step:[^\]]*\]\s*/, '').replace(/^NEXT:\s*(Confer:\s*)?/, '').replace(/\s+/g, ' ').trim();
+    return `Confer: ${task.slice(0, 50)}`;
+  }
+  const r = db.prepare('SELECT last_prompt, first_prompt FROM cartridge_sessions WHERE id = ?').get(sessionId) as { last_prompt?: string; first_prompt?: string } | undefined;
+  const byPerson = (t?: string) => {
+    const v = String(t || '').trim();
+    return v && !/^[[<]/.test(v) ? v.replace(/\s+/g, ' ').slice(0, 60) : '';
+  };
+  return byPerson(r?.last_prompt) || byPerson(r?.first_prompt);
 }
 
 export default router;

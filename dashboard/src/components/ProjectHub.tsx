@@ -14,6 +14,7 @@
  * Plus the DocsBar: all of it published into the main repo as docs/product/, on demand or kept in sync.
  * Everything is read from the server (lib/project-spec.ts and friends) — nothing is computed twice.
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { celebrateFeature } from '../lib/celebrate';
 import { CaptainsLogHeader } from './CaptainsLog';
 import { RoadmapChart } from '../world/roadmap/RoadmapChart';
@@ -941,7 +942,7 @@ function AiGenerate({ project, agents, version, onChanged, parts, choose = false
             <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Cartridge that writes it"
               className="glass-input rounded-[10px] px-2 py-1.5 text-[13px] text-gray-300 max-w-[220px]">
               {candidates.length === 0 && <option value="">No cartridge online</option>}
-              {candidates.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}{a.mode === 'manual' ? ' (Manual — you approve each command)' : ''}{a.status === 'working' ? ' (busy — will queue)' : ''}</option>)}
+              {candidates.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}{a.mode === 'manual' ? ' (Manual — you approve each command)' : ''}{a.status === 'working' ? ' (busy — will queue)' : ''}</option>)}
             </select>
             <button onClick={start} disabled={!agentId || asking.length === 0 || starting} className={waiting && mine ? quietBtn : primaryBtn}
               title={waiting ? 'A request is still out — asking now replaces it' : `A cartridge reads ${repos.length > 1 ? 'the project\'s repos' : 'the repo'} and proposes the ${partsText(asking)}; you review before anything is kept`}>
@@ -1297,7 +1298,7 @@ export function PlanFromDocument({ project, agents, imports, load, onChanged }: 
           <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Cartridge that reads the document"
             className="glass-input rounded-[10px] px-2 py-1.5 text-[13px] text-gray-300 max-w-[260px]">
             {candidates.length === 0 && <option value="">No cartridge online</option>}
-            {candidates.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}{a.mode === 'manual' ? ' (Manual — you approve each command)' : ''}{a.status === 'working' ? ' (busy — will queue)' : ''}</option>)}
+            {candidates.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}{a.mode === 'manual' ? ' (Manual — you approve each command)' : ''}{a.status === 'working' ? ' (busy — will queue)' : ''}</option>)}
           </select>
           <button onClick={start} disabled={!file || !agentId || starting} className={primaryBtn}
             title={waiting ? 'A request is still out — asking now replaces it' : 'A cartridge reads the document and proposes the roadmap; you review before anything is kept'}>

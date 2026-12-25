@@ -16,6 +16,7 @@
  * SET-BASED: L2–L5 iterate the seeded registry or the template sources.
  */
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

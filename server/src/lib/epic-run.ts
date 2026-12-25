@@ -23,6 +23,7 @@ import { cartridgeExists } from './cartridge-exists.js';
 import { dispatchRequest, type RequestSender } from './dispatch-request.js';
 import { createImportRow, buildImportPrompt, setImportPrompt, failImport } from './project-import.js';
 import { isLightspeed, advanceLightspeed, clearLightspeed } from './epic-lightspeed.js';
+import { assertAgentServesProject, agentServesProject } from './project-agents.js';
 
 for (const [col, decl] of [['run_agent', "TEXT NOT NULL DEFAULT ''"], ['running', 'INTEGER NOT NULL DEFAULT 0'], ['run_note', "TEXT NOT NULL DEFAULT ''"]] as const) {
   try { db.prepare(`SELECT ${col} FROM epics LIMIT 1`).get(); } catch { db.exec(`ALTER TABLE epics ADD COLUMN ${col} ${decl}`); }
@@ -80,6 +81,7 @@ export function advanceEpic(epicId: string): string | null {
     return null;
   }
   if (!cartridgeExists(e.run_agent)) { note(epicId, 'Stopped: the planner cartridge no longer exists — start the epic again', false); return null; }
+  if (!agentServesProject(e.run_agent, e.project_id)) { note(epicId, "Stopped: the planner cartridge is not one of this project's — start the epic again with one of its own", false); return null; }
   const intake = intakeForFeature(next);
   db.prepare('UPDATE goals SET autonomy = ?, updated_at = ? WHERE id = ?').run(involvementOf(EPIC_RUN_INVOLVEMENT).goalAutonomy, new Date().toISOString(), next);
   const pilot = createPilotRow({ goalId: next, plannerAgentId: e.run_agent, intake });
@@ -94,6 +96,7 @@ export function startEpic(epicId: string, agentId: string): { started: string | 
   if (!e) throw new RoadmapError('epic not found', 404);
   if (!agentId) throw new RoadmapError('pick the cartridge that plans each feature');
   if (!cartridgeExists(agentId)) throw new RoadmapError('that cartridge no longer exists');
+  assertAgentServesProject(agentId, e.project_id);
   const count = (db.prepare('SELECT COUNT(*) AS n FROM goals WHERE epic_id = ?').get(epicId) as { n: number }).n;
   if (!count) throw new RoadmapError('this epic has no features yet — break it into features first');
   clearLightspeed(epicId);
@@ -157,6 +160,7 @@ export function breakDownEpic(epicId: string, agentId: string, send: RequestSend
   if (!agentId) throw new RoadmapError('pick the cartridge that breaks the epic down');
   if (!cartridgeExists(agentId)) throw new RoadmapError('that cartridge no longer exists');
   const doc = epicBriefDocument(epicId);
+  assertAgentServesProject(agentId, doc.projectId);
   const imp = createImportRow(doc.projectId, agentId, ['plan'], { name: `Epic — ${doc.name}.md`, text: doc.text }, { focusEpic: doc.name });
   const prompt = buildImportPrompt(imp);
   const out = send(agentId, prompt, (error) => failImport(imp.id, error));

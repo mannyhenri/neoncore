@@ -169,7 +169,7 @@ test('small and medium: NeonCore picks the build — no planner request for the 
 });
 
 test('the CEO and engineering plan reviews are for large features only', () => {
-  for (const template of ['CE: Phase 2 — Plan', 'Product Strategy Session']) {
+  for (const template of ['CE: Phase 2 — Plan']) {
     for (const size of TIER_ORDER) {
       assert.equal(featureStageProblem(template, size) === '', size === 'large', `${template} at ${size}`);
     }

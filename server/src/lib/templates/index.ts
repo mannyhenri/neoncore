@@ -10,7 +10,6 @@ import type { SeedKit } from './kit.js';
 import { seedConfer } from './confer.js';
 import { seedDocs } from './docs.js';
 import { seedInvestigation } from './investigation.js';
-import { seedEpics } from './epics.js';
 import { seedReviews } from './reviews.js';
 import { seedCompoundEngineering } from './compound-engineering.js';
 import { seedPrConflicts } from './pr-conflicts.js';
@@ -26,7 +25,7 @@ import { seedFeatureBuilds } from './feature.js';
 // (the executor falls back to `description || name`). They looked like the real templates in the
 // picker, which is most of why the list read as convoluted. Both are in `deprecatedNames` below
 // so they are deleted from existing databases too, not merely unlisted.
-export const STANDARD_TEMPLATE_NAMES = ['Confer', 'QA Testing Guide', 'Release Documentation', 'Bug Hunter', 'Feature Validation', 'Deep Research', 'Jira Tasks Validation', 'Epic: Task by Task', 'CE Develop and Optimize', 'Epic: Two Repos', 'Product Strategy Session', 'Engineering Architecture Review', 'Super QA', 'Bug Investigation', 'CE: Phase 2 — Plan', 'CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'CE: Phase 5 — QA', 'CE: Phase 6 — Ship', 'CE: Phase 7 — Compound', 'Resolve PR Conflicts', 'Feature: Build', 'Feature: Plan & Build', FAST_LANE_TEMPLATE] as const;
+export const STANDARD_TEMPLATE_NAMES = ['Confer', 'Release Documentation', 'Bug Hunter', 'Feature Validation', 'Deep Research', 'Engineering Architecture Review', 'Super QA', 'Bug Investigation', 'CE: Phase 2 — Plan', 'CE: Phase 3 — Implement', 'CE: Phase 4 — Review', 'CE: Phase 7 — Compound', 'Resolve PR Conflicts', 'Feature: Build', 'Feature: Plan & Build', FAST_LANE_TEMPLATE] as const;
 
 /**
  * Templates launched WITHOUT the auto-added Work Standard Check (workflows.standard_gate = 'off').
@@ -39,8 +38,8 @@ export const STANDARD_TEMPLATE_NAMES = ['Confer', 'QA Testing Guide', 'Release D
  * (resolves review findings), Phase 5 (fixes the bugs QA finds) and Phase 6 (recovery actions).
  */
 export const NO_STANDARD_GATE_TEMPLATES = [
-  'Deep Research', 'Product Strategy Session',
-  'Engineering Architecture Review', 'Release Documentation', 'Jira Tasks Validation',
+  'Deep Research',
+  'Engineering Architecture Review', 'Release Documentation',
   'CE: Phase 2 — Plan', 'CE: Phase 7 — Compound', 'Super QA',
   // Changes code, but is verified by what NeonCore runs itself — the locked acceptance tests and
   // the suite step — so the audit step would be a second, slower opinion on the same thing.
@@ -60,7 +59,39 @@ export const NO_STANDARD_GATE_TEMPLATES = [
  */
 export const RETIRED_TEMPLATE_NAMES: readonly string[] = ['Feature Fix', 'Code Improvement', 'Refactor', 'Jira Tasks Completion', 'New Feature', 'CI/CD Pipeline',
   'CE: Full Delivery', 'Spec Intake → Dev Spec', 'Epic: Confer Across Repos', 'Full QA Review', 'Code Review & Audit',
-  'Daily AI Research Digest', 'Daily AI Filmmaking Digest', 'CE: Phase 1 — Interrogate'];
+  'Daily AI Research Digest', 'Daily AI Filmmaking Digest', 'CE: Phase 1 — Interrogate',
+  // Workflows that fit the map (docs/workflows-fit-the-map): not used by the goal-to-delivery flow.
+  'Product Strategy Session', 'Epic: Task by Task', 'Epic: Two Repos', 'CE Develop and Optimize',
+  'QA Testing Guide', 'Jira Tasks Validation', 'CE: Phase 5 — QA', 'CE: Phase 6 — Ship'];
+
+/**
+ * EVERY TEMPLATE'S ANSWER (Workflows that fit the map). The list predates goals, Mission Briefing,
+ * the feature pilot and Start epic; each template of today is either KEPT — it has a place in the
+ * goal-to-delivery flow — or RETIRED — the flow does not use it, and every boot deletes it
+ * (RETIRED_TEMPLATE_NAMES). A template added later gets its answer here too.
+ */
+export const TEMPLATE_ANSWERS: Readonly<Record<string, 'retired' | 'kept'>> = {
+  // The feature pilot's own stages (lib/feature-tiers.ts, feature-stages.ts LARGE_ONLY).
+  'Feature: Build': 'kept', 'Feature: Plan & Build': 'kept',
+  'CE: Phase 2 — Plan': 'kept', 'CE: Phase 3 — Implement': 'kept', 'CE: Phase 4 — Review': 'kept',
+  [FAST_LANE_TEMPLATE]: 'kept',
+  // Started from a stage of the project, with the goal and the feature filled in.
+  'Deep Research': 'kept', 'Engineering Architecture Review': 'kept', 'Super QA': 'kept',
+  'Feature Validation': 'kept', 'Release Documentation': 'kept', 'CE: Phase 7 — Compound': 'kept',
+  // Bug triage, as it is.
+  'Bug Hunter': 'kept', 'Bug Investigation': 'kept',
+  // The rest that still have a place: work across repos, PR conflicts, and the project's own.
+  'Confer': 'kept', 'Resolve PR Conflicts': 'kept', 'UX Audit & Simplify — Dashboard': 'kept',
+  // Retired — what replaced each:
+  'Product Strategy Session': 'retired',   // the goal sheet, its briefing and the scout reports
+  'Epic: Task by Task': 'retired',         // Start epic and Run the list (lib/epic-run.ts, list-run.ts)
+  'Epic: Two Repos': 'retired',            // Confer, and a feature pilot staffed in both repos
+  'CE Develop and Optimize': 'retired',    // the feature pilot's build until its locked tests pass
+  'QA Testing Guide': 'retired',           // QA runs in Prove, from each feature's criteria
+  'Jira Tasks Validation': 'retired',      // bug triage and the feature list's own criteria
+  'CE: Phase 5 — QA': 'retired',           // QA runs on the epic once its features are built
+  'CE: Phase 6 — Ship': 'retired',         // NeonCore opens, merges and cleans up on Mark done
+};
 
 export function runStandardTemplateSeed(db: DatabaseType): void {
   const standardNames = STANDARD_TEMPLATE_NAMES;
@@ -98,14 +129,47 @@ export function runStandardTemplateSeed(db: DatabaseType): void {
   //   Daily AI Research Digest, Daily AI Filmmaking Digest — no longer wanted.
   //   CE: Phase 1 — Interrogate — feature scoping already asks the person and writes the brief
   //     every stage receives; Phase 2 plans from that scope.
+  //   Workflows that fit the map — see TEMPLATE_ANSWERS for what replaced each.
+  // NEVER WHILE A RUN OF IT IS IN PROGRESS: the run still reads its template (steps, loops), so the
+  // template stays, the log says which run holds it, and a later boot retires it once that run ends.
+  const inProgress = db.prepare("SELECT name FROM workflows WHERE template_id = ? AND status IN ('running', 'paused') ORDER BY created_at LIMIT 1");
   for (const name of RETIRED_TEMPLATE_NAMES) {
     const rows = db.prepare("SELECT id FROM workflows WHERE name = ? AND template_id IS NULL").all(name) as { id: string }[];
     for (const row of rows) {
+      const holding = inProgress.get(row.id) as { name: string } | undefined;
+      if (holding) {
+        console.log(`[db] Template "${name}" not retired: run "${holding.name}" is in progress`);
+        continue;
+      }
       db.prepare("DELETE FROM workflow_steps WHERE workflow_id = ?").run(row.id);
       db.prepare("DELETE FROM workflows WHERE id = ?").run(row.id);
     }
   }
 
+  const kit = seedKit(db, stableId);
+  seedConfer(kit);
+  seedDocs(kit);
+  seedInvestigation(kit);
+  seedReviews(kit);
+  seedCompoundEngineering(kit);
+  seedPrConflicts(kit);
+  seedFastLane(kit);
+  seedFeatureBuilds(kit);
+
+  const noGate = db.prepare("UPDATE workflows SET standard_gate = 'off' WHERE name = ? AND template_id IS NULL");
+  for (const name of NO_STANDARD_GATE_TEMPLATES) noGate.run(name);
+
+  // Derived, not hand-written: this said 20 while the list held 23, because a count typed
+  // into a log line is a fact nobody updates when they add a template.
+  console.log(`[db] Seeded ${standardNames.length} default workflow templates`);
+}
+
+/**
+ * The kit every template family seeds with: one timestamp, the insert statements, the step and
+ * config helpers. Exported so a test can seed a family of its own (test/helpers/retired-templates.ts
+ * re-seeds the retired epic loops the engine tests drive) exactly as the boot seed does.
+ */
+export function seedKit(db: DatabaseType, stableId: (name: string) => string = () => randomUUID()): SeedKit {
   const now = new Date().toISOString();
 
   const insertWorkflow = db.prepare(`
@@ -153,21 +217,5 @@ export function runStandardTemplateSeed(db: DatabaseType): void {
 
   // Layout constants: all steps x=300, y increments by 175 (fully linear/sequential).
 
-  const kit: SeedKit = { db, now, stableId, insertWorkflow, step, cc, gate };
-  seedConfer(kit);
-  seedDocs(kit);
-  seedInvestigation(kit);
-  seedEpics(kit);
-  seedReviews(kit);
-  seedCompoundEngineering(kit);
-  seedPrConflicts(kit);
-  seedFastLane(kit);
-  seedFeatureBuilds(kit);
-
-  const noGate = db.prepare("UPDATE workflows SET standard_gate = 'off' WHERE name = ? AND template_id IS NULL");
-  for (const name of NO_STANDARD_GATE_TEMPLATES) noGate.run(name);
-
-  // Derived, not hand-written: this said 20 while the list held 23, because a count typed
-  // into a log line is a fact nobody updates when they add a template.
-  console.log(`[db] Seeded ${standardNames.length} default workflow templates`);
+  return { db, now, stableId, insertWorkflow, step, cc, gate };
 }

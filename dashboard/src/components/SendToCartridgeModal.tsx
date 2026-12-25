@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { agentLabel } from '../lib/terminalAgents';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/api';
 import type { Agent } from '../types';
@@ -143,7 +144,7 @@ export default function SendToCartridgeModal({
               >
                 {onlineAgents.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.repoName || a.name}
+                    {agentLabel(a)}
                     {a.agentType === 'codex' ? ' (Codex)' : ' (Claude CC)'}
                     {a.branch ? ` — ${a.branch}` : ''}
                   </option>

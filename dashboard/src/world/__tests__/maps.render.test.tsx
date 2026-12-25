@@ -41,7 +41,7 @@ const listed = () => { const chip = document.querySelector('[data-map-menu]'); i
 const tab = (id: string) => listed().find((b) => b.getAttribute('data-map') === id) ?? null;
 const signs = () => [...document.querySelectorAll<HTMLElement>('[data-zone-label]')].map((s) => s.textContent ?? '').filter((t) => /Project \d/.test(t));
 /** What moves on the terrain itself, by its file (not a structure's own animation). */
-const moving = () => [...document.querySelectorAll<HTMLElement>('[data-ambient]:not([data-structure])')].map((e) => /url\("?([^")]+)/.exec(e.querySelector<HTMLElement>('.world-strip')!.style.backgroundImage)![1]).sort();
+const moving = () => [...document.querySelectorAll<HTMLElement>('[data-ambient]:not([data-structure])')].map((e) => e.querySelector('img')!.getAttribute('src')!).sort();
 const drawnFor = (plate: string) => Object.values(MAP_AMBIENT[plate] ?? {}).map((a) => a.src).sort();
 const progress = (id: string, unlocked: boolean) => ({ id, name: id, requirements: [], met: unlocked ? 1 : 0, total: 1, unlocked, unlockedAt: unlocked ? '2026-11-22T12:00:00Z' : null });
 

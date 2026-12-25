@@ -140,6 +140,10 @@ function normalizeAgent(row: Record<string, unknown>): Agent {
     // Which model this cartridge runs. The capability router looks a profile up by
     // this id, so an agent whose model is unknown routes every function to frontier.
     model: (row.model ?? '') as string,
+    // A terminal's own agent (lib/session-agents.ts): the cartridge it belongs to, and its session.
+    parentAgentId: (row.parent_agent_id ?? '') as string,
+    seatSession: (row.seat_session ?? '') as string,
+    seatLabel: '',
   };
 }
 

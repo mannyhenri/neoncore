@@ -92,7 +92,7 @@ export function resolveAgentId(opts: {
   if (machine && repoPath) {
     const normalizedIncoming = normalizeRepoPath(repoPath);
     const candidates = db
-      .prepare('SELECT id, repo_path, agent_type, session_id FROM agents WHERE machine = ?')
+      .prepare("SELECT id, repo_path, agent_type, session_id FROM agents WHERE machine = ? AND parent_agent_id = ''")
       .all(machine) as AgentCandidate[];
     const sameRepo = candidates.filter((a) => normalizeRepoPath(a.repo_path) === normalizedIncoming);
     if (sameRepo.length) {
@@ -121,7 +121,7 @@ export function agentIdForRepoAndType(repoPath: string, agentType: string): stri
   const norm = normalizeRepoPath(repoPath);
   if (!norm) return undefined;
   const rows = db
-    .prepare("SELECT id, repo_path FROM agents WHERE agent_type = ? ORDER BY (status != 'offline') DESC, last_seen DESC")
+    .prepare("SELECT id, repo_path FROM agents WHERE agent_type = ? AND parent_agent_id = '' ORDER BY (status != 'offline') DESC, last_seen DESC")
     .all(agentType) as { id: string; repo_path: string }[];
   return rows.find((a) => normalizeRepoPath(a.repo_path) === norm)?.id;
 }

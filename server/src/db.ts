@@ -1592,6 +1592,12 @@ for (const [table, column, decl] of [
   ['goals', 'project_id', "TEXT NOT NULL DEFAULT ''"],
   ['goals', 'position', 'INTEGER NOT NULL DEFAULT 0'],
   ['workflows', 'goal_id', "TEXT NOT NULL DEFAULT ''"],
+  // EVERY TERMINAL IS ITS OWN AGENT (lib/session-agents.ts): a cartridge with several live terminals
+  // gets one agent row per terminal, so each can be given its own work.
+  //   agents.parent_agent_id   the cartridge this terminal belongs to ('' = a cartridge itself)
+  //   agents.seat_session      its session (cartridge_sessions.id) — where everything sent to it goes
+  ['agents', 'parent_agent_id', "TEXT NOT NULL DEFAULT ''"],
+  ['agents', 'seat_session', "TEXT NOT NULL DEFAULT ''"],
 
   // THE PROJECT AS THE SINGLE PLACE (docs/PROJECT-SPEC.md): its living spec, roadmap, changelog
   // and architecture, all built from the records and publishable into the repo.

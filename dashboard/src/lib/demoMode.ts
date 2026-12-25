@@ -1,3 +1,4 @@
+import type { ActiveFeature, Goal } from '../types';
 import type { ObjectiveCard, ProjectSpec, RoadmapChart, RoadmapEpic, RoadmapFeature, RoadmapFeatureState } from '../types';
 import { DEMO_TEMPLATES } from './demoTemplates';
 import { DEMO_PILOT, DEMO_PILOT_META, DEMO_CANDIDATES, demoPilotsFor } from './demoGoalPilot';
@@ -320,6 +321,11 @@ export function createDemoFetch(_realFetch: typeof fetch = fetch): typeof fetch 
           // One pilot, mid-pipeline, on demo-g1 — see demoGoalPilot.ts.
           if (seg.length === 1) return json(demoPilotsFor(new URL(url, 'http://demo').searchParams.get('goalId')));
           if (seg[1] === 'candidates') return json(DEMO_CANDIDATES);
+          // What the map's "Features in progress" lists: every demo feature with its pipeline under way.
+          if (seg[1] === 'active') return json((data.goals as Goal[]).flatMap((g): ActiveFeature[] => (g.status !== 'active' || !g.pilot ? [] : [{
+            pilotId: g.pilot.id, goalId: g.id, projectId: g.projectId ?? '', name: g.name, phase: g.pilot.phase, agentIds: [], worktrees: [], branch: '',
+            stage: g.pilot.stagesTotal > 0 ? { position: g.pilot.stagesDone + 1, total: g.pilot.stagesTotal, title: 'Build' } : null, needsYou: g.pilot.phase === 'clarifying' ? 'The planner asked you a question' : '',
+          }])));
           return json(DEMO_PILOT);
         }
         case 'activity':    return json(data.activity);
@@ -413,6 +419,8 @@ function objectShaped(seg: string[], data: Dataset): unknown | undefined {
     windowDays: 90, leadTime: { days: null, features: 0 }, frequency: { last30: 0, last90: 0, perWeek: null },
     changeFailure: { rate: null, failed: 0, total: 0, failedDeploys: 0 }, restore: { hours: null, restored: 0, open: 0 }, releases: [],
   };
+  // Every project's rewards at once: the medals on the map's signs.
+  if (p === 'rewards') return { projects: (data.projects as { id: string }[]).map((x) => objectShaped(['rewards', x.id], data)) };
   if (seg[0] === 'rewards' && seg.length === 2 && seg[1] !== 'world') {
     const f = (id: string, label: string, count: number, tiers: number[]) => ({ id, label, count, next: tiers.find((t) => count < t) ?? null, tiers: tiers.map((t) => ({ threshold: t, earned: count >= t, label: `Demo — ${t} ${label.toLowerCase()}` })) });
     const families = [

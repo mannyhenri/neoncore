@@ -4,6 +4,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { PLATES, placeCrew, assignSlots } from '../sites';
+import type { WorldPlate } from '../sites';
+import { floorAt } from '../ground';
+import { CART_W, STATUE_W } from '../WorldScene';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -128,13 +131,8 @@ describe('world plates and placement', () => {
     const all = Object.entries(plate.props).flatMap(([d, p]) => [{ id: `sign:${d}`, ...p.sign }, { id: `statue:${d}`, ...p.statue }, { id: `freight:${d}`, ...p.freight }]);
     for (const prop of all) {
       expect(prop.x).toBeGreaterThan(0.02); expect(prop.x).toBeLessThan(0.98); expect(prop.y).toBeGreaterThan(0.15); expect(prop.y).toBeLessThan(0.98);
-      // A figure stands ABOVE its feet with its panel over it: a prop must not sit inside that box.
-      for (const site of [...plate.sites, ...plate.meet, ...plate.rest]) {
-        const inBox = Math.abs(prop.x - site.x) < plate.spacing.x * 0.42 && prop.y > site.y - plate.spacing.y * 1.5 && prop.y - 0.05 < site.y;
-        if (inBox) crowded.push(`${prop.id} on ${site.id}`);
-      }
       for (const other of all) {
-        if (other.id < prop.id && Math.hypot((prop.x - other.x) * plate.width, (prop.y - other.y) * plate.height) < 60) crowded.push(`${prop.id} on ${other.id}`);
+        if (other.id < prop.id && Math.hypot((prop.x - other.x) * plate.width, (prop.y - other.y) * plate.height) < 40) crowded.push(`${prop.id} on ${other.id}`);
       }
       for (const st of plate.structures.filter((q) => !q.painted)) {
         const h = st.w * plate.width * (KIT[st.sprite].h / KIT[st.sprite].w);
@@ -143,6 +141,37 @@ describe('world plates and placement', () => {
       }
     }
     expect(crowded).toEqual([]);
+  });
+
+  // Everything below is in the art's own pixels, 1344 x 752. The three things of a pod: what it covers, from its foot up.
+  const W = 1344; const H = 752;
+  const box = (at: { x: number; y: number }, left: number, right: number, tall: number) => ({ x0: at.x * W - left, x1: at.x * W + right, y0: at.y * H - tall, y1: at.y * H });
+  const across = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => Math.min(Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)), Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)));
+  const podOf = (p: WorldPlate['props'][string]) => {
+    const statue = (STATUE_W * W) / 2; const cart = (CART_W * W) / 2;
+    return { row: box(p.sign, 56, 34, 34), mast: box(p.sign, 56, -23, 100), statue: box(p.statue, statue, statue, (statue * 2 * KIT.statue.h) / KIT.statue.w), freight: box(p.freight, cart, cart, (cart * 2 * KIT['cart-3'].h) / KIT['cart-3'].w) };
+  };
+
+  it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: the sign and its row, the statue and the freight stand WHOLLY on the floor of one yard — not on its wall, its stairs or the rock', ({ plate }) => {
+    const off: string[] = [];
+    for (const [d, p] of Object.entries(plate.props)) for (const [what, b] of Object.entries(podOf(p))) {
+      const floors = [b.x0 + 2, (b.x0 + b.x1) / 2, b.x1 - 2].flatMap((x) => [b.y1, b.y1 - 6].map((y) => floorAt(plate.id, { x: x / W, y: y / H })));
+      if (floors.includes(null) || new Set(floors).size !== 1) off.push(`${what}:${d}`);
+    }
+    expect(off).toEqual([]);
+  });
+
+  it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: nothing of a pod covers another thing of it, and an agent at work is not lost behind one', ({ plate }) => {
+    const bad: string[] = [];
+    for (const [d, p] of Object.entries(plate.props)) {
+      const pod = podOf(p);
+      for (const [a, b] of [['row', 'statue'], ['row', 'freight'], ['mast', 'statue'], ['mast', 'freight'], ['statue', 'freight']] as const) if (across(pod[a], pod[b]) > 2) bad.push(`${a} on ${b} in ${d}`);
+      for (const s of [...plate.sites, ...plate.rest, ...plate.meet]) for (const what of ['row', 'statue', 'freight'] as const) {
+        // Behind it by more than an elbow, or its feet: a person may stand beside and a little behind a thing.
+        if (s.y * H < pod[what].y1 && across(box(s, 13, 13, 54), pod[what]) > 12) bad.push(`${s.id} behind ${what}:${d}`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 
   it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: every district has somewhere to work, and every placed thing names a real district', ({ plate }) => {

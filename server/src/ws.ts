@@ -110,7 +110,7 @@ export function initWebSocket(server: HTTPServer) {
 
       // Resolve to agent ID — require exact match on machine + path + type to prevent misrouting
       if (agentType) {
-        const agent = db.prepare('SELECT id FROM agents WHERE machine = ? AND repo_path = ? AND agent_type = ?')
+        const agent = db.prepare("SELECT id FROM agents WHERE machine = ? AND repo_path = ? AND agent_type = ? AND parent_agent_id = ''")
           .get(machine, repoPath, agentType) as { id: string } | undefined;
 
         if (agent) {

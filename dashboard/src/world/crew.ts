@@ -7,6 +7,9 @@
  */
 import type { Agent, Activity, AgentType, PermissionRequest, StuckAlert } from '../types';
 import { effectiveAgentStatus, statusBucket, STATUS_PRIORITY } from '../lib/agentStatus';
+import { mapGroupKey, seatedCartridges } from '../lib/terminalAgents';
+import { doingNow } from './doing';
+import type { WorkKind } from './anim';
 
 /** The statuses a crew member on site can have. Offline agents are not on site. */
 export const CREW_STATUSES = ['working', 'waiting', 'idle'] as const;
@@ -48,6 +51,12 @@ export interface CrewMember {
   /** The last thing the cartridge said, and the session it said it in. */
   lastMessage: string;
   sessionId: string;
+  /** Its turn is over and what it started is still running (status `background`). Counted as working. */
+  background: boolean;
+  /** What it is doing, from its last tool call (doing.ts); null when nothing recent says. */
+  doing: WorkKind | null;
+  /** Since when it needs you or waits, in ms; 0 when it does not. */
+  needsSince: number;
 }
 
 
@@ -65,13 +74,23 @@ export function buildCrew({ agents, activitiesByAgent, pendingPermissions, stuck
 
   // On site = alive and not put away — the same two checks the list makes.
   const groups = new Map<string, Agent[]>();
+  // A cartridge with its own agent per terminal is drawn as those terminals (lib/terminalAgents.ts).
+  const seated = seatedCartridges(agents);
   for (const a of agents) {
-    if (status.get(a.id) === 'offline' || a.dismissedAt) continue;
-    const key = `${a.machine}:${a.repoName}`;
+    if (status.get(a.id) === 'offline' || a.dismissedAt || seated.has(a.id)) continue;
+    const key = mapGroupKey(a);
     groups.set(key, [...(groups.get(key) || []), a]);
   }
 
   const stuckIds = new Set(stuckAlerts.map((s) => s.agentId));
+  // A seated cartridge's own question (filed before its terminals had agents, or by a hook that did
+  // not say which terminal) shows on the terminal that is waiting — else its first — never nowhere.
+  const heldBy = new Map<string, string>();
+  for (const parentId of seated) {
+    const seats = agents.filter((a) => a.parentAgentId === parentId && !a.dismissedAt && status.get(a.id) !== 'offline');
+    const holder = seats.find((a) => status.get(a.id) === 'waiting') ?? seats[0];
+    if (holder) heldBy.set(holder.id, parentId);
+  }
   const crew: CrewMember[] = [];
   for (const [key, group] of groups) {
     const ordered = [...group].sort(
@@ -79,10 +98,12 @@ export function buildCrew({ agents, activitiesByAgent, pendingPermissions, stuck
     );
     const primary = ordered[0];
     const ids = ordered.map((a) => a.id);
-    const approvals = pendingPermissions.filter((p) => p.status === 'pending' && ids.includes(p.agentId));
+    const held = ordered.map((a) => heldBy.get(a.id)).filter((x): x is string => !!x);
+    const askIds = [...ids, ...held];
+    const approvals = pendingPermissions.filter((p) => p.status === 'pending' && askIds.includes(p.agentId));
     const realApprovals = approvals.filter((p) => p.toolName !== 'AskUserQuestion');
     const asked = approvals.find((p) => p.toolName === 'AskUserQuestion');
-    const question = ordered.map((a) => a.pendingQuestion).find(Boolean) || '';
+    const question = [...ordered, ...agents.filter((a) => held.includes(a.id))].map((a) => a.pendingQuestion).find(Boolean) || '';
     const stuck = stuckAlerts.find((s) => ids.includes(s.agentId));
 
     let attention: CrewAttention | null = null;
@@ -117,9 +138,19 @@ export function buildCrew({ agents, activitiesByAgent, pendingPermissions, stuck
       taskSource,
       lastMessage: ordered.map((a) => a.lastMessage).find(Boolean) || '',
       sessionId: primary.sessionId || '',
+      background: status.get(primary.id) === 'background',
+      doing: doingNow(ids.flatMap((id) => activitiesByAgent[id] ?? []), now),
+      needsSince: attention || status.get(primary.id) === 'waiting' ? sinceOf(approvals, primary, now) : 0,
     });
   }
   return crew.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+}
+
+/** The oldest open request, else the last thing the agent did: it has asked or waited since then. */
+function sinceOf(approvals: readonly PermissionRequest[], agent: Agent, now: number): number {
+  const asked = approvals.map((p) => new Date(p.createdAt).getTime()).filter(Number.isFinite);
+  const at = asked.length > 0 ? Math.min(...asked) : new Date(agent.lastSeen).getTime();
+  return Number.isFinite(at) ? at : now;
 }
 
 function currentWork(group: Agent[], activitiesByAgent: Record<string, Activity[]>): { task: string; taskSource: TaskSource } {

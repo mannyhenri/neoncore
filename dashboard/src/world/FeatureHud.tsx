@@ -68,10 +68,14 @@ export function FeatureHud({ features, projects, goals }: {
                         ))}
                       </span>
                     )}
-                    <span className="flex items-center gap-[3px]" aria-label={`${earned} of ${FEATURE_BADGES.length} steps earned`}>
+                    {/* The seven steps, each in its own lit socket; the next one to earn is outlined. */}
+                    <span className="grid grid-cols-7 gap-[4px]" aria-label={`${earned} of ${FEATURE_BADGES.length} steps earned`}>
                       {FEATURE_BADGES.map((b, i) => (
-                        <img key={b.step} data-badge={b.step} data-earned={i < earned} src={KIT[b.sprite as KitName].src} alt={i < earned ? b.label : ''}
-                          className="h-[18px] w-[18px] object-contain" style={{ opacity: i < earned ? 1 : 0.18, filter: i < earned ? undefined : 'grayscale(1)' }} />
+                        <span key={b.step} title={`${b.label}${i < earned ? '' : i === earned ? ' — next' : ''}`}
+                          className={`h-[30px] rounded-[7px] border flex items-center justify-center ${i < earned ? 'border-ember-400/55 bg-[radial-gradient(circle_at_50%_35%,rgba(255,190,110,0.34),rgba(255,138,61,0.08)_75%)]' : i === earned ? 'border-neon-400/60 border-dashed bg-white/[0.03]' : 'border-white/[0.07] bg-black/25'}`}>
+                          <img data-badge={b.step} data-earned={i < earned} src={KIT[b.sprite as KitName].src} alt={i < earned ? b.label : ''}
+                            className="h-[25px] w-[25px] object-contain" style={{ opacity: i < earned ? 1 : i === earned ? 0.55 : 0.28, filter: i < earned ? 'brightness(1.45) saturate(1.15)' : 'grayscale(1) brightness(1.3)' }} />
+                        </span>
                       ))}
                     </span>
                   </button>

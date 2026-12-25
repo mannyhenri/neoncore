@@ -37,13 +37,26 @@ export const CAMP_PREFIX = 'camp:';
 /** Where camps go, in order: the east road, then the pond's banks, then any other open spot. */
 export const CAMP_SITES = ['road', 'pond-east', 'pond'] as const;
 
+/**
+ * WHOSE REPO IS IT, when two projects list the same one: the project it is the MAIN repo of; the oldest
+ * project only when it is the main repo of neither (or of both). A project's own agent is never
+ * drawn in another project's pod because that project merely uses the repo too.
+ */
+export function repoOwners(projects: readonly ZoneProject[]): Map<string, string> {
+  const ordered = [...projects].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
+  const out = new Map<string, string>();
+  for (const p of ordered) { const main = normRepo(p.primaryRepo); if (main && !out.has(main)) out.set(main, p.id); }
+  for (const p of ordered) for (const repo of reposOf(p)) if (!out.has(repo)) out.set(repo, p.id);
+  return out;
+}
+
 /** Normalised repo path → its camp's pool, for every repo of a project that has no district. */
-export function planCamps(projects: readonly ZoneProject[], zones: readonly Zone[]): Map<string, string> {
+export function planCamps(projects: readonly ZoneProject[], zones: readonly Zone[], owners: ReadonlyMap<string, string> = repoOwners(projects)): Map<string, string> {
   const zoned = new Set(zones.map((z) => z.projectId));
   const ordered = [...projects].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
   const out = new Map<string, string>();
   ordered.filter((p) => !zoned.has(p.id)).forEach((p, i) => {
-    for (const repo of reposOf(p)) if (!out.has(repo)) out.set(repo, `${CAMP_PREFIX}${i}`);
+    for (const repo of reposOf(p)) if ((owners.get(repo) ?? p.id) === p.id) out.set(repo, `${CAMP_PREFIX}${i}`);
   });
   return out;
 }
@@ -57,7 +70,8 @@ const reposOf = (p: ZoneProject): string[] => {
   return [...new Set(all)];
 };
 
-export function planZones(projects: readonly ZoneProject[], plate: Pick<WorldPlate, 'districts' | 'structures'>): Zone[] {
+/** `owners`: over ALL projects (repoOwners) when only one sector's are given — a repo owned in another sector has no building here. */
+export function planZones(projects: readonly ZoneProject[], plate: Pick<WorldPlate, 'districts' | 'structures'>, owners: ReadonlyMap<string, string> = repoOwners(projects)): Zone[] {
   const buildingsIn = (d: string) => plate.structures.filter((s) => s.building && s.district === d).map((s) => s.id);
   const free = plate.districts.map((d) => d.id).filter((d) => buildingsIn(d).length > 0);
   const ordered = [...projects].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id));
@@ -69,7 +83,7 @@ export function planZones(projects: readonly ZoneProject[], plate: Pick<WorldPla
     const d = free.shift();
     if (!d) break;
     zones.push({
-      projectId: p.id, name: p.name, color: p.color, districts: [d], buildings: new Map(), repos: reposOf(p),
+      projectId: p.id, name: p.name, color: p.color, districts: [d], buildings: new Map(), repos: reposOf(p).filter((r) => (owners.get(r) ?? p.id) === p.id),
       features: { total: p.featureCount ?? 0, done: p.featuresDone ?? 0, active: p.featuresActive ?? 0 },
     });
   }
@@ -116,10 +130,11 @@ export function planSectors(projects: readonly ZoneProject[], plate: Pick<WorldP
   }
   return out.length ? out : [{ index: 0, projects: [] }];
 }
-/** Normalised repo path → the sector its project is in. A repo two projects name belongs to the older one, as for buildings. */
+/** Normalised repo path → the sector its project is in (repoOwners says whose it is, as for buildings). */
 export function sectorByRepo(sectors: readonly Sector[]): Map<string, number> {
   const out = new Map<string, number>();
-  for (const s of sectors) for (const p of s.projects) for (const repo of reposOf(p)) if (!out.has(repo)) out.set(repo, s.index);
+  const owners = repoOwners(sectors.flatMap((s) => s.projects));
+  for (const s of sectors) for (const p of s.projects) for (const repo of reposOf(p)) if (owners.get(repo) === p.id) out.set(repo, s.index);
   return out;
 }
 

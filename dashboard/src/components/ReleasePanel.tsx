@@ -7,6 +7,7 @@
  * with one button; clicking it, naming the version and picking the cartridge that runs it is the
  * go-ahead. No cartridge is ever picked for the person.
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Agent, Project, ProjectRelease, ReleaseOption, ReleasePlanView } from '../types';
 import { api } from '../lib/api';
@@ -36,7 +37,7 @@ function CartridgePick({ agents, value, onChange, label }: { agents: Agent[]; va
       className="glass-input rounded-[10px] px-2 py-1.5 h-10 text-[13px] text-gray-300 max-w-[260px]">
       <option value="">{agents.length ? 'Pick a cartridge' : 'No cartridge online'}</option>
       {agents.map((a) => (
-        <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}{a.mode === 'manual' ? ' (Manual: you approve each command)' : ''}{a.status === 'working' ? ' (busy, will queue)' : ''}</option>
+        <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}{a.mode === 'manual' ? ' (Manual: you approve each command)' : ''}{a.status === 'working' ? ' (busy, will queue)' : ''}</option>
       ))}
     </select>
   );

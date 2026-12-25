@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { agentLabel } from '../lib/terminalAgents';
 import { Eyebrow, SegMeter, DialogTitle, SectionTitle } from './SectionTitle';
 import { ConferModePicker, type ConferMode, type ConferIsolation } from './ConferModePicker';
 import { AttachmentField, useAttachments } from './AttachmentPicker';
@@ -60,30 +61,22 @@ const PHASE_LABELS = { research: 'Research', coding: 'Coding', review: 'Review' 
 type TemplateTab = 'all' | 'strategy' | 'planning' | 'development' | 'quality' | 'delivery' | 'learning';
 
 const TEMPLATE_CATEGORY: Record<string, TemplateTab> = {
-  'Product Strategy Session':       'strategy',
   'Deep Research':                  'strategy',
   'Engineering Architecture Review':'planning',
   'CE: Phase 2 — Plan':             'planning',
   'Confer':                         'development',
   'Fast Lane: Build to Green':      'development',
   'Bug Investigation':              'development',
-  'Epic: Task by Task':             'development',
-  'Epic: Two Repos':                'development',
-  'CE Develop and Optimize':        'development',
   'CE: Phase 3 — Implement':        'development',
   'Feature: Build':                 'development',
   'Feature: Plan & Build':          'development',
-  'QA Testing Guide':               'quality',
   'Feature Validation':             'quality',
   'Super QA':                       'quality',
   'Bug Hunter':                     'quality',
-  'Jira Tasks Validation':          'quality',
   'CE: Phase 4 — Review':           'quality',
-  'CE: Phase 5 — QA':               'quality',
   // The shippable half of delivery — the documents that go OUT with a release, as opposed to
   // Document Release inside Phase 6, which keeps the internal ones current.
   'Release Documentation':          'delivery',
-  'CE: Phase 6 — Ship':             'delivery',
   // Run on its own, after features built side by side conflict at merge (lib/feature-workspace.ts).
   'Resolve PR Conflicts':           'delivery',
   'CE: Phase 7 — Compound':         'learning',
@@ -640,7 +633,7 @@ function ScheduleControl({ templateId, templateName, agents, onClose }: {
         )}
         <select value={agentId} onChange={(e) => setAgentId(e.target.value)} className={sel}>
           <option value="">Cartridge…</option>
-          {options.map((a) => <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}</option>)}
+          {options.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}</option>)}
         </select>
         {agentId && (
           <select
@@ -652,7 +645,7 @@ function ScheduleControl({ templateId, templateName, agents, onClose }: {
           >
             <option value="">{teamNeeded ? 'With… (needs 1+ more)' : 'With… (optional)'}</option>
             {options.filter((a) => a.id !== agentId && !withIds.includes(a.id)).map((a) => (
-              <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}</option>
+              <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}</option>
             ))}
           </select>
         )}
@@ -681,7 +674,7 @@ function CartridgeOptions({ live, offline }: {
   offline: { id: string; repoName?: string; name: string; agentType?: string }[];
 }) {
   const opt = (a: { id: string; repoName?: string; name: string; agentType?: string }) => (
-    <option key={a.id} value={a.id}>{a.repoName || a.name} · {a.agentType}</option>
+    <option key={a.id} value={a.id}>{agentLabel(a)} · {a.agentType}</option>
   );
   return (
     <>
@@ -1103,20 +1096,6 @@ function WorkflowRunCard({ workflow: wf, onAction, onOpen, compact, agents, temp
                   placeholder={"Feature: [name]\n\nWhat it should do:\n- \n\nArchitecture (components/routes/DB tables involved):\n- \n\nAcceptance criteria:\n- [ ] \n\nEdge cases / error states:\n- \n\nJira epic (optional): GRD-"}
                 />
               </>
-            ) : wf.name === 'Epic: Task by Task' ? (
-              <>
-                {/* The template resolves a path OR a tracker key, so the prompt must not
-                    imply that only one of them works. */}
-                <span className="text-[13px] text-gray-200 font-medium">Which epic?</span>
-                <p className="text-[12px] text-gray-400">A path to an epic markdown file, or a tracker key. Every task in it gets worked and committed, one at a time, until none are left.</p>
-                <textarea
-                  value={initialContext}
-                  onChange={(e) => setInitialContext(e.target.value)}
-                  rows={2}
-                  className="w-full text-sm glass-input text-gray-100 rounded-[10px] px-3 py-2.5 focus:outline-none resize-y"
-                  placeholder="docs/plans/EPIC-search.md   ·   or   GRD-1712"
-                />
-              </>
             ) : wf.name === 'Confer' ? (
               <>
                 <span className="text-[13px] text-gray-200 font-medium">What should they work on?</span>
@@ -1137,18 +1116,6 @@ function WorkflowRunCard({ workflow: wf, onAction, onOpen, compact, agents, temp
                   aria-label="Jira epic"
                   className="w-full h-[42px] text-sm glass-input text-gray-100 rounded-[10px] px-3 focus:outline-none"
                   placeholder="GRD-1712  ·  or the epic's Jira URL"
-                />
-              </>
-            ) : wf.name === 'Jira Tasks Validation' ? (
-              <>
-                <span className="text-[13px] text-gray-200 font-medium">Which Jira epic?</span>
-                <p className="text-[12px] text-gray-400">Enter the epic name or key (e.g. "Document Generation" or "GRD-1712").</p>
-                <textarea
-                  value={initialContext}
-                  onChange={(e) => setInitialContext(e.target.value)}
-                  rows={2}
-                  className="w-full text-sm glass-input text-gray-100 rounded-[10px] px-3 py-2.5 focus:outline-none resize-y"
-                  placeholder="e.g. GRD-1712 or Document Generation"
                 />
               </>
             ) : (

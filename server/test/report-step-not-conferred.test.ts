@@ -28,6 +28,7 @@
  * Confer template would pass the day someone launches a run-level confer on any other template.
  */
 import './helpers/isolated-db.ts';
+import './helpers/with-retired-templates.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

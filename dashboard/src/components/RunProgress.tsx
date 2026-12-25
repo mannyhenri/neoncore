@@ -1,7 +1,7 @@
 /**
  * WHERE A TASK-LIST RUN HAS GOT TO — and, when it stops with tasks open, the choice that is yours.
  *
- * Task-list runs (Confer, Epic: Task by Task, Epic: Two Repos, CE Develop and Optimize) keep a
+ * Task-list runs (Confer, and older epic runs) keep a
  * progress document in the repo (`docs/progress/<ID>.md`) and the server keeps its own record of
  * every dispatch claim and coverage check (server lib/run-progress.ts). This shows both: a one-line
  * strip on the run card, and a window with the document, the record, and — when the run is holding

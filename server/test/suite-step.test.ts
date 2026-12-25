@@ -470,7 +470,8 @@ test('templates: no agent `test` gate is left — each is a suite step that name
       assert.ok(seen.has(target!.id), `${t.name} / ${s.name} routes to "${target!.name}", which is not upstream of it`);
     }
   }
-  assert.ok(suites >= 8, `expected the 8 converted suite steps, found ${suites}`);
+  // 7 since Workflows that fit the map retired the epic loops' and CE Phase 5's (TEMPLATE_ANSWERS).
+  assert.ok(suites >= 7, `expected the 7 converted suite steps, found ${suites}`);
 });
 
 test('templates: "run the full suite" is said only behind a marker, and a template that has a marker has a suite step', () => {

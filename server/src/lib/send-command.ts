@@ -14,6 +14,7 @@ import { activeContractForGoal, contractBlock } from './acceptance-contract.js';
 import { sessionLedger, alreadySent, noteSent, noteDispatch } from './session-ledger.js';
 import { noteBudgetOnDispatch } from './goal-budget.js';
 import { suiteWordingFor } from './suite-wording.js';
+import { seatOf } from './session-agents.js';
 
 /**
  * Shared command dispatch — used by the commands route.
@@ -100,6 +101,14 @@ export function sendCommandToAgent(
     sessionKey?: string | null;
   } = {},
 ): Command | null {
+  // A terminal's own agent (a seat, lib/session-agents.ts): it is its cartridge, reached at exactly
+  // that terminal — whatever session a caller guessed, the seat's own wins.
+  const seat = seatOf(agentId);
+  if (seat) {
+    const sent = sendCommandToAgent(seat.parentId, text, includeMemory, attachments, { ...opts, sessionKey: seat.sessionId });
+    if (sent) db.prepare("UPDATE agents SET status = 'working', pending_question = '', last_seen = ?, dismissed_at = NULL WHERE id = ?").run(new Date().toISOString(), agentId);
+    return sent;
+  }
   const agentCheck = db.prepare('SELECT id, repo_name, repo_path, status, pending_question, agent_type, session_id, machine, inbox_pid, inbox_token FROM agents WHERE id = ?')
     .get(agentId) as { id: string; repo_name: string; repo_path: string; status: string; pending_question: string; agent_type: string; session_id: string; machine: string; inbox_pid: number; inbox_token: string } | undefined;
   if (!agentCheck) return null;

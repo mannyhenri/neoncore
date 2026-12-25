@@ -19,7 +19,8 @@ import { setProjectCartridges } from '../src/lib/resolve-agent.ts';
 installStubIO();
 const ISO = new Date().toISOString();
 let n = 0;
-function project(repo = ''): string {
+// The agents below work in /tmp/x: a project's own cartridges are the only ones that may run it (lib/project-agents.ts).
+function project(repo = '/tmp/x'): string {
   const id = `epicx-${++n}`;
   db.prepare(`INSERT INTO projects (id, goal_id, name, description, primary_repo, color, created_at, updated_at, vision)
               VALUES (?,NULL,?,'',?,'#fff',?,?,'Get freelancers paid on time')`).run(id, `P${n}`, repo, ISO, ISO);

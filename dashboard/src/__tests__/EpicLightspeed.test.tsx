@@ -21,7 +21,7 @@ const epic = (over: Partial<RoadmapEpic> = {}) => ({ id: 'e1', name: 'Get paid',
 describe('epic Lightspeed', () => {
   it('starts the epic at Lightspeed with the picked cartridge, beside Start epic', async () => {
     const changed = vi.fn();
-    const { container } = render(<EpicRunControls epic={epic()} onChanged={changed} />);
+    const { container } = render(<EpicRunControls projectRepos={["/r"]} epic={epic()} onChanged={changed} />);
     const start = container.querySelector('[data-epic-run-start]') as HTMLButtonElement;
     const fast = container.querySelector('[data-epic-lightspeed-start]') as HTMLButtonElement;
     expect(fast).toBeTruthy();
@@ -37,16 +37,36 @@ describe('epic Lightspeed', () => {
   });
 
   it('cannot start an epic with nothing left, and is not offered while the epic runs', async () => {
-    const done = render(<EpicRunControls epic={epic({ progress: { done: 2, total: 2 } })} />);
+    const done = render(<EpicRunControls projectRepos={["/r"]} epic={epic({ progress: { done: 2, total: 2 } })} />);
     const fast = done.container.querySelector('[data-epic-lightspeed-start]') as HTMLButtonElement;
     await waitFor(() => expect((done.container.querySelector('[data-epic-breakdown]') as HTMLButtonElement).disabled).toBe(false));
     expect(fast.disabled).toBe(true);
     done.unmount();
 
-    const { container } = render(<EpicRunControls epic={epic({ run: { running: true, note: 'Lightspeed · Needs you — Send invoice: the scope is unclear' } })} />);
+    const { container } = render(<EpicRunControls projectRepos={["/r"]} epic={epic({ run: { running: true, note: 'Lightspeed · Needs you — Send invoice: the scope is unclear' } })} />);
     expect(container.querySelector('[data-epic-lightspeed-start]')).toBeNull();
     expect(screen.getByText('Lightspeed · Needs you — Send invoice: the scope is unclear')).toBeTruthy();
     fireEvent.click(screen.getByText('■ Stop epic'));
     await waitFor(() => expect(api.stopEpic).toHaveBeenCalledWith('e1'));
+  });
+});
+
+describe('epic Lightspeed · progress while it runs', () => {
+  it("each feature shows where its pipeline is, and what waits on the person", async () => {
+    const running = epic({
+      run: { running: true, note: 'Lightspeed · Running: Tokens becomes Reporting' },
+      runProgress: [
+        { id: 'f1', name: 'Tokens becomes Reporting', phase: 'running', stage: 'Build to green (running)', attention: '' },
+        { id: 'f2', name: 'Delivery on the Reporting page', phase: 'clarifying', stage: '', attention: '' },
+        { id: 'f3', name: 'Quality on the Reporting page', phase: 'not started', stage: '', attention: '' },
+      ],
+    } as never);
+    const { container } = render(<EpicRunControls projectRepos={['/r']} epic={running} />);
+    const rows = [...container.querySelectorAll('[data-epic-run-feature]')].map((r) => (r.textContent ?? '').replace(/\s+/g, ' ').trim());
+    expect(rows).toEqual([
+      'Tokens becomes Reporting· building — Build to green (running)',
+      'Delivery on the Reporting page· waiting for your answers',
+      'Quality on the Reporting page· not started',
+    ]);
   });
 });

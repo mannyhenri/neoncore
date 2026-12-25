@@ -2,7 +2,7 @@
 
 ## Overview
 
-NeonCore seeds **24 workflow templates** on every server boot (`server/src/lib/templates/`). They
+NeonCore seeds **16 workflow templates** on every server boot (`server/src/lib/templates/`). They
 appear in the **Workflows** panel under **Templates**, filed under six tabs: Strategy, Plan, Dev,
 Quality, Delivery and Learn. Run any of them as many times as you like on any cartridge or project,
 or build your own with **+ New Workflow** in the canvas editor.
@@ -33,8 +33,6 @@ Standard Check** — see [below](#the-work-standard-check-and-the-completion-rep
 - **Deep Research** — web and local research → synthesis → your review → epic plan, saved in the
   repo at `docs/plans/EPIC-<slug>.md` → optionally created in Jira (task files in
   `docs/plans/tasks/`).
-- **Product Strategy Session** — premise challenge → alternatives → dream state → CEO-vs-PM debate →
-  10-dimension review → action plan (you review it).
 
 **Plan**
 - **Engineering Architecture Review** — map an existing system → bottlenecks and risks →
@@ -47,15 +45,6 @@ Standard Check** — see [below](#the-work-standard-check-and-the-completion-rep
   build in rounds. Give it a task, or a **Jira epic**: the epic is looked up first, the rounds are
   sized to its task count, and the run does not finish until every task in it is done (details
   below). Can be scheduled and used as a Goal Pilot stage, with two or more cartridges.
-- **Epic: Task by Task** — one cartridge works every task of an epic (a markdown file or tracker
-  key), test-first, one commit per task, unattended. The engine repeats the work step once per
-  outstanding task, so coverage does not depend on an agent remembering to continue.
-- **Epic: Two Repos** — one epic split up front between two repos; each side's cartridge works its
-  own tasks in parallel, and a join step reports both sides. Use it when you already know who owns
-  what; use Confer when the split is the hard part.
-- **CE Develop and Optimize** — works a task list one task per dispatch: a correct slice via TDD,
-  then a measured optimisation loop when a task's metric misses its target. Stops to ask you on
-  bugs, invalid measurements or a plateau below target.
 
   These four are **task-list workflows**: each keeps a progress document at
   `docs/progress/<ID>.md`, and none of them finishes while tasks are open — see
@@ -85,19 +74,12 @@ Standard Check** — see [below](#the-work-standard-check-and-the-completion-rep
   approve them) → evaluate the code → implement the gaps → tests → validation report.
 - **Bug Hunter** — hunts for bugs nobody has reported yet: static analysis → dead code → bug
   patterns → prioritised fix plan (you approve it) → fixes → verify.
-- **QA Testing Guide** — writes a reusable testing guide, `docs/qa/testing-guide.md`: every flow,
-  its steps, expected results and failure modes. Not a report of one run.
-- **Jira Tasks Validation** — checks every task of a Jira epic against the code and moves the ones
-  that meet their requirements to *In QA*.
 - **CE: Phase 4 — Review** — six specialist reviews in parallel → triage P1/P2/P3 → your decision →
   fix → open the PR.
-- **CE: Phase 5 — QA** — real-browser QA on staging: walk every flow, fix bugs, add regression tests.
 
 **Delivery**
 - **Release Documentation** — the documents you ship with a release: notes, upgrade steps, install
   and configuration, support runbook, in `docs/release/<version>/`.
-- **CE: Phase 6 — Ship** — document the release → merge approval → land and deploy → 10-minute
-  canary → your decision (all clear, roll back or hotfix).
 - **Resolve PR Conflicts** — run it on its own on a feature branch whose PR conflicts with its base
   (features built side by side, then merged one after the other): bring the base in → resolve
   keeping both sides' intent → re-test (failures loop back) → push and comment on the PR. Never
@@ -114,7 +96,12 @@ Standard Check** — see [below](#the-work-standard-check-and-the-completion-rep
 > *Code Review & Audit* (use Super QA), the two daily digests (*Daily AI Research Digest*, *Daily
 > AI Filmmaking Digest*),
 > *New Feature*, *CI/CD Pipeline*, *Code Improvement*, *Feature Fix*, *Refactor* and
-> *Jira Tasks Completion*.
+> *Jira Tasks Completion*. Retired as not part of the goal-to-delivery flow (Workflows that fit the
+> map — `TEMPLATE_ANSWERS` says what replaced each): *Product Strategy Session* (the goal sheet and
+> scout reports), *Epic: Task by Task* (Start epic, Run the list), *Epic: Two Repos* (Confer),
+> *CE Develop and Optimize* (the feature pilot's build), *QA Testing Guide* and *CE: Phase 5 — QA*
+> (QA in Prove and on the epic), *Jira Tasks Validation* (bug triage) and *CE: Phase 6 — Ship*
+> (NeonCore ships on Mark done).
 
 ---
 

@@ -17,6 +17,7 @@
  * Rules (what is required, what a delegation means) live on the server; lib/goalPilot.ts mirrors
  * them only so the panel can say what is missing before a request is refused.
  */
+import { agentLabel } from '../lib/terminalAgents';
 import { celebrateFeature } from '../lib/celebrate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CoverageChoice, BlockedChoice, blockedAsk, RunProgressModal } from './RunProgress';
@@ -84,7 +85,7 @@ function PlannerPicker({ agents, value, onChange, preferRepos }: { agents: Agent
     <select className={input} value={value} onChange={(e) => onChange(e.target.value)}>
       {options.map((a) => (
         <option key={a.id} value={a.id}>
-          {ENGINE_LABEL[a.agentType] ?? a.agentType} · {a.repoName || a.name}{a.status === 'working' || a.status === 'background' ? ' (busy — will queue)' : ''}
+          {ENGINE_LABEL[a.agentType] ?? a.agentType} · {agentLabel(a)}{a.status === 'working' || a.status === 'background' ? ' (busy — will queue)' : ''}
         </option>
       ))}
     </select>

@@ -31,6 +31,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import db from '../src/db.ts';
+import './helpers/with-retired-templates.ts';
 
 const TEMPLATE = 'Epic: Two Repos';
 

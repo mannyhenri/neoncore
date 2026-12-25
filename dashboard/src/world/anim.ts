@@ -7,13 +7,14 @@
 import type { CrewMember } from './crew';
 
 /** In atlas row order (scripts/world/build_crew_sheets.py writes the rows in this order). */
-export const ANIMATION_NAMES = ['idle', 'walk', 'work', 'kneel', 'repair', 'tend', 'alert', 'rest', 'call', 'jump', 'sit'] as const;
+export const ANIMATION_NAMES = ['idle', 'walk', 'work', 'kneel', 'repair', 'tend', 'alert', 'rest', 'call', 'jump', 'sit', 'wait', 'review', 'watch', 'cheer', 'talk'] as const;
 /**
- * Cycles a character's sheet may not have drawn yet — none today: every character has all
- * eleven. A NEW character may list one here while its art is on the way; the figure then shows
- * `idle` in its place (Avatar.tsx), and nothing is drawn in code to fill the gap.
+ * Cycles a character may not have been drawn in. They are on its second sheet (crewPoses.generated.ts); a
+ * character without one plays the stand-in below, and nothing is drawn in code to fill the gap.
  */
-export const OPTIONAL_ANIMATIONS: readonly AnimationName[] = [];
+export const OPTIONAL_ANIMATIONS: readonly AnimationName[] = ['wait', 'review', 'watch', 'cheer', 'talk'];
+/** What is played in place of a cycle a character has not been drawn in: the one that says nearly the same. */
+export const STAND_IN: Partial<Record<AnimationName, AnimationName>> = { wait: 'alert', review: 'alert', watch: 'tend', cheer: 'idle', talk: 'idle' };
 export type AnimationName = (typeof ANIMATION_NAMES)[number];
 
 /** Playback speed per cycle, in frames per second. Frame counts come from each sheet. */
@@ -29,6 +30,11 @@ export const ANIMATIONS: Record<AnimationName, { fps: number }> = {
   call: { fps: 6 },
   jump: { fps: 7 },
   sit: { fps: 2 },
+  wait: { fps: 2 },
+  review: { fps: 3 },
+  watch: { fps: 2 },
+  cheer: { fps: 6 },
+  talk: { fps: 4 },
 };
 
 /**
@@ -52,31 +58,67 @@ export const WORK_CYCLE: Record<WorkPosture, AnimationName> = { stand: 'kneel', 
 /**
  * WHAT DRIVES EACH ANIMATION — one real event behind every cycle, most urgent first:
  *
- *   walk    the figure is moving: it arrived, its status changed, or it was sent back to its site
- *   rest    its task just finished (working → idle or waiting): it wipes its brow for a moment,
- *           then stands idle or waves for you. (`jump` is drawn and unused.)
+ *   walk    the figure is moving: it arrived, its status changed, it takes a message to another agent, or it was sent back
+ *   cheer   a feature of its project was just delivered
+ *   rest    its task just finished (working → idle or waiting): it wipes its brow for a moment. (`jump` is drawn and unused.)
  *   call    it is stuck
- *   alert   it needs an approval, an answer or a review, or is waiting on you
- *   work    it is working — one of the four work cycles (kneel / repair / tend / work), with a tool in hand
+ *   review  it stopped without a completion report: it holds out a clipboard for you to look at
+ *   alert   it WAVES: it needs your approval or an answer. Between waves it folds its arms (`wait`), and the longer
+ *           it has waited the more it waves (waving())
+ *   wait    it is only waiting: arms folded, a glance at its watch
+ *   talk    it is in a confer, at the table — or it has walked over to another agent with a message
+ *   watch   its turn is over and what it started still runs in the background: it watches a monitor
+ *   work    it is working — kneeling with a tablet, welding, at a device or standing with a tool, by what it is doing
+ *           (WORK_LOOK)
  *   sit     it has been idle for 30 minutes and has reached the bench by the pond
  *   idle    it is idle — standing still at its building, or wherever you put it
  *
- * ONE LOOK PER STATE, wherever the figure stands: busy with a tool = working, sitting on the bench
- * or standing still = idle, waving = needs you, calling = stuck. Nothing else may share those looks.
+ * ONE LOOK PER STATE, wherever the figure stands. Nothing else may share those looks.
  *
  * Idle agents do not wander: any movement on the map means something happened.
  */
+export interface Moment {
+  finishing?: boolean; seated?: boolean; workCycle?: AnimationName;
+  cheering?: boolean;
+  /** At the table of a confer, or standing beside the agent it brought a message to. */
+  talking?: boolean;
+  /** Of an agent that needs you: this is one of the moments it waves (waving()). Left out, it waves. */
+  waving?: boolean;
+}
 export function animationFor(
-  member: Pick<CrewMember, 'status' | 'attention'>,
+  member: Pick<CrewMember, 'status' | 'attention'> & { background?: boolean },
   walking: boolean,
   posture: WorkPosture = 'stand',
-  moment: { finishing?: boolean; seated?: boolean; workCycle?: AnimationName } = {},
+  moment: Moment = {},
 ): AnimationName {
   if (walking) return 'walk';
+  if (moment.cheering && !member.attention) return 'cheer';
   if (moment.finishing) return 'rest';
   if (member.attention === 'stuck') return 'call';
-  if (member.attention || member.status === 'waiting') return 'alert';
+  if (member.attention === 'review') return 'review';
+  if (member.attention) return moment.waving === false ? 'wait' : 'alert';
+  if (moment.talking) return 'talk';
+  if (member.status === 'waiting') return 'wait';
+  if (member.background) return 'watch';
   if (member.status === 'working') return moment.workCycle ?? WORK_CYCLE[posture];
   if (moment.seated) return 'sit';
   return 'idle';
 }
+
+/** One wave of the arm is four seconds (the filmed loop); a turn is four of them. */
+const WAVE_MS = 4000;
+/** How many waves in a turn of four, by how long it has waited: the first that applies. */
+export const WAVES = [{ after: 30 * 60_000, of4: 4 }, { after: 10 * 60_000, of4: 3 }, { after: 2 * 60_000, of4: 2 }, { after: 0, of4: 1 }] as const;
+/** Whether an agent that needs you is waving right now. It always waves for the first eight seconds. */
+export function waving(waitedMs: number, now: number): boolean {
+  if (waitedMs < 2 * WAVE_MS) return true;
+  return Math.floor(now / WAVE_MS) % 4 < WAVES.find((w) => waitedMs >= w.after)!.of4;
+}
+/** Milliseconds until the answer of waving() can next change. */
+export const untilNextWave = (now: number): number => WAVE_MS - (now % WAVE_MS);
+
+/** What an agent is doing with its hands, from its last tool call. */
+export const WORK_KINDS = ['reading', 'changing', 'running', 'other'] as const;
+export type WorkKind = (typeof WORK_KINDS)[number];
+/** Reading: on one knee with a tablet. Changing files: welding. Running and testing: at a device. Anything else: on its feet with a tool. */
+export const WORK_LOOK: Record<WorkKind, AnimationName> = { reading: 'kneel', changing: 'repair', running: 'tend', other: 'work' };

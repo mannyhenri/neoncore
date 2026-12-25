@@ -11,7 +11,7 @@
  */
 import { ANIMATIONS } from './anim';
 import type { AnimationName } from './anim';
-import { sheetFor } from './sheets';
+import { sheetFor, stripFor } from './sheets';
 import { loopFor, useLoop } from './loops';
 
 export function Avatar({ character, height, anim, facing = 1 }: {
@@ -23,15 +23,12 @@ export function Avatar({ character, height, anim, facing = 1 }: {
   facing?: 1 | -1;
 }) {
   const sheet = sheetFor(character);
-  const loop = sheet?.rows[anim] ? loopFor(sheet.src, anim) : null;
+  const strip = sheet && stripFor(sheet, anim);
+  const loop = strip ? loopFor(strip.src, strip.cycle) : null;
   const { state, onLoad, onError } = useLoop(loop);
-  if (!sheet) return null;
+  if (!sheet || !strip) return null;
 
-  // A cycle the sheet has not drawn falls back to `idle` (anim.ts OPTIONAL_ANIMATIONS).
-  const { row, frames, top } = sheet.rows[anim] ?? sheet.rows.idle;
-  const all = Object.values(sheet.rows).filter((r): r is { row: number; frames: number; top: number } => r !== undefined);
-  const totalRows = Math.max(...all.map((r) => r.row)) + 1;
-  const totalCols = Math.max(...all.map((r) => r.frames));
+  const { row, frames, top, src, cycle, rows: totalRows, cols: totalCols } = strip;
   const width = (height * sheet.frameW) / sheet.frameH;
 
   return (
@@ -45,16 +42,16 @@ export function Avatar({ character, height, anim, facing = 1 }: {
     >
       <div
         // Re-keyed per cycle so a new animation starts on its first frame.
-        key={anim}
+        key={cycle}
         className="world-strip"
         style={{
           width: width * frames,
           height,
-          backgroundImage: `url(${sheet.src})`,
+          backgroundImage: `url(${src})`,
           backgroundRepeat: 'no-repeat',
           backgroundSize: `${width * totalCols}px ${height * totalRows}px`,
           backgroundPosition: `0 ${-row * height}px`,
-          animationDuration: `${frames / ANIMATIONS[anim].fps}s`,
+          animationDuration: `${frames / ANIMATIONS[cycle].fps}s`,
           animationTimingFunction: `steps(${frames})`,
           // The filmed loop plays over it; until that is here, the first drawing holds.
           animationPlayState: state === 'none' ? undefined : 'paused',
@@ -62,7 +59,7 @@ export function Avatar({ character, height, anim, facing = 1 }: {
         }}
       />
       {loop && state !== 'none' && (
-        <img key={loop.src} data-loop={anim} src={loop.src} alt="" draggable={false} onLoad={onLoad} onError={onError}
+        <img key={loop.src} data-loop={cycle} src={loop.src} alt="" draggable={false} onLoad={onLoad} onError={onError}
           className="absolute top-0 left-1/2 max-w-none pointer-events-none select-none"
           style={{ height, width: (height * loop.w) / sheet.frameH, transform: 'translateX(-50%)', opacity: state === 'on' ? 1 : 0 }} />
       )}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PLATES, OUTPOST } from '../sites';
-import { planZones, zoneFor, placeByZone, normRepo, OPEN_POOL, planSectors, sectorByRepo, sectorSize, districtsNeeded, planAnnexes } from '../zones';
+import { repoOwners, planCamps, planZones, zoneFor, placeByZone, normRepo, OPEN_POOL, planSectors, sectorByRepo, sectorSize, districtsNeeded, planAnnexes } from '../zones';
 import { padsFor, hostKey } from '../fleet';
 import { meetingKeys } from '../meeting';
 
@@ -210,9 +210,40 @@ describe('sectors — the world again for every further handful of projects', ()
       expect(by.get(normRepo(`/Code/Extra-${i}/`))).toBe(Math.floor(i / 4));
     });
     expect(by.get(normRepo('/code/nobody'))).toBeUndefined();
-    // A repo two projects name belongs to the older one.
+    // A repo two projects name belongs to the older one, when it is the main repo of neither or of both.
     const shared = sectorByRepo(planSectors([...projects.slice(0, 4), project(4, ['/code/repo-0', '/code/repo-4'])], OUTPOST));
     expect([shared.get('/code/repo-0'), shared.get('/code/repo-4')]).toEqual([0, 1]);
+  });
+});
+
+describe('a repo two projects list', () => {
+  // As reported: Gridlight AI (the oldest) uses gridlight-manager; Gridlight Manager, whose main repo it is, uses gridlight. One sector apart.
+  const ai = project(0, ['/code/gridlight', '/code/gridlight-manager', '/code/license-server', '/code/neon-pulse']);
+  const others = [1, 2, 3, 4].map((i) => project(i, [`/code/other-${i}`]));
+  const manager = project(5, ['/code/gridlight-manager', '/code/gridlight']);
+  const all = [ai, ...others, manager];
+
+  it('belongs to the one it is the MAIN repo of, in any order; the oldest only settles the rest', () => {
+    const want = { '/code/gridlight': 'p0', '/code/gridlight-manager': 'p5', '/code/license-server': 'p0', '/code/neon-pulse': 'p0' };
+    for (const list of [all, [...all].reverse()]) expect(Object.fromEntries(Object.keys(want).map((r) => [r, repoOwners(list).get(r)]))).toEqual(want);
+    const neither = [project(1, ['/code/a', '/code/shared']), project(0, ['/code/b', '/code/shared'])];
+    expect(repoOwners(neither).get('/code/shared')).toBe('p0');
+    const both = [project(1, ['/code/shared']), project(0, ['/code/shared'])];
+    expect(repoOwners(both).get('/code/shared')).toBe('p0');
+  });
+
+  it.each(PLATES.map((p) => ({ name: p.id, plate: p })))('$name: every one of its repos is in its owner\'s sector, and in its owner\'s zone or camp there — in no other project\'s', ({ plate }) => {
+    const sectors = planSectors(all, plate); const by = sectorByRepo(sectors); const owners = repoOwners(all);
+    for (const [repo, owner] of owners) {
+      const home = sectors.find((s) => s.projects.some((p) => p.id === owner))!;
+      expect(by.get(repo), `${repo} sector`).toBe(home.index);
+      for (const s of sectors) {
+        const zones = planZones(s.projects, plate, owners); const camps = planCamps(s.projects, zones, owners);
+        const at = zoneFor(zones, repo)?.zone.projectId ?? (camps.has(repo) ? 'camp' : null);
+        if (s !== home) expect(at, `${repo} in sector ${s.index}`).toBeNull();
+        else expect([owner, 'camp'], `${repo} in its own sector`).toContain(at);
+      }
+    }
   });
 });
 

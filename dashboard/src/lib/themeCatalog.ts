@@ -4,6 +4,8 @@
  * anyone remembering to add it. Each says how a replacement is fitted to it (fitImage.ts): a sprite
  * sheet cell by cell, a backdrop filling the frame, a sprite inside it.
  */
+import { CREW_POSES } from '../world/crewPoses.generated';
+import { FLIGHT_SHEETS } from '../world/shuttle.generated';
 import type { ThemeId } from '../world/theme';
 import { packFor, MAPS_BY_THEME } from '../world/theme';
 import { costumesFor, RANKS } from '../world/bridge/rank';
@@ -59,13 +61,18 @@ export function assetsFor(base: ThemeId): ThemeAsset[] {
     add({ path: c.src, title: `${name[0].toUpperCase()}${name.slice(1)}`, group: 'Crew on the map', kind: 'image', fit: 'sheet',
       grid: { cols: pack.crew.frames, rows: pack.crew.rows.length, frameW: pack.crew.cell, frameH: pack.crew.cell, sets: [...pack.crew.rows] }, note: 'An agent on the map. Each row is one set.' });
   }
+  for (const [name, c] of Object.entries(CREW_POSES.characters)) {
+    add({ path: c.src, title: `${name[0].toUpperCase()}${name.slice(1)}, more poses`, group: 'Crew on the map', kind: 'image', fit: 'sheet',
+      grid: { cols: CREW_POSES.frames, rows: CREW_POSES.rows.length, frameW: CREW_POSES.cell, frameH: CREW_POSES.cell, sets: [...CREW_POSES.rows] }, note: 'The same agent waiting, showing its work, watching, cheering and talking. Replace it together with its first sheet.' });
+  }
   MAPS_BY_THEME[base].forEach((m, i) => add({ path: m.plate.src, title: m.name, group: i === 0 ? 'World map' : 'Further maps', kind: 'image', fit: 'cover',
     note: i === 0 ? 'The map the world opens on. Everything on it is placed by fractions of it: keep its proportions.' : 'Opened by what the outfit delivers. Keep its proportions.' }));
   for (const [name, k] of Object.entries(pack.kit)) add({ path: k.src, title: name, group: 'Map props', kind: 'image', fit: 'contain', note: `${k.w} × ${k.h} as drawn.` });
   if (base === 'scifi') {
     for (const [name, a] of [...MAPS_BY_THEME[base].flatMap((m) => Object.entries(MAP_AMBIENT[m.plate.id] ?? {}).map(([id, a]) => [`${m.name} — ${id === 'pond' ? 'water' : id}`, a] as const)), ...Object.entries(AMBIENT_PROPS)]) {
-      add({ path: a.src, title: name, group: 'Ambient motion', kind: 'image', fit: 'sheet', grid: { cols: a.frames, rows: 1, sets: ['loop'] }, note: `${a.frames} frames side by side, played at ${a.fps} a second.` });
+      add({ path: a.src, title: name, group: 'Ambient motion', kind: 'image', ...(a.src.endsWith('.webp') ? { fit: 'contain' as const, note: 'An animated picture, laid over the map; see-through wherever nothing moves.' } : { fit: 'sheet' as const, grid: { cols: a.frames, rows: 1, sets: ['loop'] }, note: `${a.frames} frames side by side, played at ${a.fps} a second.` }) });
     }
+    for (const [name, a] of Object.entries(FLIGHT_SHEETS)) add({ path: a.src, title: `Shuttle — ${name}`, group: 'Ambient motion', kind: 'image', fit: 'sheet', grid: { cols: a.cols, rows: a.rows, sets: Array.from({ length: a.rows }, (_, i) => `${name}, part ${i + 1}`) }, note: `${a.frames} frames in a grid, left to right, top to bottom.` });
   }
   const rm = ROADMAP_ART[base] ?? ROADMAP_ART.scifi;
   if (rm.deck) add({ path: rm.deck, title: 'The roadmap deck', group: 'Roadmap', kind: 'image', fit: 'cover', note: 'Behind the roadmap.' });
