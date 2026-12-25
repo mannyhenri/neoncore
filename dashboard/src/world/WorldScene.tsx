@@ -63,6 +63,8 @@ import type { AmbientStrip as AmbientArt } from './ambient.generated';
 // laid over another theme's art they would be the wrong pond and the wrong table, so a pack
 // without its own is simply still.
 const MOVING_PROPS: typeof AMBIENT_PROPS = THEME === 'scifi' ? AMBIENT_PROPS : {};
+import { PLATES } from './sites';
+import { useCardSpread } from './cards';
 import { MIN_ZOOM, MAX_ZOOM, ZOOM_STEP, scaleFor, clampCamera, homeCamera, zoomAt, panBy } from './camera';
 import type { Camera } from './camera';
 import { summarize, isReport, messageId, loadRead, markRead, isUnread } from './summary';
@@ -105,8 +107,13 @@ const STATUS_WORD: Record<CrewMember['status'], string> = { working: 'Working', 
  * 60% of its cell, which puts it at the size of the figures in the concept art.
  */
 const AVATAR_SCALE = 0.2;
-/** Walking speed: seconds to cross the full width of the plate. */
-const WALK_SECONDS_PER_PLATE = 9;
+/**
+ * Walking speed, in sprite cells a second: the ground its feet cover. One turn of the walk (two steps) is 0.66
+ * of a cell and takes 0.74 s (build_motion.py), so the feet stay where they are put down instead of sliding.
+ */
+const WALK_CELLS_PER_SECOND = 0.89;
+/** The longest a walk may take, in seconds: past this it goes faster than its feet. */
+const WALK_MAX_SECONDS = 30;
 /** How long a figure wipes its brow after a finished task before it stands idle or waves, in milliseconds. */
 const FINISH_MS = 2000;
 /** A signpost's height, in figure heights. */
@@ -487,7 +494,7 @@ function WorldSceneOn({
       lastSeenRef.current.delete(k);
       if (!last) return [];
       // The shuttle comes down for it, and leaves once it has had time to get there.
-      holdPad(last.pad, Math.max(walkSeconds(last.from, last.to) * 1000, LAND_MS) + STEP_OUT_MS);
+      holdPad(last.pad, Math.max(legsOf(plate.id, last.from, last.to).reduce((t, l) => t + l.seconds, 0) * 1000, LAND_MS) + STEP_OUT_MS);
       return [last];
     });
     setGhosts((g) => {
@@ -583,6 +590,7 @@ function WorldSceneOn({
     lastSeenRef.current.set(m.key, { key: m.key, name: m.name, character: cast.get(m.key) ?? '', from: { x: stands.x, y: stands.y }, to: doorFor(m.agent.machine), pad: padFor(m.agent.machine) });
     return { home, custom, meet, rest, stands };
   };
+  useCardSpread(rootRef);
   const avatarHeight = Math.max(36, (stage?.height ?? 560) * AVATAR_SCALE * plate.figureScale);
 
   return (
@@ -802,7 +810,7 @@ function WorldSceneOn({
         <FinalAnswerModal agentId={answerFor.agentId} name={answerFor.name} onClose={() => { answerFor.onClose(); setAnswerFor(null); }} />
       )}
 
-      {hud && <div className="absolute top-3 left-3 right-3 flex items-start gap-2.5 flex-wrap pointer-events-none [&>*]:pointer-events-auto">{hud}</div>}
+      {hud && <div data-scene-hud className="absolute top-3 left-3 right-3 flex items-start gap-2.5 flex-wrap pointer-events-none [&>*]:pointer-events-auto">{hud}</div>}
 
       {offSceneCount > 0 && (
         <button
@@ -1222,15 +1230,19 @@ function ShuttleCraft({ st, online }: { st: WorldStructure; online: boolean }) {
 interface Ghost { key: string; name: string; character: string; from: Spot; to: Spot; pad: string }
 
 /** How long a walk between two spots takes, in seconds. */
-const walkSeconds = (from: Spot, to: Spot) => Math.hypot(to.x - from.x, to.y - from.y) * WALK_SECONDS_PER_PLATE;
+function walkSeconds(plateId: string, from: Spot, to: Spot) {
+  const plate = PLATES.find((p) => p.id === plateId) ?? PLATES[0];
+  // Up and down counts at the plate's width too: the ground is seen from above at a slant.
+  return (Math.hypot(to.x - from.x, to.y - from.y) * (plate.width / plate.height)) / (WALK_CELLS_PER_SECOND * AVATAR_SCALE * plate.figureScale);
+}
 
-/** A walk along the ways of the map (ground.ts): each leg with its time. The whole of it takes 0.7 to 12 seconds. */
+/** A walk along the ways of the map (ground.ts): each leg with its time. The whole of it takes 0.7 to 30 seconds. */
 interface Leg { to: Spot; seconds: number; facing: 1 | -1 }
 function legsOf(plateId: string, from: Spot, to: Spot): Leg[] {
   let at = from;
-  const legs = routeBetween(plateId, from, to).map((p) => { const leg: Leg = { to: { x: p.x, y: p.y }, seconds: walkSeconds(at, p), facing: p.x < at.x ? -1 : 1 }; at = p; return leg; }).filter((l) => l.seconds > 0.01);
+  const legs = routeBetween(plateId, from, to).map((p) => { const leg: Leg = { to: { x: p.x, y: p.y }, seconds: walkSeconds(plateId, at, p), facing: p.x < at.x ? -1 : 1 }; at = p; return leg; }).filter((l) => l.seconds > 0.01);
   const total = legs.reduce((s, l) => s + l.seconds, 0) || 1;
-  const k = Math.min(12, Math.max(0.7, total)) / total;
+  const k = Math.min(WALK_MAX_SECONDS, Math.max(0.7, total)) / total;
   return legs.map((l) => ({ ...l, seconds: l.seconds * k }));
 }
 
@@ -1564,7 +1576,10 @@ function CrewPanel({ member, selected, compact, progress, queue, burn, onDecide,
   const burnLit = burning ? Math.max(1, Math.round(burn.share * 8)) : 0;
 
   return (
-    <div className={`relative ${folded ? 'w-[124px] group-hover:w-[168px] group-focus-within:w-[168px]' : 'w-[168px]'}`}>
+    // The outer box keeps the card's place over the head; the face inside is what moves aside (cards.ts).
+    <div data-card className={`relative flex justify-center ${folded ? 'w-[124px] group-hover:w-[168px] group-focus-within:w-[168px]' : 'w-[168px]'}`}>
+      <span aria-hidden="true" data-card-lead className="crew-lead" />
+      <div data-card-face className={`crew-face relative ${folded ? 'w-fit max-w-full group-hover:w-full group-focus-within:w-full' : 'w-full'}`}>
       {stuck && (
         <img
           data-stuck-marker
@@ -1673,6 +1688,7 @@ function CrewPanel({ member, selected, compact, progress, queue, burn, onDecide,
           Final answer
         </button>
       )}
+      </div>
     </div>
   );
 }

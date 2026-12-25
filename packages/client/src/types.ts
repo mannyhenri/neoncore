@@ -1756,7 +1756,21 @@ export interface RoadmapEpic {
   late?: boolean;
 }
 
+/** Run the list (server lib/list-run.ts): the project's features one after another, in list order. */
+export interface ListRun {
+  /** The switch is on. */
+  running: boolean;
+  /** The cartridge that plans each feature, picked when it was switched on. */
+  agentId: string;
+  /** What the run is doing: Running X, Paused: why, Waiting, Finished, Stopped. */
+  note: string;
+  /** The feature under way ('' when none). */
+  current: string;
+}
+
 export interface RoadmapChart {
+  /** Run the list on this project; absent from older servers. */
+  listRun?: ListRun;
   project: { id: string; name: string };
   vision: string;
   /** The outcome of the goal the project serves (its name and measure): shown with the vision. null or absent when it serves none. */

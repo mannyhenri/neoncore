@@ -502,7 +502,7 @@ describe('WorldScene', () => {
       expect(fig.dataset.anim).toBe('walk');
       // Then the shuttle leaves and the pad is empty again.
       const leaving: string[] = [];
-      step(9000, () => { if (ship() && ship()!.dataset.shuttlePhase === 'leaving' && leaving[leaving.length - 1] !== ship()!.dataset.frame) leaving.push(ship()!.dataset.frame!); });
+      step(32_000, () => { if (ship() && ship()!.dataset.shuttlePhase === 'leaving' && leaving[leaving.length - 1] !== ship()!.dataset.frame) leaving.push(ship()!.dataset.frame!); });
       expect(leaving).toEqual(['1', '2', '3']);
       expect(ship()).toBeNull();
       expect(document.querySelector<HTMLElement>('.world-member')!.dataset.anim).not.toBe('walk');
@@ -701,7 +701,7 @@ describe('WorldScene', () => {
       step(4600);
       const late = figure('late');
       expect(late.dataset.anim).toBe('walk');
-      step(15000);
+      step(32_000);
       expect(ships()).toEqual([]);
       const at = [figure('late').style.left, figure('late').style.top];
       expect(at).not.toEqual([pct(door('pad-north').x), pct(door('pad-north').y)]);
@@ -715,7 +715,7 @@ describe('WorldScene', () => {
       expect(ships()).toEqual(['pad-north']);
       // It takes the road there, leg by leg, and the last place it is seen is the dock.
       let last: string[] = [];
-      for (let t = 0; t < 20000 && ghost(); t += 100) { last = [ghost()!.style.left, ghost()!.style.top]; act(() => { vi.advanceTimersByTime(100); }); }
+      for (let t = 0; t < 40_000 && ghost(); t += 100) { last = [ghost()!.style.left, ghost()!.style.top]; act(() => { vi.advanceTimersByTime(100); }); }
       expect(last, 'ends at the dock').toEqual([pct(door('pad-north').x), pct(door('pad-north').y)]);
       step(8000);
       expect(ghost()).toBeNull();
@@ -867,7 +867,7 @@ describe('WorldScene', () => {
     try {
       localStorage.clear();
       const pct = (v: number) => `${v * 100}%`;
-      const settle = () => { for (let t = 0; t < 9000; t += 100) act(() => { vi.advanceTimersByTime(100); }); };
+      const settle = () => { for (let t = 0; t < 32_000; t += 100) act(() => { vi.advanceTimersByTime(100); }); };
       const view = render(scene([agent({ id: 'mover', status: 'working' })]));
       const fig = () => figure('mover');
       const at = () => [fig().style.left, fig().style.top];
@@ -958,11 +958,11 @@ describe('the props on the map', () => {
       expect(fig('a').dataset.seat).toBeUndefined();
       // Half an hour later (the scene's clock ticks every 15 s) it is on the bench, sitting.
       act(() => { vi.advanceTimersByTime(BENCH_AFTER_MS + 30_000); });
-      act(() => { vi.advanceTimersByTime(10_000); });
+      act(() => { vi.advanceTimersByTime(32_000); });
       expect(fig('a').dataset.seat).toBe('bench-west');
       expect(fig('a').dataset.anim).toBe('sit');
       rerender(scene(at('working')));
-      act(() => { vi.advanceTimersByTime(10_000); });
+      act(() => { vi.advanceTimersByTime(32_000); });
       expect(fig('a').dataset.seat).toBeUndefined();
       expect(`${fig('a').style.left},${fig('a').style.top}`).toBe(home);
       expect(WORK_CYCLES as readonly string[]).toContain(fig('a').dataset.anim);

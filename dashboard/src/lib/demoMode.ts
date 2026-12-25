@@ -464,7 +464,13 @@ function objectShaped(seg: string[], data: Dataset): unknown | undefined {
   if (p === 'activity/usage-series') return { series: [], total: 0, byCartridge: [], byProject: [] };
   if (seg[0] === 'activity' && seg[1] === 'usage') return { totalTokens: 0, totalCostUsd: 0, sessions: [] };
 
-  if (p === 'repos/browse') return { path: '/demo', entries: [] };
+  // Settings and New Repo: `[]`, or an object of another shape, blanked the app the moment either opened.
+  if (p === 'repos/browse') return { current: '/demo', parent: null, dirs: ['atlas-api', 'atlas-web', 'ledger-svc', 'pulse-mobile'] };
+  if (p === 'repos') return { repos: [], projectsDirs: ['/demo'] };
+  if (p === 'settings') return { projects_dir: JSON.stringify(['/demo']) };
+  if (p === 'github/accounts') return { accounts: [{ login: 'demo', active: true }] };
+  if (p === 'tools/status') return {};
+  if (p === 'themes') return { active: 'scifi', builtIn: [{ id: 'scifi', name: 'Neon Outpost', blurb: 'The drawn sci-fi outpost NeonCore ships with.' }], custom: [] };
   // Git reads are objects: a status and a diff both describe one repo.
   if (seg[0] === 'git' && (seg[2] === 'status' || seg[2] === 'diff' || seg[1] === 'status')) {
     return seg[2] === 'diff'

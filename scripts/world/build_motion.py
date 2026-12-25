@@ -7,6 +7,7 @@ from PIL import Image
 from scipy import ndimage as nd
 OUT=clips.ROOT+'/dashboard/public'; SRC=clips.ROOT+'/designs/motion/'; TS=clips.ROOT+'/dashboard/src/world/loops.generated.ts'
 HEAD="// Written by scripts/world/build_motion.py. Sheet -> cycle -> width of the loop's picture, in the sheet's cell pixels.\nexport const LOOPS: Record<string, Record<string, number>> = "
+WALK_MS=740   # one turn, two steps: WorldScene.tsx WALK_CELLS_PER_SECOND is this pace
 CREW=('mechanic','pilot','scout')
 def tagfind(A,ref):
     best=None; h,w=ref.shape[:2]
@@ -46,7 +47,7 @@ def one(clip,j,i,F,still):
     rows=clips.CLIPS[clip][0]; name,cyc,_=rows[j][i]
     if (clip,name) in SKIP: return
     fr,info=motion.figure(F,still,rows,j,i,step=1 if cyc=='walk' else 2,window=(0,50,24,48) if (clip,name)==('c17','scout') else WINDOW.get(cyc))
-    fr=[np.asarray(x).copy() for x in fr]; note=''; fps=24 if cyc=='walk' else 12
+    fr=[np.asarray(x).copy() for x in fr]; note=''
     if name=='captain':
         cw=fr[0].shape[1]; o=(cw-400)//2; A=np.zeros((720,cw,4),np.float32); f,w,h,c,r=rows[j][i][2]; A[:,o:o+400]=np.asarray(Image.open(f).convert('RGBA').crop((c*w,r*h,(c+1)*w,(r+1)*h))); fr=[z.astype(np.float32) for z in fr]; fr,note=tag(fr,A,ref); fr=[z.clip(0,255).astype(np.uint8) for z in fr]
     if name=='quartermaster': [whites(z,.45,.9) for z in fr]
@@ -56,7 +57,7 @@ def one(clip,j,i,F,still):
         W=W//2; fr=[edge(lift(np.asarray(Image.fromarray(z).resize((W,256),Image.LANCZOS)))) for z in fr]; sheet=f'/world/crew/{name}.png'
     else: sheet=f"/world/bridge/{name if name in('captain','engineer','operator','inspector','hunter','quartermaster','core') else 'captain-'+name}.png"
     p=OUT+sheet.replace('.png','.motion'); os.makedirs(p,exist_ok=True); im=[Image.fromarray(z,'RGBA') for z in fr]
-    im[0].save(f'{p}/{cyc}.webp',save_all=True,append_images=im[1:],duration=round(1000/fps),loop=0,quality=50,alpha_quality=70,method=4)
+    im[0].save(f'{p}/{cyc}.webp',save_all=True,append_images=im[1:],duration=round(WALK_MS/len(fr)) if cyc=='walk' else round(1000/12),loop=0,quality=50,alpha_quality=70,method=4)
     print(clip,name,cyc,info['loop'],'still',info['still'],len(fr),note,os.path.getsize(f'{p}/{cyc}.webp')//1024,'KB',flush=True); return sheet,cyc,W
 def table():
     """loops.generated.ts keeps what it had for clips that were not rebuilt."""

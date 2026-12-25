@@ -37,6 +37,7 @@ import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, tabFro
 import { TestersTab } from './TestersTab';
 import { featureStatus, nextUp, anyInFlight, TONE_PILL, TONE_DOT, type FeatureStatus } from '../lib/featureStatus';
 import { progressView, healthView } from '../lib/goalRollup';
+import { ListRunSwitch } from './ListRunSwitch';
 import { DocsBar, SpecTab, RoadmapTab, ChangelogTab, ChecksTab, RefreshFromCode, REFRESH_INITIAL } from './ProjectHub';
 import { DesignStage } from './DesignStage';
 import { ProjectSetup } from './ProjectSetup';
@@ -759,6 +760,7 @@ function ProjectDetail({ project }: { project: Project }) {
         {mine.length > 0 && (
           <SegMeter pct={(done / mine.length) * 100} cells={40} height={18} className="mb-4" label={`${done} of ${mine.length} features done`} />
         )}
+        {mine.length > 0 && <div className="mb-3"><ListRunSwitch projectId={project.id} onChanged={refresh} /></div>}
 
         {/* The next thing to do, said once, at the top: nothing is in flight, so pick up the next. */}
         {next && !busy && (

@@ -1,3 +1,4 @@
+import { EmptyScene } from './EmptyScene';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { api, apiFor } from '../lib/api';
 import { activeServers } from '../lib/servers';
@@ -496,8 +497,8 @@ function Chart({ points, max, metric, bucket, loading, hover, setHover }: {
       {loading && !points.length ? (
         <div className="h-[300px] flex items-center justify-center text-gray-500 text-sm">Loading…</div>
       ) : !points.length ? (
-        <div className="h-[300px] flex items-center justify-center text-gray-500 text-sm">
-          No usage recorded in this window.
+        <div className="h-[300px] flex items-center justify-center text-gray-400 text-sm">
+          <EmptyScene scene="gauge" size={150}>No usage recorded in this window.</EmptyScene>
         </div>
       ) : (
         <svg width="100%" height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label="Token burn over time">

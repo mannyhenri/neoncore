@@ -142,6 +142,28 @@ describe('App mounts in demo mode', () => {
     }
   }, 20_000);
 
+  it('every window opens without crashing — Settings on each of its tabs, New Repo, the Guide', async () => {
+    const { default: App } = await import('../App');
+    render(<App />);
+    const press = async (find: () => HTMLElement | undefined, what: string) => {
+      await waitFor(() => expect(find(), what).toBeTruthy(), { timeout: 4000 });
+      fireEvent.click(find()!);
+      await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+      const fatal = errors.filter((e) => /Cannot read propert|is not a function|is not iterable|undefined is not|Minified React error/i.test(e));
+      expect(fatal, `${what}:\n  ${fatal.join('\n  ')}`).toEqual([]);
+      expect(document.querySelector('nav'), `${what}: the app is gone`).toBeTruthy();
+    };
+    const button = (name: string) => () => [...document.querySelectorAll<HTMLElement>('button')].filter((b) => b.textContent!.trim() === name || b.getAttribute('aria-label') === name || b.title === name).pop();
+    await press(button('Settings'), 'Settings');
+    for (const tab of ['Projects', 'Tools', 'Notifications', 'GitHub', 'Theme', 'Sound', 'Demo']) await press(button(tab), `Settings · ${tab}`);
+    await press(button('Close'), 'close Settings');
+    await press(button('+ New Repo'), 'New Repo');
+    await press(button('Cancel'), 'close New Repo');
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });   // jsdom has none
+    await press(button('Guide'), 'Guide');
+    vi.unstubAllGlobals();
+  }, 20_000);
+
   it('every stage of a project opens without crashing — Plan holds the roadmap', async () => {
     const { default: App } = await import('../App');
     render(<App />);

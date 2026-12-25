@@ -2,7 +2,7 @@
  * EVERY SCREEN HAS ITS PICTURE (the owner, 24 Dec 2026: "any other screens that could benefit from more
  * imagery"). Set-based: every room, every post in every state, every small scene, every portrait.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,6 +12,8 @@ import { useTell } from '../signals';
 import { hunterAnim, inspectorAnim, operatorAnim } from '../deckState';
 import { TRIAGE_COLUMN_KEYS } from '../../../components/triage/stages';
 import { EMPTY_SCENES } from '../../../components/EmptyScene';
+import { ROOM_BANNERS } from '../../../components/RoomBanner';
+import { GuideModal } from '../../../components/GuideModal';
 import { PROJECT_STAGES, SIDE_PAGES } from '../../../lib/projectStages';
 import { CHARACTERS, castCrew } from '../../sheets';
 import { AgentPortrait } from '../../AgentPortrait';
@@ -76,5 +78,21 @@ describe('the figures and the panels', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
     expect(css).toMatch(/\.deck-post \{[^}]*pointer-events: none/);
     expect(css).not.toMatch(/\.deck-post > \* \{ pointer-events: auto/);
+  });
+});
+
+describe('the windows with a room of their own', () => {
+  it('every banner is on disk, and none is left over', () => {
+    expect(readdirSync(resolve(process.cwd(), 'public/world/rooms')).sort()).toEqual(ROOM_BANNERS.map((s) => `${s}.jpg`).sort());
+  });
+  it('every chapter of the Guide has its own object, on disk, and none is left over', () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} unobserve() {} });
+    try {
+      render(<GuideModal onClose={() => {}} />);
+      const art = [...document.querySelectorAll<HTMLElement>('[data-chapter-art]')];
+      expect(art.length).toBe(document.querySelectorAll('h2').length);
+      expect(new Set(art.map((a) => a.dataset.chapterArt)).size).toBe(art.length);
+      expect(readdirSync(resolve(process.cwd(), 'public/world/guide')).sort()).toEqual(art.map((a) => `${a.dataset.chapterArt}.png`).sort());
+    } finally { vi.unstubAllGlobals(); }
   });
 });

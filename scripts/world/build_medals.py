@@ -16,6 +16,7 @@ from scipy import ndimage as nd
 A = [['releases', 'commend', 'features', 'bugs'], ['qa', 'clean', 'streak', 'ontime'], ['fastfix', 'epics', 'briefing', 'goal']]
 B = [['mvp', 'firsttry'], ['epicstreak', 'epicqa']]
 EMPTY = [['log', 'cargo', 'drawing'], ['launch', 'journey', 'specimen']]
+GUIDE = [['overview', 'agents', 'canvas', 'goals'], ['heartbeat', 'learnings', 'decisions', 'outputs'], ['connectors', 'permissions', 'machines', 'gauge']]
 METALS = ['#C8803A', '#C9D2E0', '#F5C542', '#8FE3F0', '#B79CFF', '#FF7AC8', '#FF5A4A']
 W, H = 128, 212
 
@@ -48,6 +49,15 @@ def struck(medal, colour):
     m[..., :3] = np.where(k[..., None] > 0, metal, rgb) * 255; return Image.fromarray(np.clip(m, 0, 255).astype(np.uint8), 'RGBA')
 
 
+def guides(kit, dash):
+    """The Guide's chapters, one object each (components/GuideModal.tsx); the last one is the empty Tokens chart (EmptyScene)."""
+    out = os.path.join(dash, 'public/world/guide'); os.makedirs(out, exist_ok=True)
+    for r, row in enumerate(figures(os.path.join(kit, 'guide.png'), 3, 4, 700)):
+        for c, m in enumerate(row):
+            name = GUIDE[r][c]; big = name == 'gauge'; m.thumbnail((320, 260) if big else (200, 176), Image.LANCZOS)
+            m.save(os.path.join(dash, 'public/world/empty/gauge.png') if big else os.path.join(out, f'{name}.png')); print(name, m.size)
+
+
 if __name__ == '__main__':
     kit, dash = os.path.join(sys.argv[1], 'kit'), sys.argv[2]
     out = os.path.join(dash, 'public/rewards'); os.makedirs(out, exist_ok=True)
@@ -62,3 +72,4 @@ if __name__ == '__main__':
     for r, row in enumerate(figures(os.path.join(kit, 'empties.png'), 2, 3, 700)):
         for c, m in enumerate(row):
             m.thumbnail((320, 260), Image.LANCZOS); m.save(os.path.join(out, f'{EMPTY[r][c]}.png')); print(EMPTY[r][c], m.size)
+    guides(kit, dash)

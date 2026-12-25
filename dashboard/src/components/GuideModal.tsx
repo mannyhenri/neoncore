@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import { Overlay } from './Overlay';
+import { RoomBanner } from './RoomBanner';
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview' },
@@ -24,11 +25,15 @@ function FeatureCard({ name, desc }: { name: string; desc: string }) {
   );
 }
 
-function SectionHeader({ children }: { children: React.ReactNode }) {
+/** A chapter's title, with its object (art: scripts/world/build_medals.py → public/world/guide). */
+function SectionHeader({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <h2 className="font-display text-[22px] font-semibold text-gray-100 mb-3 ">
-      {children}
-    </h2>
+    <div className="flex items-center gap-4 mb-3">
+      <span className="w-[84px] h-[76px] shrink-0 flex items-center justify-center">
+        <img data-chapter-art={id} src={`/world/guide/${id}.png`} alt="" draggable={false} className="max-w-full max-h-full select-none" />
+      </span>
+      <h2 className="font-display text-[22px] font-semibold text-gray-100">{children}</h2>
+    </div>
   );
 }
 
@@ -121,16 +126,18 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Content area */}
-        <div ref={contentRef} className="flex-1 overflow-y-auto p-8">
-          {/* Header row */}
-          <div className="flex items-start justify-between mb-6">
-            <div>
+        <div className="flex-1 min-w-0 relative flex flex-col">
+        <div ref={contentRef} className="flex-1 overflow-y-auto">
+          <RoomBanner room="guide" height={250} focus="50% 42%">
+            <div className="px-8 pb-4">
               <h1 className="font-display text-[26px] font-semibold text-gray-100">How NeonCore Works</h1>
               <p className="text-[15px] text-gray-300 mt-1">Visual AI labor control plane for Claude Code</p>
             </div>
+          </RoomBanner>
+          <div className="px-8 pb-8 pt-4">
             <button
               onClick={onClose}
-              className="w-10 h-10 rounded-[10px] border border-white/[0.16] flex items-center justify-center text-gray-300 hover:text-white transition-colors ml-4 flex-shrink-0"
+              className="absolute top-4 right-5 z-10 w-10 h-10 rounded-[10px] border border-white/[0.16] bg-[rgba(9,14,28,0.8)] flex items-center justify-center text-gray-300 hover:text-white transition-colors"
               aria-label="Close guide"
             >
               {/* X icon */}
@@ -138,14 +145,13 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
                 <path d="M2 2L14 14M14 2L2 14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
               </svg>
             </button>
-          </div>
 
           {/* ── Section 0: Overview ── */}
           <div
             ref={(el) => { if (el) sectionRefs.current[0] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Overview</SectionHeader>
+            <SectionHeader id="overview">Overview</SectionHeader>
             <BodyText>
               NeonCore is a visual AI labor control plane for coding-agent power users. Connect your
               agents — Claude and Codex run side by side, even in the same repo — build structured
@@ -163,7 +169,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[1] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Agents</SectionHeader>
+            <SectionHeader id="agents">Agents</SectionHeader>
             <BodyText>
               Agents are coding-agent sessions (Claude, Codex) registered with NeonCore via
               hooks — e.g. a PreToolUse hook in your{' '}
@@ -197,7 +203,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[2] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Canvas Workflows</SectionHeader>
+            <SectionHeader id="canvas">Canvas Workflows</SectionHeader>
             <BodyText>
               V2 Canvas Workflows are step graphs you build visually. Each node is a step with a type.
               Connect steps with dependency arrows to control execution order. Steps at the same dependency
@@ -245,7 +251,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[3] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Projects & Features</SectionHeader>
+            <SectionHeader id="goals">Projects & Features</SectionHeader>
             <BodyText>
               A project is the thing you are building: a name, a description, and the repos (cartridges) it
               lives in. Under it is the list of features you want built, in order. You take them one at a
@@ -291,7 +297,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[4] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Heartbeat Scheduler</SectionHeader>
+            <SectionHeader id="heartbeat">Heartbeat Scheduler</SectionHeader>
             <BodyText>
               Heartbeats are scheduled recurring workflow runs. Each heartbeat ties a workflow template to a
               project on a repeating schedule.
@@ -312,7 +318,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[5] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Workflow Learnings</SectionHeader>
+            <SectionHeader id="learnings">Workflow Learnings</SectionHeader>
             <BodyText>
               Add a <span className="text-[12px] bg-white/[0.06] text-violet-300 rounded px-1 py-0.5">Capture Learnings</span> connector
               as the last step of any workflow. It synthesizes all completed step results into a project
@@ -332,7 +338,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[6] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Decision Steps</SectionHeader>
+            <SectionHeader id="decisions">Decision Steps</SectionHeader>
             <BodyText>
               Decision steps pause a workflow and present a structured choice to the human. Configure a
               question with a plain-English ELI10 explanation, the stakes if the wrong option is chosen, and
@@ -349,7 +355,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[7] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Typed Outputs</SectionHeader>
+            <SectionHeader id="outputs">Typed Outputs</SectionHeader>
             <BodyText>
               Attach an <code className="text-[12px] bg-white/[0.06] text-violet-300 rounded px-1 py-0.5">outputSchema</code> to
               any Claude Code step. NeonCore injects structured format instructions into the agent's prompt
@@ -375,7 +381,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[8] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Connectors</SectionHeader>
+            <SectionHeader id="connectors">Connectors</SectionHeader>
             <BodyText>
               Connector steps integrate with external systems at any point in a workflow.
             </BodyText>
@@ -402,7 +408,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[9] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Permissions & Trust</SectionHeader>
+            <SectionHeader id="permissions">Permissions & Trust</SectionHeader>
             <BodyText>
               When trust mode is <strong className="text-gray-300 font-medium">Manual</strong>, Claude Code routes
               tool permission requests through NeonCore. A notification appears in the bell icon menu. Approve
@@ -421,7 +427,7 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
             ref={(el) => { if (el) sectionRefs.current[10] = el; }}
             className="mb-8 scroll-mt-4"
           >
-            <SectionHeader>Machines &amp; Launch</SectionHeader>
+            <SectionHeader id="machines">Machines &amp; Launch</SectionHeader>
             <BodyText>
               Use the <strong className="text-gray-300 font-medium">+ Launch</strong> button in the top bar to
               start a cartridge on any computer running the NeonCore <em>runner</em> — including this one. Pick a
@@ -475,6 +481,8 @@ curl -X PUT http://<server-name>.local:4040/api/settings \\
 
 # 3. use the same value as --token when installing each runner`}</pre>
           </div>
+          </div>
+        </div>
         </div>
       </div>
     </div>

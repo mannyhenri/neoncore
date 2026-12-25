@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { api } from '../lib/api';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { Overlay } from './Overlay';
+import { RoomBanner } from './RoomBanner';
 
 // The tool to launch in the new folder. Values map to open-directory.ts relay-terminal
 // launchers, which self-register a cartridge so it shows up in the grid immediately.
@@ -88,9 +89,10 @@ export function NewRepoModal({ onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-6 pb-1">
+        <RoomBanner room="newrepo" height={140} focus="38% 52%" />
+        <div className="relative flex items-center justify-between px-6 -mt-10 pb-1">
           <h2 className="font-display text-xl font-semibold text-gray-100">New Repo</h2>
-          <button onClick={onClose} className="w-10 h-10 rounded-[10px] border border-white/[0.16] flex items-center justify-center text-gray-300 hover:text-white transition-colors" title="Close">
+          <button onClick={onClose} className="w-10 h-10 rounded-[10px] border border-white/[0.16] bg-[rgba(9,14,28,0.8)] flex items-center justify-center text-gray-300 hover:text-white transition-colors" title="Close">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
             </svg>
@@ -266,7 +268,8 @@ export function NewRepoModal({ onClose }: Props) {
 
             {error && <p className="text-xs text-red-400">{error}</p>}
 
-            <div className="flex justify-end gap-2 pt-1">
+            {/* Always in reach, however short the window is. */}
+            <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-4 flex justify-end gap-2 bg-[rgba(12,17,32,0.96)] border-t border-white/[0.08]">
               <button onClick={onClose} className="btn-ghost h-11 text-sm font-semibold px-4 rounded-[10px] transition-colors">
                 Cancel
               </button>

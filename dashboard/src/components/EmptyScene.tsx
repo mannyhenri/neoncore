@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from 'react';
 
-export const EMPTY_SCENES = ['log', 'cargo', 'drawing', 'launch', 'journey', 'specimen'] as const;
+export const EMPTY_SCENES = ['log', 'cargo', 'drawing', 'launch', 'journey', 'specimen', 'gauge'] as const;
 export type EmptySceneId = (typeof EMPTY_SCENES)[number];
 
 export function EmptyScene({ scene, size = 120, children }: { scene: EmptySceneId; size?: number; children: ReactNode }) {

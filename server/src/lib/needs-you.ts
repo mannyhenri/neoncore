@@ -126,7 +126,14 @@ function featureItems(pilot: GoalPilot): NeedsYouItem[] {
   const out: NeedsYouItem[] = [];
 
   switch (pilot.phase) {
-    case 'clarifying': out.push(item('questions', 'Answer the planner\'s questions so it can scope the feature.')); break;
+    case 'clarifying': {
+      // Name what it asks, so the person can tell from the list alone whether it is really theirs.
+      const asked = (pilot.rounds[pilot.rounds.length - 1]?.questions ?? []).map((q) => q.text.trim()).filter(Boolean);
+      out.push(item('questions', asked.length
+        ? `Answer the planner's questions so it can scope the feature: ${asked.join(' · ')}`.slice(0, 500)
+        : 'Answer the planner\'s questions so it can scope the feature.'));
+      break;
+    }
     case 'proposed': out.push(item('plan', 'Review the plan — its criteria and workflows — and accept it.')); break;
     case 'staffing': out.push(item('start', 'Choose the repos and start the pipeline.')); break;
     case 'paused': out.push(item('stopped', pilot.attention || 'The pipeline stopped and needs you.')); break;

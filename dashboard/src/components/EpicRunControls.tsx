@@ -22,7 +22,7 @@ function agentsOnce(): Promise<Agent[]> {
 
 const btn = 'h-9 px-3 rounded-[9px] border text-[12px] font-semibold whitespace-nowrap disabled:opacity-40';
 
-export function EpicRunControls({ epic, onChanged }: { epic: RoadmapEpic; onChanged?: () => void }) {
+export function EpicRunControls({ epic, onChanged, listRunning = false }: { epic: RoadmapEpic; onChanged?: () => void; listRunning?: boolean }) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentId, setAgentId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,10 +52,10 @@ export function EpicRunControls({ epic, onChanged }: { epic: RoadmapEpic; onChan
       {running
         ? <button data-epic-stop className={`${btn} border-amber-300/50 text-amber-100`} disabled={busy} onClick={() => act(() => api.stopEpic(epic.id), 'Stopped — the feature in progress finishes; no next one starts.')}>■ Stop epic</button>
         : <>
-            <button data-epic-run-start className={`${btn} border-emerald-400/50 bg-emerald-500/10 text-emerald-200`} disabled={busy || !agentId || left === 0}
-              title="Its features run one after another, in roadmap order — each through its own pilot"
+            <button data-epic-run-start className={`${btn} border-emerald-400/50 bg-emerald-500/10 text-emerald-200`} disabled={busy || !agentId || left === 0 || listRunning}
+              title={listRunning ? "The list is running on this project — switch it off to start one epic" : "Its features run one after another, in roadmap order — each through its own pilot"}
               onClick={() => act(() => api.startEpic(epic.id, agentId), '')}>▶ Start epic</button>
-            <button data-epic-lightspeed-start className={`${btn} border-[#7C6CFF]/60 bg-[#7C6CFF]/15 text-violet-100`} disabled={busy || !agentId || left === 0}
+            <button data-epic-lightspeed-start className={`${btn} border-[#7C6CFF]/60 bg-[#7C6CFF]/15 text-violet-100`} disabled={busy || !agentId || left === 0 || listRunning}
               title="The criteria for the whole epic are written and approved once; then every feature is built without stopping, and QA and the testers get the epic at the end"
               onClick={() => act(() => api.startEpicLightspeed(epic.id, agentId), '')}>» Lightspeed</button>
           </>}

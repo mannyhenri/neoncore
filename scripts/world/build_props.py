@@ -37,6 +37,13 @@ WAYPOINTS = ['planned', 'under-way', 'delivered', 'late']
 HEROES = {'qa-hero': ('qa', 130), 'triage-hero': ('triage', 215)}          # the band of the wide picture that is used
 
 
+def banners(src, dash):
+    """The rooms at the head of the Guide, Settings and New Repo (components/RoomBanner.tsx)."""
+    out = os.path.join(dash, 'public/world/rooms'); os.makedirs(out, exist_ok=True)
+    for n in ('guide', 'settings', 'newrepo'):
+        im = Image.open(os.path.join(src, f'{n}.png')).convert('RGB'); im.resize((1920, round(1920 * im.height / im.width)), Image.LANCZOS).save(os.path.join(out, f'{n}.jpg'), quality=86)
+
+
 def clean(im):
     a = np.asarray(im.convert('RGBA')).copy(); a[a[..., 3] < 22] = 0; return Image.fromarray(a, 'RGBA')
 
@@ -132,6 +139,7 @@ def screens(src, cast, dash):
         S.save(os.path.join(rm, f'{name}.png')); strips[name] = f"{{ src: '/world/roadmap/{name}.png', frameW: {w}, frameH: {h}, frames: 4 }}"
     Image.open(os.path.join(cast, 'deck-roadmap.png')).convert('RGB').resize((2688, 1504), Image.LANCZOS).save(os.path.join(rm, 'deck.jpg'), quality=88)
     im = Image.open(os.path.join(src, 'route.png')).convert('RGB'); im.crop((0, round(im.height * .28), im.width, im.height)).resize((2400, round(2400 / im.width * im.height * .72)), Image.LANCZOS).save(os.path.join(rm, 'route.jpg'), quality=88)   # the land under the route
+    banners(src, dash)
     p = os.path.join(dash, 'src/world/roadmap/roadmapArt.generated.ts'); s = open(p).read(); import re
     s = s.replace('build_roadmap_art.py', 'build_props.py')
     for n, v in strips.items(): s = re.sub(rf"{n}: \{{ src:.*?\}}", f"{n}: {v}", s, count=1)

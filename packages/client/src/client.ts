@@ -936,6 +936,10 @@ export function createClient(config: ClientConfig = {}) {
   startEpicLightspeed: (epicId: string, agentId: string) =>
     request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/lightspeed`, { method: 'POST', body: JSON.stringify({ agentId }) }),
   stopEpic: (epicId: string) => request<import('./types').RoadmapChart>(`/roadmap/epics/${epicId}/stop`, { method: 'POST' }),
+  /** "Run the list": every feature of the project, one after another, with this planner (one run per project). */
+  startListRun: (projectId: string, agentId: string) =>
+    request<import('./types').RoadmapChart>(`/roadmap/${projectId}/list/start`, { method: 'POST', body: JSON.stringify({ agentId }) }),
+  stopListRun: (projectId: string) => request<import('./types').RoadmapChart>(`/roadmap/${projectId}/list/stop`, { method: 'POST' }),
 
   // Goals above projects (/api/objectives)
   getObjectives: () => request<{ objectives: import('./types').ObjectiveCard[]; unattached: { id: string; name: string; color: string }[] }>('/objectives'),

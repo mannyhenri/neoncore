@@ -6,6 +6,7 @@ import { isDemoEnabled, setDemoEnabled, resetDemoData } from '../lib/demoMode';
 import { NotificationSettings } from './NotificationSettings';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { Overlay } from './Overlay';
+import { RoomBanner } from './RoomBanner';
 
 interface Props {
   onClose: () => void;
@@ -200,8 +201,8 @@ export function SettingsModal({ onClose }: Props) {
           <button onClick={() => setTab('demo')} className={tabClass('demo')}>Demo</button>
         </div>
         <div className="flex-1 min-w-0 flex flex-col overflow-y-auto relative">
-        <button onClick={onClose} aria-label="Close" className="absolute top-4 right-4 w-10 h-10 rounded-[10px] border border-white/[0.16] text-gray-300 hover:text-white text-lg leading-none z-10">&times;</button>
-        <div className="h-4 shrink-0" />
+        <button onClick={onClose} aria-label="Close" className="absolute top-4 right-4 w-10 h-10 rounded-[10px] border border-white/[0.16] bg-[rgba(9,14,28,0.8)] text-gray-300 hover:text-white text-lg leading-none z-10">&times;</button>
+        <RoomBanner room="settings" height={150} focus="50% 48%" />
 
         {tab === 'notifications' ? (
           <div className="overflow-y-auto"><NotificationSettings /></div>
