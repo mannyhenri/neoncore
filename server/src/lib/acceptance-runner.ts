@@ -36,12 +36,14 @@ import {
 } from './goal-pilot.js';
 import { escalateTier, TIER_FIX_BUILD } from './feature-tiers.js';
 import {
-  emitPilotUpdate, announcePilot, advancePilot, stopPilot, liveCartridge, dispatchPlannerRequest, requestWentSilent,
+  emitPilotUpdate, announcePilot, advancePilot, stopPilot, dispatchPlannerRequest, requestWentSilent,
 } from './goal-pilot-runner.js';
 
 import { generateGoalReport } from './goal-pilot-report.js';
 import { ignoreFor, projectOfGoal, checkSettings } from './project-checks.js';
 import { clearAgentSession } from './send-command.js';
+import { pilotCartridge, personIsUsing } from './work-terminal.js';
+import { seatsOf } from './session-agents.js';
 
 const nowIso = () => new Date().toISOString();
 const MAX_VERIFICATIONS = 40;
@@ -218,7 +220,7 @@ export function driveContract(pilot: GoalPilot): 'ready' | 'blocked' {
   // Due: send one.
   const repoName = path.basename(c.repoPath);
   const engine = ENGINE_LABEL[c.agentType] ?? c.agentType;
-  const agentId = liveCartridge(c.repoPath, c.agentType);
+  const agentId = pilotCartridge(pilot.plannerAgentId, c.repoPath, c.agentType);
   // Said once, when it starts waiting for this — the sweep re-checks every 10 s and must not storm.
   const waitFor = (reason: string, announce: boolean) => {
     let changed = false;
@@ -346,6 +348,17 @@ async function submitTests(pilot: GoalPilot, c: AcceptanceContract, requestId: s
 const usesTestCheck = (pilot: GoalPilot): boolean =>
   laneOf(pilot) === 'fast' && involvementOf(pilot.involvement).value !== 'hands-on';
 
+/** How many times a Lightspeed feature's tests are redrafted on a rejecting check before the person is asked. */
+export const LIGHTSPEED_TEST_REDRAFTS = 2;
+
+/** A wait that clears by itself (a cartridge busy with other work) — nothing for the person to do. */
+export const isPlainWait = (reason: string): boolean => /\bis busy\b|starts when one is free/i.test(String(reason || ''));
+
+/** Why the person is asked when nobody could check the tests (see driveTestCheck). */
+const NO_REVIEWER = 'No cartridge is running that could check them independently.';
+/** A Lightspeed feature waits for a terminal instead: its own opens, or one is freed. */
+const NO_REVIEWER_YET = 'No terminal is free to check the tests yet — the check starts when one is free.';
+
 /** Marks a contract whose draft tests were handed to the person — said once, however often the sweep returns. */
 const OWNER_REVIEW = 'The tests are waiting for your review: ';
 
@@ -376,7 +389,9 @@ function askOwnerToReview(pilot: GoalPilot, c: AcceptanceContract, why: string):
 export function driveTestCheck(pilot: GoalPilot): void {
   const c = getContract(pilot.id);
   if (!c || c.status !== 'review' || c.approval || c.testReview || !usesTestCheck(pilot)) return;
-  if (c.waitReason.startsWith(OWNER_REVIEW)) return;
+  const lightspeed = !!pilot.intake.lightspeed;
+  // Handed to the person — except a Lightspeed feature that only had nobody free to check it.
+  if (c.waitReason.startsWith(OWNER_REVIEW) && !(lightspeed && c.waitReason.endsWith(NO_REVIEWER))) return;
   const req = testReviewRequest(c);
   if (req?.status === 'pending') {
     if (!requestWentSilent(req.id)) return;
@@ -387,7 +402,11 @@ export function driveTestCheck(pilot: GoalPilot): void {
   if (pilot.phase !== 'running' && !c.amending) return;
 
   const reviewer = pickReviewer(pilot);
-  if (!reviewer) return askOwnerToReview(pilot, c, 'No cartridge is running that could check them independently.');
+  if (!reviewer) {
+    if (!lightspeed) return askOwnerToReview(pilot, c, NO_REVIEWER);
+    if (c.waitReason !== NO_REVIEWER_YET) { updateContract(c.id, { waitReason: NO_REVIEWER_YET }); emitPilotUpdate(pilot.id); }
+    return;
+  }
   if (isCartridgeBusy(reviewer.agentId)) {
     const reason = 'The cartridge that checks the tests is busy — the check starts when it is free.';
     if (c.waitReason !== reason) { updateContract(c.id, { waitReason: reason }); emitPilotUpdate(pilot.id); }
@@ -436,7 +455,14 @@ function submitTestReview(pilot: GoalPilot, c: AcceptanceContract, requestId: st
   // The person got there first (they pressed approve while the check was out): theirs stands.
   if (now.approval) return { pilotId: pilot.id, notes: [], request: getRequest(requestId) };
   if (review.verdict === 'reject') {
-    askOwnerToReview(pilot, now, `${review.reviewerName} checked them and does NOT think they encode the criteria: ${review.note.slice(0, 400)}`);
+    // Lightspeed asks nobody until the end: the review goes back to the test writer, who fixes what
+    // it found and submits again — a fresh check follows. Twice at most; then the person decides.
+    const redrafts = now.amendments.filter((a) => a.kind === 'changes-requested' && (a as { auto?: boolean }).auto).length;
+    if (pilot.intake.lightspeed && redrafts < LIGHTSPEED_TEST_REDRAFTS) {
+      requestTestChanges(pilot.id, `The independent check (${review.reviewerName}) does NOT think these tests encode the criteria. Fix what it found, keep what it did not mention, then submit again.\n${review.note}`, { auto: true });
+    } else {
+      askOwnerToReview(pilot, now, `${review.reviewerName} checked them and does NOT think they encode the criteria: ${review.note.slice(0, 400)}`);
+    }
   } else if (review.sameEngine && !checkSettings(projectOfGoal(pilot.goalId)).sameEngineAutoLock) {
     askOwnerToReview(pilot, now, `${review.reviewerName} checked them in a fresh session and agrees — but it is the same engine that wrote them, and this project does not lock on that alone.`);
   } else {
@@ -924,13 +950,17 @@ export function pickReviewer(pilot: GoalPilot): { agentId: string; independent: 
   const didWork = (a: { id: string; repo_path: string; agent_type: string }) =>
     workerIds.has(a.id) || teamWorker.has(`${normalizeRepoPath(a.repo_path)}|${a.agent_type}`);
   const live = (db.prepare(`SELECT id, repo_path, agent_type, status FROM agents WHERE status != 'offline' AND dismissed_at IS NULL ORDER BY last_seen DESC`).all() as
-    { id: string; repo_path: string; agent_type: string; status: string }[]).filter((a) => repos.has(normalizeRepoPath(a.repo_path)));
+    { id: string; repo_path: string; agent_type: string; status: string }[]).filter((a) => repos.has(normalizeRepoPath(a.repo_path)))
+    // A cartridge with several terminals is checked through one of them (its seats), never "any of
+    // them"; and a terminal a person is typing in is theirs — NeonCore sends it none of its work.
+    .filter((a) => !seatsOf(a.id).length && !personIsUsing(a.id));
   const atHome = live.filter((a) => normalizeRepoPath(a.repo_path) === home);
   const elsewhere = live.filter((a) => normalizeRepoPath(a.repo_path) !== home);
   const independent = (pool: typeof live) => pool.find((a) => !workerEngines.has(a.agent_type)) ?? pool.find((a) => !didWork(a));
   const pick = independent(atHome) ?? independent(elsewhere);
   if (pick) return { agentId: pick.id, independent: true };
-  const fallback = atHome[0] ?? live[0];
+  // Nobody independent: the feature's own terminal checks them in a fresh session.
+  const fallback = live.find((a) => a.id === pilot.plannerAgentId) ?? atHome[0] ?? live[0];
   return fallback ? { agentId: fallback.id, independent: false } : null;
 }
 

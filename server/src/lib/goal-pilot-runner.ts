@@ -44,6 +44,7 @@ import { createFeatureWorkspace, launchWorkspaceCartridges, openFeaturePRs, merg
 import { recordInPlace, inPlaceToShip, shipInPlace } from './in-place-ship.js';
 import { cartridgeExists } from './cartridge-exists.js';
 import { agentIdForRepoAndType, normalizeRepoPath, setProjectCartridges, getProjectCartridges } from './resolve-agent.js';
+import { pilotCartridge, pinPlanner, terminalFor } from './work-terminal.js';
 import { mainRepoOf } from './worktree.js';
 import { cloneTemplateAsRun } from './workflow-from-template.js';
 import { automaticSkips, laterStageReviews } from './stage-steps.js';
@@ -139,7 +140,10 @@ export function dispatchPlannerRequest(pilotId: string, kind: PilotRequest['kind
   const pilot = getPilot(pilotId);
   if (!pilot) throw new PilotError('pilot not found', 404);
   const planner = PLANNER_KINDS.has(kind);
-  const agentId = (agentOverride || (planner ? pilot.plannerAgentId : '') || '').trim();
+  const named = (agentOverride || (planner ? pilot.plannerAgentId : '') || '').trim();
+  // One terminal per feature: a cartridge with several is resolved to one of them, and the
+  // planner stays pinned to it (lib/work-terminal.ts).
+  const agentId = planner && !agentOverride ? pinPlanner(pilot.id, named) : terminalFor(named);
   const request = createRequestRow(pilot, kind, agentId);
   // A report request is asked of a FINISHED pilot: it stays finished while the summary is written.
   // Tests and review requests belong to a running pipeline's stages: the phase stays `running`.
@@ -796,7 +800,8 @@ function launchStage(pilot: GoalPilot, stage: PilotStage, stages: PilotStage[]):
     team = t.ids;
   }
 
-  const agentId = team ? team[0] : liveCartridge(stage.repoPath, stage.agentType);
+  // The feature's own terminal when its planner is pinned to one of this cartridge's (lib/work-terminal.ts).
+  const agentId = team ? team[0] : pilotCartridge(pilot.plannerAgentId, stage.repoPath, stage.agentType);
   if (!agentId) {
     const reason = `No ${engine} cartridge is running in ${repoName}. Launch one (Agents → + Launch) and this stage starts by itself.`;
     // Announced once, when the stage starts waiting for this — waiting on a BUSY cartridge is not

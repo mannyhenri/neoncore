@@ -36,6 +36,9 @@ import { cartridgeExists } from './cartridge-exists.js';
 import { dispatchRequest, type RequestSender } from './dispatch-request.js';
 import { createImportRow, buildImportPrompt, setImportPrompt, failImport, getImport } from './project-import.js';
 import { closeGate } from './qa/delivery-gate-store.js';
+import { isPlainWait } from './acceptance-runner.js';
+import { cartridgeOf, ownTerminal } from './work-terminal.js';
+import { openDirectory } from './open-directory.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS epic_lightspeed (
@@ -44,6 +47,19 @@ db.exec(`
     started_at TEXT NOT NULL
   );
 `);
+try { db.prepare('SELECT terminal_opened_at FROM epic_lightspeed LIMIT 1').get(); } catch {
+  db.exec("ALTER TABLE epic_lightspeed ADD COLUMN terminal_opened_at TEXT NOT NULL DEFAULT ''");
+}
+
+/**
+ * Opens a terminal of the run's cartridge (the same launcher as + Launch). Swapped in tests.
+ * Returns an error, or null when the terminal was opened.
+ */
+type TerminalLauncher = (repoPath: string, agentType: string) => string | null;
+let launchTerminal: TerminalLauncher = (repoPath, agentType) => openDirectory(repoPath, `${agentType}-cli`);
+export function setLightspeedLauncher(fn: TerminalLauncher): void { launchTerminal = fn; }
+/** How long an opened terminal is waited for before another is opened. */
+export const TERMINAL_LAUNCH_WAIT_MS = 3 * 60_000;
 
 /** Hands-off: "Only breakage stops it" (lib/goal-pilot.ts INVOLVEMENT_LEVELS). */
 export const LIGHTSPEED_INVOLVEMENT = 'hands-off';
@@ -66,7 +82,7 @@ export const LIGHTSPEED_STOPS = [
   { key: 'mockup', does: 'auto', where: 'goal-pilot-runner.ts startPilot → mockups.ts mockupGate',
     rule: 'a screen with no mockup is built without a blueprint; a mockup being drawn or waiting for review is still waited for' },
   { key: 'test-approval', does: 'reused', where: 'acceptance-runner.ts evaluateApproval / askOwnerToReview',
-    rule: 'the fast lane locks the tests on a red baseline once a session that did not write them approves; a rejection still reaches the person' },
+    rule: 'the fast lane locks the tests on a red baseline once a session that did not write them approves; a rejection goes back to the test writer (twice at most, then the person)' },
   { key: 'checklist', does: 'auto', where: 'acceptance-runner.ts submitReview → confirmChecklist',
     rule: 'a checklist the independent reviewer found met in full is confirmed; one criterion not met waits for the person' },
   { key: 'feature-qa', does: 'skipped', where: 'qa/delivery-gate.ts holdForQa (goal-pilot-runner.ts featureDelivered)',
@@ -192,7 +208,11 @@ function drive(pilot: GoalPilot, name: string): string {
     const size = featureSize(p.plan?.brief?.size ?? p.brief?.size ?? p.intake.size) || DEFAULT_FEATURE_SIZE;
     const mockup = currentMockup(p.goalId);
     if (mockupGate(p.goalId, size, !!(p.plan?.brief?.screen ?? p.brief?.screen)) && (!mockup || mockup.status === 'failed')) skipMockup(p.goalId);
-    try { startPilot(p.id, {}); } catch (err) { if (err instanceof PilotError) return needs(err.message.replace(/^Not yet: /, '')); throw err; }
+    try { startPilot(p.id, {}); } catch (err) {
+      if (!(err instanceof PilotError)) throw err;
+      const why = err.message.replace(/^Not yet: /, '');
+      return isPlainWait(why) ? `Running: ${name} — ${why}` : needs(why);
+    }
     emitPilotUpdate(p.id);
     return `Running: ${name}`;
   }
@@ -212,12 +232,48 @@ function drive(pilot: GoalPilot, name: string): string {
       return `Running: ${name}`;
     }
     // The tests' own asks (a reviewer who rejected them, nobody to review, no cartridge to write them).
-    if (c && c.status !== 'locked' && c.waitReason) return needs(c.waitReason);
+    if (c && c.status !== 'locked' && c.waitReason) return isPlainWait(c.waitReason) ? `Running: ${name} — ${c.waitReason}` : needs(c.waitReason);
   }
   return `Running: ${name}`;
 }
 
 // ── the run ───────────────────────────────────────────────────────────────────
+
+/**
+ * Put the run in a terminal of its own: one of its cartridge's that nobody has typed in. Kept while
+ * it lasts; when there is none, one is opened (once per TERMINAL_LAUNCH_WAIT_MS) and the run waits
+ * for it — nothing is sent to a terminal a person is using. The feature under way follows it.
+ * Returns false while there is none.
+ */
+function runTerminal(epicId: string): boolean {
+  const e = epicRow(epicId)!;
+  const cartridge = cartridgeOf(e.run_agent);
+  if (!cartridgeExists(cartridge)) return true;            // the run's own checks stop it
+  const own = ownTerminal(cartridge, e.run_agent);
+  if (own) {
+    if (own !== e.run_agent) {
+      db.prepare('UPDATE epics SET run_agent = ? WHERE id = ?').run(own, epicId);
+      // The Lightspeed feature under way moves with it; one the person started by hand stays theirs.
+      for (const { id } of db.prepare('SELECT id FROM goals WHERE epic_id = ?').all(epicId) as { id: string }[]) {
+        const p = activePilotForGoal(id);
+        if (p && ofLightspeed(p) && cartridgeOf(p.plannerAgentId) === cartridge && p.plannerAgentId !== own) {
+          db.prepare('UPDATE goal_pilots SET planner_agent_id = ? WHERE id = ?').run(own, p.id);
+        }
+      }
+    }
+    db.prepare("UPDATE epic_lightspeed SET terminal_opened_at = '' WHERE epic_id = ?").run(epicId);
+    return true;
+  }
+  const a = db.prepare('SELECT repo_path, agent_type FROM agents WHERE id = ?').get(cartridge) as { repo_path: string; agent_type: string };
+  const opened = (db.prepare('SELECT terminal_opened_at FROM epic_lightspeed WHERE epic_id = ?').get(epicId) as { terminal_opened_at: string }).terminal_opened_at;
+  if (!opened || Date.now() - new Date(opened).getTime() > TERMINAL_LAUNCH_WAIT_MS) {
+    const err = launchTerminal(a.repo_path, a.agent_type || 'claude');
+    if (err) { note(epicId, `Needs you: Lightspeed could not open a terminal of its own in ${a.repo_path} (${err}) — open one there (Agents → + Launch) and leave it to the run`); return false; }
+    db.prepare('UPDATE epic_lightspeed SET terminal_opened_at = ? WHERE epic_id = ?').run(new Date().toISOString(), epicId);
+  }
+  note(epicId, 'Opening a terminal of its own — nothing is sent to the terminals you are using');
+  return false;
+}
 
 /**
  * Move a Lightspeed epic on (the epic sweep calls this in place of its own step — lib/epic-run.ts).
@@ -232,6 +288,9 @@ export function advanceLightspeed(epicId: string): string | null {
     note(epicId, "Stopped: the planner cartridge is not one of this project's — start Lightspeed again with one of its own", false);
     return null;
   }
+
+  // The run works in a terminal of its own — never one somebody is typing in (lib/work-terminal.ts).
+  if (!runTerminal(epicId)) return null;
 
   const wait = criteriaWait(epicId, ls.importId);
   if (wait) { note(epicId, wait.text, wait.stop ? false : undefined); return null; }
@@ -253,10 +312,11 @@ export function advanceLightspeed(epicId: string): string | null {
     note(epicId, `Waiting: ${plural(left.length, 'feature')} left, none ready (waiting on another feature or epic)`);
     return null;
   }
-  if (!cartridgeExists(e.run_agent)) { note(epicId, 'Stopped: the planner cartridge no longer exists — start Lightspeed again', false); return null; }
+  const runAgent = epicRow(epicId)!.run_agent;
+  if (!cartridgeExists(runAgent)) { note(epicId, 'Stopped: the planner cartridge no longer exists — start Lightspeed again', false); return null; }
   const intake = lightspeedIntake(next, epicId);
   db.prepare('UPDATE goals SET autonomy = ?, updated_at = ? WHERE id = ?').run(involvementOf(LIGHTSPEED_INVOLVEMENT).goalAutonomy, new Date().toISOString(), next);
-  const pilot = createPilotRow({ goalId: next, plannerAgentId: e.run_agent, intake });
+  const pilot = createPilotRow({ goalId: next, plannerAgentId: runAgent, intake });
   dispatchPlannerRequest(pilot.id, 'scope');
   note(epicId, `Running: ${features.find((f) => f.id === next)?.name ?? 'the next feature'}`);
   return next;

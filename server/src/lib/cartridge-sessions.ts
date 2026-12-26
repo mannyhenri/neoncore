@@ -49,6 +49,8 @@ export interface SessionRow {
   ended_at: string | null;
   ended_reason: string;
   merged_into: string;
+  /** When a PERSON last typed in this terminal ('' = never: only NeonCore has sent it anything). */
+  person_at: string;
 }
 
 /** What the API and the dashboard see. Never carries the inbox token or a pid. */
@@ -72,6 +74,37 @@ export interface CartridgeSession {
   conferId: string;
   /** Its own channel: 'relay' (identified socket), 'inbox' (addressed inbox), or 'shared' (none of its own). */
   channel: 'relay' | 'inbox' | 'shared';
+}
+
+// When a person last typed in a terminal. NeonCore keeps its own work (Lightspeed, a feature's
+// requests) out of the terminals somebody is using: "the epic on lightspeed shouldn't require any
+// interactions from me", and its prompts were landing in the chat he was typing in.
+
+/**
+ * A prompt that reached the terminal from NeonCore or another agent — a planner request, a peer's
+ * message, a fresh-session /clear, a background task's notice — rather than one a person typed.
+ * The relay delivers long text as a paste, so the wrapper is looked through.
+ */
+export const sentByNeonCore = (text: string): boolean =>
+  /^\s*(<pasted_content[^>]*>\s*)?(\[NeonCore\b|\[Message from\b|\/clear\b|<task-notification>|<system-reminder>)/i.test(String(text || ''));
+
+try { db.prepare('SELECT person_at FROM cartridge_sessions LIMIT 1').get(); } catch {
+  db.exec("ALTER TABLE cartridge_sessions ADD COLUMN person_at TEXT NOT NULL DEFAULT ''");
+  // A terminal that already had a person's prompt: theirs from the start.
+  const mark = db.prepare('UPDATE cartridge_sessions SET person_at = last_seen WHERE id = ?');
+  for (const r of db.prepare('SELECT id, first_prompt, last_prompt FROM cartridge_sessions').all() as { id: string; first_prompt: string; last_prompt: string }[]) {
+    if ([r.first_prompt, r.last_prompt].some((t) => t && !sentByNeonCore(t))) mark.run(r.id);
+  }
+}
+
+/** How long a terminal a person typed in stays theirs: NeonCore sends it none of its own work. */
+export const PERSON_QUIET_MS = 30 * 60_000;
+
+/** Did a person type in this session within `withinMs` (any time at all, when omitted)? */
+export function personUses(sessionId: string, withinMs?: number, now = Date.now()): boolean {
+  const r = db.prepare('SELECT person_at FROM cartridge_sessions WHERE id = ?').get(sessionId) as { person_at?: string } | undefined;
+  if (!r?.person_at) return false;
+  return withinMs === undefined || now - new Date(r.person_at).getTime() < withinMs;
 }
 
 // ── Seams (set by ws.ts; this module must not import it — ws.ts imports us) ────────────
@@ -262,6 +295,7 @@ export function noteSessionPrompt(agentId: string, engineSessionId: string, text
   if (!row) return;
   db.prepare('UPDATE cartridge_sessions SET first_prompt = CASE WHEN first_prompt = \'\' THEN ? ELSE first_prompt END, last_prompt = ? WHERE id = ?')
     .run(prompt, prompt, row.id);
+  if (!sentByNeonCore(prompt)) db.prepare('UPDATE cartridge_sessions SET person_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
   if (!row.first_prompt) changed(agentId);
 }
 
