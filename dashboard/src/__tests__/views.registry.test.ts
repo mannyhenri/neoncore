@@ -25,7 +25,7 @@ const SURFACE: Record<(typeof VIEWS)[number], RegExp> = {
   agents: /<WorldScene/,
   workflows: /<WorkflowPanel/,
   tasks: /<TasksPage/,
-  tokens: /<TokensPage/,
+  reporting: /<ReportingPage/,
   logs: /<LogsPage/,
   qa: /<QaPage/,
   triage: /<TriagePage/,
@@ -33,7 +33,7 @@ const SURFACE: Record<(typeof VIEWS)[number], RegExp> = {
 
 describe('the view registry', () => {
   it('has exactly the V3 views and QA, Triage, Workflows among them', () => {
-    expect([...VIEWS]).toEqual(['goals', 'projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage']);
+    expect([...VIEWS]).toEqual(['goals', 'projects', 'agents', 'workflows', 'tasks', 'reporting', 'logs', 'qa', 'triage']);
     expect(Object.keys(SURFACE).sort()).toEqual([...VIEWS].sort());
   });
 

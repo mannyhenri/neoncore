@@ -94,12 +94,12 @@ const CONTROLS: { name: string; marker: RegExp; region: Region }[] = [
   // after the wordmark (the "Orchestrator" label it used to follow is gone). Registered here so it cannot drift into the rail with
   // the next chrome move — the same partial-relocation failure this file exists to catch.
   { name: 'Burn rate readout', marker: /<BurnRate/, region: 'header' },
-  // The burn-rate pill also opens Tokens (onOpen), so the marker is the view bar's own onClick.
-  { name: 'Tokens view switch', marker: /onClick=\{\(\) => setActiveView\('tokens'\)\}/, region: 'nav' },
+  // The burn-rate pill also opens Reporting (onOpen), so the marker is the view bar's own onClick.
+  { name: 'Reporting view switch', marker: /onClick=\{\(\) => setActiveView\('reporting'\)\}/, region: 'nav' },
   // The report itself is a working surface, not chrome — same region as the goals workspace
   // and the task list. Registered so a chrome reshuffle cannot drag it into the rail, where
   // a full-width chart has nowhere to go.
-  { name: 'Token report', marker: /<TokensPage/, region: 'main' },
+  { name: 'Reporting (the token report is its Cost)', marker: /<ReportingPage/, region: 'main' },
 
   // V3: Workflows left the Agents rail for its own screen, because the Agents screen is now
   // the scene and takes the whole space. It is a working surface, so it renders in <main>.
@@ -263,7 +263,7 @@ describe('dashboard chrome placement', () => {
    * is second and stays the default view; Tasks and Tokens follow. Pinned as adjacent pairs so a
    * reshuffle fails on the pair it broke.
    */
-  const VIEW_ORDER = ['projects', 'agents', 'tasks', 'tokens'] as const;
+  const VIEW_ORDER = ['projects', 'agents', 'tasks', 'reporting'] as const;
 
   it.each(
     VIEW_ORDER.slice(0, -1).map((left, i) => ({ left, right: VIEW_ORDER[i + 1] })),
@@ -276,7 +276,7 @@ describe('dashboard chrome placement', () => {
   });
 
   it('Guide and Settings sit at the foot of the view bar, after every view', () => {
-    const lastView = R.nav.indexOf("setActiveView('tokens')");
+    const lastView = R.nav.indexOf("setActiveView('reporting')");
     expect(R.nav.indexOf('setGuideOpen(true)')).toBeGreaterThan(lastView);
     expect(R.nav.indexOf('setSettingsOpen(true)')).toBeGreaterThan(lastView);
   });

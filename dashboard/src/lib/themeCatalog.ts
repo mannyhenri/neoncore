@@ -33,8 +33,8 @@ const deckGrid = (s: DeckSheet) => {
   const sets = Object.entries(s.rows).sort((a, b) => a[1].row - b[1].row).map(([name]) => name);
   return { cols: Math.max(...Object.values(s.rows).map((r) => r.frames)), rows: sets.length, frameW: s.frameW, frameH: s.frameH, sets };
 };
-const FIGURE: Record<string, string> = { engineer: 'The engineer — the Flows deck', quartermaster: 'The quartermaster — the Tasks deck', core: 'The power core — the Tokens deck' };
-const DECK: Record<string, string> = { goals: 'The council hall — Goals', projects: 'The bridge — Projects', workflows: 'The engine deck — Flows', tokens: 'The power core — Tokens', tasks: 'The cargo bay — Tasks' };
+const FIGURE: Record<string, string> = { engineer: 'The engineer — the Flows deck', quartermaster: 'The quartermaster — the Tasks deck', core: 'The power core — the Reporting deck' };
+const DECK: Record<string, string> = { goals: 'The council hall — Goals', projects: 'The bridge — Projects', workflows: 'The engine deck — Flows', reporting: 'The power core — Reporting', tasks: 'The cargo bay — Tasks' };
 
 export function assetsFor(base: ThemeId): ThemeAsset[] {
   const pack = packFor(base);

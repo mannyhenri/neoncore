@@ -40,7 +40,7 @@ SHEETS = {
     'quartermaster': ('quartermaster-sheet.png', ['idle', 'work', 'call']),
 }
 # deck (the view it belongs to) -> source file in designs/
-BACKDROPS = {'projects': 'bridge-deck.png', 'workflows': 'engine-deck.png', 'tokens': 'core-deck.png', 'tasks': 'cargo-deck.png'}
+BACKDROPS = {'projects': 'bridge-deck.png', 'workflows': 'engine-deck.png', 'reporting': 'core-deck.png', 'tasks': 'cargo-deck.png'}
 COLS = 4
 CELL_H = 320
 
@@ -95,7 +95,8 @@ def backdrop(view, designs, out):
         return 'null'
     img = Image.open(src).convert('RGB')
     img = img.resize((img.width * 2, img.height * 2), Image.LANCZOS) if img.width < 1800 else img
-    name = 'deck.jpg' if view == 'projects' else f'deck-{view}.jpg'
+    # Reporting was Tokens: its picture keeps the file name it was drawn under.
+    name = {'projects': 'deck.jpg', 'reporting': 'deck-tokens.jpg'}.get(view, f'deck-{view}.jpg')
     img.save(os.path.join(out, name), quality=88)
     print(f'backdrop {view}: {img.size}')
     return f"'/world/{THEME + '/' if THEME else ''}bridge/{name}'"

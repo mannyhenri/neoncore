@@ -1,8 +1,8 @@
 /**
- * THE DECKS — Flows as the engine deck, Tokens as the power core, beside the Projects bridge.
+ * THE DECKS — Flows as the engine deck, Reporting as the power core, beside the Projects bridge.
  *
  * Like the bridge (Bridge.tsx), nothing about what the pages DO changes: the workflow panel
- * and the tokens page are the same components, placed in a console frame. This file adds the
+ * and the Reporting page are the same components, placed in a console frame. This file adds the
  * figure that stands beside each one and the gauges under it; index.css (".bridge") gives the
  * controls their console look. The figures are drawn sheets built by
  * scripts/world/build_bridge.py — no art, no figure.
@@ -19,7 +19,7 @@ import { useSignal } from './signals';
 import { compactTokens, coreHeat, coreLevel, engineerAnim, flowGauges, quartermasterAnim, quotaOf, taskGauges, HEAT_LINE, USAGE_CHANGED } from './deckState';
 
 /** The screens that are decks, and the backdrop each one stands on. */
-export const DECK_VIEWS = ['goals', 'projects', 'workflows', 'tasks', 'tokens', 'qa', 'triage', 'logs'] as const;
+export const DECK_VIEWS = ['goals', 'projects', 'workflows', 'tasks', 'reporting', 'qa', 'triage', 'logs'] as const;
 export type DeckView = (typeof DECK_VIEWS)[number];
 export const isDeckView = (v: string): v is DeckView => (DECK_VIEWS as readonly string[]).includes(v);
 
@@ -37,7 +37,7 @@ export const STAND: Partial<Record<Room, { x: number; floor: number }>> = {
   projects: { x: 0.235, floor: 0.08 },   // on the open deck before the consoles, clear of the chair
   workflows: { x: 0.245, floor: 0.09 },  // on the lit plates before the turbine's steps, clear of the bench
   tasks: { x: 0.215, floor: 0.1 },       // on the wet concrete before the door, clear of the forklift
-  tokens: { x: 0.21, floor: 0.29 },      // on top of the pedestal
+  reporting: { x: 0.21, floor: 0.29 },   // on top of the pedestal
   logs: { x: 0.235, floor: 0.1 },        // before the desk with the green screen
   qa: { x: 0.225, floor: 0.08 },         // between the test chamber and the bench
   triage: { x: 0.215, floor: 0.055 },    // before the bench, beside the beetle's tank
@@ -147,7 +147,7 @@ export function TaskGauges({ tasks }: { tasks: readonly Task[] }) {
   );
 }
 
-// ── Tokens: the power core ─────────────────────────────────────────────────────────────
+// ── Reporting: the power core ─────────────────────────────────────────────────────────────
 
 type Rate = Awaited<ReturnType<typeof api.getBurnRate>>;
 

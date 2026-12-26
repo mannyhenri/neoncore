@@ -6,7 +6,7 @@
  * `__tests__/views.registry.test.ts` iterates this list, so a view cannot be added without a
  * switch in the view bar, a title and a working surface.
  */
-export const VIEWS = ['goals', 'projects', 'agents', 'workflows', 'tasks', 'tokens', 'logs', 'qa', 'triage'] as const;
+export const VIEWS = ['goals', 'projects', 'agents', 'workflows', 'tasks', 'reporting', 'logs', 'qa', 'triage'] as const;
 export type View = (typeof VIEWS)[number];
 
 export const VIEW_TITLE: Record<View, string> = {
@@ -15,11 +15,17 @@ export const VIEW_TITLE: Record<View, string> = {
   agents: 'Agents',
   workflows: 'Workflows',
   tasks: 'Tasks',
-  tokens: 'Tokens',
+  reporting: 'Reporting',
   logs: 'Logs',
   qa: 'QA',
   triage: 'Triage',
 };
+
+/**
+ * Tokens became Reporting: 'tokens' is no longer a view, only an old name for Reporting at Cost,
+ * so an old link (#tokens) or a saved 'tokens' (openView('tokens')) still lands there.
+ */
+export const isTokensHash = (hash: string) => /^#tokens\/?$/.test(hash);
 
 /** How the Agents screen is drawn: the scene, or the plain list of cartridge cards. */
 export const AGENTS_LAYOUTS = ['scene', 'list'] as const;
@@ -42,6 +48,6 @@ export function writeAgentsLayout(layout: AgentsLayout): void {
 
 /** A screen asks for another view to be opened (a project's Prove stage opening QA): App listens. */
 export const OPEN_VIEW_EVENT = 'neoncore:open-view';
-export function openView(view: View): void {
-  window.dispatchEvent(new CustomEvent<View>(OPEN_VIEW_EVENT, { detail: view }));
+export function openView(view: View | 'tokens'): void {
+  window.dispatchEvent(new CustomEvent<View | 'tokens'>(OPEN_VIEW_EVENT, { detail: view }));
 }

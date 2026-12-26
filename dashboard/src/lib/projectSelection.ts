@@ -90,3 +90,12 @@ export function resolveProjectSelection({
   if (hasUnfiled) return { projectId: UNFILED, featureId: null };
   return { projectId: null, featureId: null };
 }
+
+/** The project the Projects view last had open — what Reporting reads its delivery score for. */
+const LAST_PROJECT_KEY = 'neoncore.lastProject';
+export function readLastProject(): string | null {
+  try { return localStorage.getItem(LAST_PROJECT_KEY); } catch { return null; }
+}
+export function writeLastProject(projectId: string): void {
+  try { localStorage.setItem(LAST_PROJECT_KEY, projectId); } catch { /* Reporting falls back to the first project */ }
+}

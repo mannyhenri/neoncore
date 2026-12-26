@@ -23,7 +23,7 @@ import { TasksPage } from './components/TasksPage';
 import { GuideModal } from './components/GuideModal';
 import { ServerPicker } from './components/ServerPicker';
 import { BurnRate } from './components/BurnRate';
-import { TokensPage } from './components/TokensPage';
+import { ReportingPage, type ReportingSection } from './components/ReportingPage';
 import { useSignal } from './world/bridge/signals';
 import { QaPage } from './components/qa/QaPage';
 import { TriagePage } from './components/triage/TriagePage';
@@ -33,10 +33,10 @@ import type { AgentType, Activity, VirtualCartridge } from './types';
 import { IS_DEMO } from './lib/api';
 import { setDemoEnabled, resetDemoData } from './lib/demoMode';
 import { WorldScene } from './world/WorldScene';
-import { VIEW_TITLE, VIEWS, OPEN_VIEW_EVENT, AGENTS_LAYOUTS, readAgentsLayout, writeAgentsLayout } from './lib/views';
+import { VIEW_TITLE, VIEWS, OPEN_VIEW_EVENT, AGENTS_LAYOUTS, isTokensHash, readAgentsLayout, writeAgentsLayout } from './lib/views';
 import type { View, AgentsLayout } from './lib/views';
 
-/** One entry of the left view bar (Projects · Agents · Workflows · Tasks · Tokens). */
+/** One entry of the left view bar (Projects · Agents · Workflows · Tasks · Reporting). */
 function NavItem({ active, onClick, label, badge, children }: { active: boolean; onClick: () => void; label: string; badge?: number; children: React.ReactNode }) {
   return (
     <button
@@ -125,8 +125,14 @@ export default function App() {
      addressing the view that renders it is only half a link: `#goal/<id>` in a fresh tab
      otherwise opens Agents with the goal selected in a pane nobody is showing. */
   const [activeView, setActiveView] = useState<View>(
-    () => (typeof window === 'undefined' ? 'agents' : isGoalsHash(window.location.hash) ? 'goals' : isProjectsHash(window.location.hash) ? 'projects' : 'agents'),
+    () => (typeof window === 'undefined' ? 'agents' : isGoalsHash(window.location.hash) ? 'goals' : isProjectsHash(window.location.hash) ? 'projects' : isTokensHash(window.location.hash) ? 'reporting' : 'agents'),
   );
+  // Tokens became Reporting: an old Tokens link, or the burn readout, opens it at Cost.
+  const [reportingFocus, setReportingFocus] = useState<ReportingSection | null>(
+    () => (typeof window !== 'undefined' && isTokensHash(window.location.hash) ? 'cost' : null),
+  );
+  const openCost = useCallback(() => { setActiveView('reporting'); setReportingFocus('cost'); }, []);
+  const clearReportingFocus = useCallback(() => setReportingFocus(null), []);
 
   // The same link, followed while the app is already open, arrives as hashchange instead of
   // a load — so the view has to move here too, or a notification click silently does nothing.
@@ -134,13 +140,18 @@ export default function App() {
     const onHash = () => {
       if (isGoalsHash(window.location.hash)) setActiveView('goals');
       else if (isProjectsHash(window.location.hash)) setActiveView('projects');
+      else if (isTokensHash(window.location.hash)) openCost();
     };
     // A screen that opens another (a project's Prove stage opening QA): lib/views.ts openView.
-    const onOpen = (e: Event) => { const v = (e as CustomEvent<View>).detail; if ((VIEWS as readonly string[]).includes(v)) setActiveView(v); };
+    const onOpen = (e: Event) => {
+      const v = (e as CustomEvent<View | 'tokens'>).detail;
+      if (v === 'tokens') openCost();
+      else if ((VIEWS as readonly string[]).includes(v)) setActiveView(v);
+    };
     window.addEventListener('hashchange', onHash);
     window.addEventListener(OPEN_VIEW_EVENT, onOpen);
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener(OPEN_VIEW_EVENT, onOpen); };
-  }, []);
+  }, [openCost]);
   // V3: the Agents screen is a scene by default. The list of cartridge cards is still one
   // click away (and remembered), because a scene is the wrong tool when you need to read
   // twelve logs at once — and hidden and virtual cartridges only exist in the list.
@@ -215,7 +226,7 @@ export default function App() {
         <NavItem active={activeView === 'tasks'} onClick={() => setActiveView('tasks')} label="Tasks" badge={activeTaskCount}>
           <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></svg>
         </NavItem>
-        <NavItem active={activeView === 'tokens'} onClick={() => setActiveView('tokens')} label="Tokens">
+        <NavItem active={activeView === 'reporting'} onClick={() => setActiveView('reporting')} label="Reporting">
           <svg className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M22 19H2" /></svg>
         </NavItem>
         <NavItem active={activeView === 'logs'} onClick={() => setActiveView('logs')} label="Logs">
@@ -262,7 +273,7 @@ export default function App() {
           you START a session with, then fleet status and the bell pinned to the far right. */}
       <header className="sticky top-0 z-topbar flex flex-wrap items-center gap-3 px-4 md:px-6 py-3.5 border-b border-white/[0.08] bg-gray-950/85 backdrop-blur">
         <h1 className="font-display text-2xl font-semibold mr-1">{VIEW_TITLE[activeView]}</h1>
-        <BurnRate servers={servers} onOpen={() => setActiveView('tokens')} />
+        <BurnRate servers={servers} onOpen={openCost} />
         <div className="flex-1" />
         <MachineLauncher servers={servers} />
         <button
@@ -315,11 +326,11 @@ export default function App() {
                 <BridgeGauges />
               </div>
             </div>
-          ) : activeView === 'tokens' ? (
-            /* The power core: the reactor and the quota tank beside the same tokens page. */
+          ) : activeView === 'reporting' ? (
+            /* The power core: the reactor and the quota tank beside Reporting (Delivery, Quality, Cost). */
             <div className="deck-stage">
               <aside className="deck-post deck-post-core"><CorePost /></aside>
-              <div className="deck-work"><div className="bridge-panel bridge-console"><TokensPage servers={servers} /></div><TokenGauges /></div>
+              <div className="deck-work"><div className="bridge-panel bridge-console"><ReportingPage servers={servers} focus={reportingFocus} onFocused={clearReportingFocus} /></div><TokenGauges /></div>
             </div>
           ) : activeView === 'logs' ? (
             /* Logs: every session's events, background terminal output and NeonCore's own console (server lib/log-stream.ts). */

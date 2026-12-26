@@ -33,7 +33,7 @@ import {
   ProjectForm, FeatureForm, ProjectLearningsPanel, HeartbeatsPanel, LaunchFromProjectModal, Modal,
   INTENT_FIELDS, IntentBlock, TASK_STATUS_DOT, formatUsd, type ProjectFormData,
 } from './ProjectParts';
-import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, tabFromHash, type ProjectRequest } from '../lib/projectSelection';
+import { UNFILED, parseProjectHash, projectHash, resolveProjectSelection, tabFromHash, writeLastProject, type ProjectRequest } from '../lib/projectSelection';
 import { TestersTab } from './TestersTab';
 import { featureStatus, nextUp, anyInFlight, TONE_PILL, TONE_DOT, type FeatureStatus } from '../lib/featureStatus';
 import { progressView, healthView } from '../lib/goalRollup';
@@ -167,6 +167,8 @@ export function ProjectsProvider({ active, agents, servers = [], children }: { a
     () => resolveProjectSelection({ projectIds: projects.map((p) => p.id), features, hasUnfiled, requested }),
     [projects, features, hasUnfiled, requested],
   );
+  // Reporting reads the delivery score of the project last open here.
+  useEffect(() => { if (active && selection.projectId && selection.projectId !== UNFILED) writeLastProject(selection.projectId); }, [active, selection.projectId]);
 
   const go = useCallback((projectId: string, featureId: string | null) => {
     window.location.hash = projectHash(projectId, featureId);

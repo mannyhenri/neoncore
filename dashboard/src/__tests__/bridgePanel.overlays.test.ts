@@ -71,7 +71,7 @@ describe('overlays inside a bridge panel escape its clip-path', () => {
   const overlayFiles = files.filter((f) => /className="[^"]*\bfixed inset-0\b/.test(readFileSync(f, 'utf8')));
 
   it('finds the panels and the overlays they can open', () => {
-    expect(roots).toEqual(expect.arrayContaining(['ProjectPicker', 'ProjectsWorkspace', 'TasksPage', 'WorkflowPanel', 'TokensPage']));
+    expect(roots).toEqual(expect.arrayContaining(['ProjectPicker', 'ProjectsWorkspace', 'TasksPage', 'WorkflowPanel', 'ReportingPage']));
     // The two files that rendered in place when this test was written. Pinned, so a matcher
     // that stops seeing them cannot quietly turn this into a pass.
     const rel = overlayFiles.map((f) => f.slice(SRC_DIR.length + 1));
